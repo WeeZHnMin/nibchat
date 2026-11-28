@@ -20,6 +20,31 @@ pub struct QueuedInput(Mutex<std::collections::HashMap<String, Vec<String>>>);
 #[derive(Default)]
 pub struct QueuedImages(Mutex<std::collections::HashMap<String, Vec<String>>>);
 
+/// 流的登记表。除了 OpenAI 链路自己用，豆包链路也复用同一份，
+/// 这样 `cancel_stream` 不需要为它写第二套。
+impl ActiveStreams {
+    pub fn register(&self, stream_id: &str) -> Result<(), String> {
+        self.0
+            .lock()
+            .map_err(|error| error.to_string())?
+            .push(stream_id.to_string());
+        Ok(())
+    }
+
+    pub fn unregister(&self, stream_id: &str) {
+        if let Ok(mut active) = self.0.lock() {
+            active.retain(|item| item != stream_id);
+        }
+    }
+
+    pub fn is_active(&self, stream_id: &str) -> bool {
+        self.0
+            .lock()
+            .map(|active| active.iter().any(|item| item == stream_id))
+            .unwrap_or(false)
+    }
+}
+
 impl QueuedImages {
     fn push(&self, stream_id: &str, path: String) {
         if let Ok(mut map) = self.0.lock() {

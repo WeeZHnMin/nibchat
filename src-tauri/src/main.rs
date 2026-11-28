@@ -1,4 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+// 豆包请求体是一个四十多个键的大对象字面量，默认递归上限（128）不够展开 json! 宏。
+#![recursion_limit = "256"]
 
 mod agent;
 mod app;
@@ -68,7 +70,11 @@ fn main() {
             app::clipboard::copy_image_to_clipboard,
             agent::doubao::doubao_login,
             agent::doubao::doubao_login_state,
-            agent::doubao::doubao_account
+            agent::doubao::doubao_account,
+            agent::doubao::client::doubao_probe,
+            agent::doubao::turn::doubao_send_chat,
+            agent::doubao::turn::doubao_reset_remote,
+            agent::doubao::turn::doubao_status,
         ])
         .run(tauri::generate_context!())
         .expect("error while running LiteChat");

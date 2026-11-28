@@ -1,0 +1,511 @@
+//! 一轮「智能体式」豆包对话的编排。
+//!
+//! 网页协议一次请求只回一条消息，没有 tool_calls。所以要做出多轮工具调用，
+//! 只能由我们这一层把「发消息 → 模型要工具 → 我们执行 → 结果当新消息发回去」
+//! 串成循环。好在豆包的上下文保存在服务端：同一个 `conversation_id` 下，
+//! 每次新消息都能看到之前的全部内容，所以工具结果天然能接上。
+//!
+//! ```text
+//! 用户消息(首轮带工具清单)
+//!    ↓
+//! 第1轮 ← 模型输出正文 + ```litechat-tool 块
+//!    ↓ 过滤掉块（不给用户看），解析成调用
+//! 执行工具（只读工具免审批）
+//!    ↓ 结果拼成「下一条用户消息」
+//! 第2轮 ← 模型看到结果，继续要工具或给出最终答复
+//!    ↓ 没有工具块 = 结束
+//! ```
+//!
+//! 与旧链路的关系：**并列，不共享**。事件名、`ActiveStreams`、审批、工具执行
+//! 全都复用现成的，所以前端渲染、落库、停止按钮零改动。
+
+use tauri::{AppHandle, Emitter, Manager};
+
+use super::body::Mode;
+use super::client::{Chat, Outcome, Session};
+use super::filter::{Chunk, ToolFilter};
+use super::identity::Identity;
+use super::tools::{self, Intent};
+use crate::agent::chat::ActiveStreams;
+use crate::agent::{models, permissions, projection};
+use crate::app::storage::{RemoteSession, Storage};
+use crate::tools::mcp::McpManager;
+
+const PROVIDER: &str = "doubao";
+
+/// 一条用户消息最多引发几轮「模型要工具 + 我们执行」。
+/// 每轮都是一次真实请求，所以比 OpenAI 链路的 200 保守得多。
+const MAX_ROUNDS: usize = 8;
+/// 两轮之间的最小间隔，避免同账号连打触发风控。
+const MIN_INTERVAL_MS: u64 = 1_500;
+
+#[derive(Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DeltaPayload {
+    stream_id: String,
+    text: String,
+}
+
+#[derive(Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DonePayload {
+    stream_id: String,
+}
+
+#[derive(Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ErrorPayload {
+    stream_id: String,
+    message: String,
+}
+
+#[derive(Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ToolCallPayload {
+    stream_id: String,
+    id: String,
+    name: String,
+    server: String,
+    arguments: String,
+    phase: String,
+    result: Option<String>,
+    error: Option<String>,
+}
+
+/// 界面状态：协议、档位、是否已建立远端上下文。
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DoubaoStatus {
+    pub protocol: String,
+    pub mode: String,
+    pub logged_in: bool,
+    /// 当前会话是否已经和豆包建立了上下文
+    pub has_remote: bool,
+    /// 是否允许模型调用本地工具
+    pub allow_tools: bool,
+}
+
+/// 豆包链路发一轮。返回 `streamId`，与 `send_chat` 的契约一致。
+#[tauri::command]
+pub async fn doubao_send_chat(app: AppHandle, conversation_id: String) -> Result<String, String> {
+    if models::protocol(&app) != models::Protocol::Doubao {
+        return Err("当前不是豆包协议，请先在设置里切换".into());
+    }
+
+    let text = last_user_text(&app, &conversation_id)?;
+    let stream_id = uuid::Uuid::new_v4().to_string();
+    app.state::<ActiveStreams>().register(&stream_id)?;
+
+    let handle = app.clone();
+    let id = stream_id.clone();
+    tauri::async_runtime::spawn(async move {
+        let result = run(handle.clone(), conversation_id, text, id.clone()).await;
+        handle.state::<ActiveStreams>().unregister(&id);
+        match result {
+            Ok(()) => {
+                let _ = handle.emit("chat://done", DonePayload { stream_id: id });
+            }
+            Err(message) => {
+                let _ = handle.emit(
+                    "chat://error",
+                    ErrorPayload {
+                        stream_id: id,
+                        message,
+                    },
+                );
+            }
+        }
+    });
+
+    Ok(stream_id)
+}
+
+/// 丢掉远端上下文（下一轮会新建一个豆包会话）。
+#[tauri::command]
+pub fn doubao_reset_remote(app: AppHandle, conversation_id: String) -> Result<(), String> {
+    app.state::<Storage>().clear_remote_session(&conversation_id)
+}
+
+#[tauri::command]
+pub fn doubao_status(
+    app: AppHandle,
+    conversation_id: Option<String>,
+) -> Result<DoubaoStatus, String> {
+    let config = models::doubao_config(&app);
+    let logged_in = Identity::load_from_app(&app)
+        .map(|identity| identity.is_logged_in())
+        .unwrap_or(false);
+    let has_remote = conversation_id
+        .as_deref()
+        .map(|id| {
+            app.state::<Storage>()
+                .remote_session(id)
+                .ok()
+                .flatten()
+                .is_some()
+        })
+        .unwrap_or(false);
+
+    Ok(DoubaoStatus {
+        protocol: models::protocol(&app).as_str().to_string(),
+        mode: config.mode,
+        logged_in,
+        has_remote,
+        allow_tools: config.allow_tools,
+    })
+}
+
+async fn run(
+    app: AppHandle,
+    conversation_id: String,
+    user_text: String,
+    stream_id: String,
+) -> Result<(), String> {
+    let mode = mode_of(&app);
+    let config = models::doubao_config(&app);
+    let identity = Identity::load_from_app(&app)?;
+    let mut chat = Chat::open(identity)?;
+    restore_session(&app, &conversation_id, &mut chat)?;
+
+    // 工具清单只在「新会话的第一条消息」里注入一次；之后靠服务端上下文记着
+    let fresh_remote = chat.session().is_new();
+    let mut prompt = if fresh_remote && config.allow_tools {
+        format!("{}\n\n{}", tools::manifest(), user_text)
+    } else {
+        user_text
+    };
+
+    for round in 0..MAX_ROUNDS {
+        if round > 0 {
+            tokio::time::sleep(std::time::Duration::from_millis(MIN_INTERVAL_MS)).await;
+        }
+        if !is_active(&app, &stream_id) {
+            return Ok(());
+        }
+
+        let blocks = stream_round(&app, &mut chat, &prompt, mode, &stream_id).await?;
+        if blocks.is_empty() {
+            // 没有工具块 = 模型已经给出最终答复
+            save_session(&app, &conversation_id, chat.session())?;
+            return Ok(());
+        }
+
+        let mut results: Vec<(String, String)> = Vec::new();
+        let mut parse_errors: Vec<String> = Vec::new();
+
+        for (index, block) in blocks.iter().enumerate() {
+            let intent = match tools::parse(block) {
+                Ok(intent) => intent,
+                Err(error) => {
+                    parse_errors.push(error);
+                    continue;
+                }
+            };
+
+            if !tools::READ_ONLY.contains(&intent.name.as_str()) {
+                results.push((
+                    intent.name.clone(),
+                    format!(
+                        "未知工具：{}。可用的只有 {}。",
+                        intent.name,
+                        tools::READ_ONLY.join(" / ")
+                    ),
+                ));
+                continue;
+            }
+
+            let call_id = format!("tp_{round}_{index}");
+            emit_tool(&app, &stream_id, &call_id, &intent, "running", None, None);
+            let (output, error) = execute(&app, &intent).await;
+            emit_tool(
+                &app,
+                &stream_id,
+                &call_id,
+                &intent,
+                "done",
+                Some(output.clone()),
+                error,
+            );
+            results.push((intent.name.clone(), output));
+        }
+
+        // 一个都没解析出来：给它一次改格式的机会，而不是直接断掉
+        if results.is_empty() && !parse_errors.is_empty() {
+            prompt = format!(
+                "【格式错误】\n{}\n\n请只输出一个合法的 litechat-tool 块，内容是一行 JSON，例如：\n\n```litechat-tool\n{{\"name\":\"read_file\",\"args\":{{\"path\":\"README.md\"}}}}\n```",
+                parse_errors.join("\n")
+            );
+            continue;
+        }
+
+        prompt = tools::format_results(&results);
+    }
+
+    emit_delta(
+        &app,
+        &stream_id,
+        "\n\n（已达到工具调用轮数上限，先停在这里。可以再说「继续」。）",
+    );
+    save_session(&app, &conversation_id, chat.session())?;
+    Ok(())
+}
+
+/// 发一轮，边推正文边把工具块收集起来。
+async fn stream_round(
+    app: &AppHandle,
+    chat: &mut Chat,
+    prompt: &str,
+    mode: Mode,
+    stream_id: &str,
+) -> Result<Vec<String>, String> {
+    let mut filter = ToolFilter::new();
+    let mut blocks: Vec<String> = Vec::new();
+
+    let outcome: Outcome = {
+        let mut on_delta = |chunk: &str| {
+            for item in filter.push(chunk) {
+                match item {
+                    Chunk::Text(text) => emit_delta(app, stream_id, &text),
+                    Chunk::Block(block) => blocks.push(block),
+                }
+            }
+        };
+        let check_app = app.clone();
+        let check_id = stream_id.to_string();
+        let should_continue = move || check_app.state::<ActiveStreams>().is_active(&check_id);
+        chat.send_streaming(prompt, mode, &should_continue, &mut on_delta)
+            .await?
+    };
+
+    for item in filter.finish() {
+        match item {
+            Chunk::Text(text) => emit_delta(app, stream_id, &text),
+            Chunk::Block(block) => blocks.push(block),
+        }
+    }
+
+    let _ = outcome.answer_finished;
+    Ok(blocks)
+}
+
+/// 执行一个工具调用，返回 (给模型看的输出, 给界面看的错误)。
+async fn execute(app: &AppHandle, intent: &Intent) -> (String, Option<String>) {
+    let args_text = intent.args_text();
+    let granted = permissions::ensure_allowed(app, &intent.name, tools::SERVER, &args_text).await;
+    match granted {
+        Ok(()) => {
+            let result = app
+                .state::<McpManager>()
+                .call_with_media(app, tools::SERVER, &intent.name, intent.args.clone(), None)
+                .await;
+            match result {
+                Ok(text) => (text, None),
+                Err(message) => (format!("工具执行失败：{message}"), Some(message)),
+            }
+        }
+        Err(message) => (
+            format!("工具执行失败（未获授权）：{message}"),
+            Some(message),
+        ),
+    }
+}
+
+fn emit_delta(app: &AppHandle, stream_id: &str, text: &str) {
+    if text.is_empty() {
+        return;
+    }
+    let _ = app.emit(
+        "chat://delta",
+        DeltaPayload {
+            stream_id: stream_id.to_string(),
+            text: text.to_string(),
+        },
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+fn emit_tool(
+    app: &AppHandle,
+    stream_id: &str,
+    id: &str,
+    intent: &Intent,
+    phase: &str,
+    result: Option<String>,
+    error: Option<String>,
+) {
+    let _ = app.emit(
+        "chat://tool-call",
+        ToolCallPayload {
+            stream_id: stream_id.to_string(),
+            id: id.to_string(),
+            name: intent.name.clone(),
+            server: tools::SERVER.to_string(),
+            arguments: intent.args_text(),
+            phase: phase.to_string(),
+            result: result.map(|text| tools::truncate(&text, 4_000)),
+            error,
+        },
+    );
+}
+
+fn is_active(app: &AppHandle, stream_id: &str) -> bool {
+    app.state::<ActiveStreams>().is_active(stream_id)
+}
+
+fn mode_of(app: &AppHandle) -> Mode {
+    Mode::parse(&models::doubao_config(app).mode).unwrap_or(Mode::Fast)
+}
+
+fn last_user_text(app: &AppHandle, conversation_id: &str) -> Result<String, String> {
+    let stored = app.state::<Storage>().messages(conversation_id)?;
+    let Some(message) = stored.iter().rev().find(|item| item.role == "user") else {
+        return Err("会话里没有用户消息".into());
+    };
+
+    let mut text = projection::message_text(&message.parts);
+    if text.trim().is_empty() {
+        return Err("豆包模式暂时只能接收文字，这条消息没有文本内容".into());
+    }
+
+    // 附件目前传不过去（协议没有上传通道），如实告诉模型，别让它假装看过
+    let attachments = count_attachments(&message.parts);
+    if attachments > 0 {
+        text.push_str(&format!(
+            "\n\n（这条消息还附带了 {attachments} 个文件，你暂时读不到它们的内容；如果用户问起，请让他把关键内容贴成文字。）"
+        ));
+    }
+    Ok(text)
+}
+
+fn count_attachments(parts: &serde_json::Value) -> usize {
+    parts
+        .as_array()
+        .map(|items| {
+            items
+                .iter()
+                .filter(|part| {
+                    matches!(
+                        part.get("type").and_then(|value| value.as_str()),
+                        Some("file") | Some("folder") | Some("image")
+                    )
+                })
+                .count()
+        })
+        .unwrap_or(0)
+}
+
+fn restore_session(app: &AppHandle, conversation_id: &str, chat: &mut Chat) -> Result<(), String> {
+    let Some(saved) = app.state::<Storage>().remote_session(conversation_id)? else {
+        return Ok(());
+    };
+    if saved.provider != PROVIDER || saved.remote_id.is_empty() {
+        return Ok(());
+    }
+    chat.set_session(Session {
+        conversation_id: saved.remote_id,
+        section_id: saved.section_id,
+        last_index: saved.last_index,
+    });
+    Ok(())
+}
+
+fn save_session(app: &AppHandle, conversation_id: &str, session: &Session) -> Result<(), String> {
+    if session.conversation_id.is_empty() {
+        return Ok(());
+    }
+    app.state::<Storage>().save_remote_session(&RemoteSession {
+        conversation_id: conversation_id.to_string(),
+        provider: PROVIDER.to_string(),
+        remote_id: session.conversation_id.clone(),
+        section_id: session.section_id.clone(),
+        last_index: session.last_index,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn counts_only_attachment_parts() {
+        let parts = serde_json::json!([
+            {"type": "text", "text": "看下这个"},
+            {"type": "image", "mime": "image/png", "data": "x"},
+            {"type": "file", "name": "a.pdf", "path": "uploads/a.pdf"},
+            {"type": "folder", "name": "proj"},
+            {"type": "tool", "name": "read_file"}
+        ]);
+        assert_eq!(count_attachments(&parts), 3);
+        assert_eq!(count_attachments(&serde_json::json!([])), 0);
+        assert_eq!(count_attachments(&serde_json::json!({})), 0);
+    }
+
+    /// 真机验证「模型是否愿意按约定输出工具块」，以及回灌结果后能否收尾。
+    ///
+    /// `cargo test -- --ignored doubao_live_tool_protocol --nocapture`
+    #[test]
+    #[ignore]
+    fn doubao_live_tool_protocol() {
+        let path = std::env::var("LITECHAT_DOUBAO_IDENTITY")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|_| {
+                let home = std::env::var("USERPROFILE")
+                    .or_else(|_| std::env::var("HOME"))
+                    .unwrap_or_default();
+                std::path::PathBuf::from(home)
+                    .join("LiteChat")
+                    .join(super::super::identity::FILE_NAME)
+            });
+        let identity = Identity::load(&path).expect("登录态应能读取");
+        let mut chat = Chat::open(identity).expect("客户端初始化失败");
+
+        // 第一轮：给清单 + 一个明确要求用工具的任务
+        let prompt = format!(
+            "{}\n\n请读一下项目根目录下的 README.md，然后告诉我第一行内容。",
+            tools::manifest()
+        );
+        let first = tauri::async_runtime::block_on(chat.send(&prompt, Mode::Fast))
+            .expect("第一轮失败");
+        println!("--- 第一轮原文 ---\n{}", first.text);
+
+        let mut filter = ToolFilter::new();
+        let mut chunks = filter.push(&first.text);
+        chunks.extend(filter.finish());
+        let blocks: Vec<String> = chunks
+            .into_iter()
+            .filter_map(|chunk| match chunk {
+                Chunk::Block(block) => Some(block),
+                Chunk::Text(_) => None,
+            })
+            .collect();
+        assert!(
+            !blocks.is_empty(),
+            "模型没有按约定输出工具块，原文：{}",
+            first.text
+        );
+
+        let intent = tools::parse(&blocks[0]).expect("工具块应能解析");
+        println!("--- 解析出调用 ---\n{} {}", intent.name, intent.args);
+        assert!(
+            tools::READ_ONLY.contains(&intent.name.as_str()),
+            "调用了未授权的工具：{}",
+            intent.name
+        );
+
+        // 第二轮：把（假的）执行结果发回去，看它是否收尾
+        let follow = tools::format_results(&[(intent.name.clone(), "1\t# LiteChat".to_string())]);
+        let second = tauri::async_runtime::block_on(chat.send(&follow, Mode::Fast))
+            .expect("第二轮失败");
+        println!("--- 第二轮原文 ---\n{}", second.text);
+
+        let mut filter = ToolFilter::new();
+        let mut again = filter.push(&second.text);
+        again.extend(filter.finish());
+        let more = again
+            .into_iter()
+            .filter(|chunk| matches!(chunk, Chunk::Block(_)))
+            .count();
+        assert_eq!(more, 0, "给了结果之后不该再要工具");
+        assert!(!second.text.trim().is_empty());
+    }
+}

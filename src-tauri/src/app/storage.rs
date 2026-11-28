@@ -35,12 +35,48 @@ fn database_path(app: &AppHandle) -> Result<PathBuf, String> {
     crate::app::paths::config_dir(app).map(|path| path.join("history.db"))
 }
 
+/// 库结构版本。加表/加列时 +1，并在 `migrate` 里补一段幂等的 DDL。
+const SCHEMA_VERSION: i64 = 1;
+
+/// 把库升到最新结构。只做「加」，不改已有表——旧版本打开新库也能正常跑。
+fn migrate(connection: &Connection) -> Result<(), String> {
+    let version: i64 = connection
+        .query_row("PRAGMA user_version", [], |row| row.get(0))
+        .map_err(|error| error.to_string())?;
+    if version >= SCHEMA_VERSION {
+        return Ok(());
+    }
+
+    // v0 → v1：豆包等「远端持有上下文」的 provider 需要记住远端会话游标
+    connection
+        .execute_batch(
+            "CREATE TABLE IF NOT EXISTS provider_sessions (
+                 conversation_id TEXT PRIMARY KEY,
+                 provider TEXT NOT NULL,
+                 remote_id TEXT NOT NULL,
+                 section_id TEXT NOT NULL,
+                 last_index INTEGER,
+                 created_at INTEGER NOT NULL,
+                 updated_at INTEGER NOT NULL,
+                 FOREIGN KEY (conversation_id) REFERENCES conversations(id) ON DELETE CASCADE
+             );
+             PRAGMA user_version = 1;",
+        )
+        .map_err(|error| error.to_string())?;
+    Ok(())
+}
+
 impl Storage {
     pub fn initialize(app: &AppHandle) -> Result<Self, String> {
         let path = database_path(app)?;
         if let Some(directory) = path.parent() {
             std::fs::create_dir_all(directory).map_err(|error| error.to_string())?;
         }
+        Self::open_at(&path)
+    }
+
+    /// 打开（或新建）指定路径的库。测试用。
+    pub fn open_at(path: &std::path::Path) -> Result<Self, String> {
         let connection = Connection::open(path).map_err(|error| error.to_string())?;
         connection
             .busy_timeout(Duration::from_secs(3))
@@ -67,6 +103,7 @@ impl Storage {
                  ON messages(conversation_id, created_at);",
             )
             .map_err(|error| error.to_string())?;
+        migrate(&connection)?;
         Ok(Self {
             connection: std::sync::Mutex::new(connection),
         })
@@ -199,5 +236,222 @@ pub fn load_messages(
     state: tauri::State<Storage>,
 ) -> Result<Vec<StoredMessage>, String> {
     state.messages(&conversation_id)
+}
+
+/// 远端会话游标。豆包这类「上下文在服务端」的 provider 靠它续聊。
+#[derive(Clone, Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteSession {
+    pub conversation_id: String,
+    pub provider: String,
+    pub remote_id: String,
+    pub section_id: String,
+    pub last_index: Option<i64>,
+}
+
+#[allow(dead_code)] // 「重新开始上下文」的入口在 P3 接到界面上
+impl Storage {
+    pub fn remote_session(&self, conversation_id: &str) -> Result<Option<RemoteSession>, String> {
+        let connection = self.connection.lock().map_err(|error| error.to_string())?;
+        let mut statement = connection
+            .prepare(
+                "SELECT conversation_id, provider, remote_id, section_id, last_index
+                 FROM provider_sessions WHERE conversation_id = ?1",
+            )
+            .map_err(|error| error.to_string())?;
+        let mut rows = statement
+            .query_map([conversation_id], |row| {
+                Ok(RemoteSession {
+                    conversation_id: row.get(0)?,
+                    provider: row.get(1)?,
+                    remote_id: row.get(2)?,
+                    section_id: row.get(3)?,
+                    last_index: row.get(4)?,
+                })
+            })
+            .map_err(|error| error.to_string())?;
+        match rows.next() {
+            Some(row) => row.map(Some).map_err(|error| error.to_string()),
+            None => Ok(None),
+        }
+    }
+
+    pub fn save_remote_session(&self, session: &RemoteSession) -> Result<(), String> {
+        let now = timestamp();
+        self.connection
+            .lock()
+            .map_err(|error| error.to_string())?
+            .execute(
+                "INSERT INTO provider_sessions
+                     (conversation_id, provider, remote_id, section_id, last_index, created_at, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)
+                 ON CONFLICT(conversation_id) DO UPDATE SET
+                     provider = excluded.provider,
+                     remote_id = excluded.remote_id,
+                     section_id = excluded.section_id,
+                     last_index = excluded.last_index,
+                     updated_at = excluded.updated_at",
+                params![
+                    session.conversation_id,
+                    session.provider,
+                    session.remote_id,
+                    session.section_id,
+                    session.last_index,
+                    now
+                ],
+            )
+            .map_err(|error| error.to_string())?;
+        Ok(())
+    }
+
+    pub fn clear_remote_session(&self, conversation_id: &str) -> Result<(), String> {
+        self.connection
+            .lock()
+            .map_err(|error| error.to_string())?
+            .execute(
+                "DELETE FROM provider_sessions WHERE conversation_id = ?1",
+                [conversation_id],
+            )
+            .map_err(|error| error.to_string())?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_dir(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "litechat-storage-{tag}-{}",
+            uuid::Uuid::new_v4()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn seed_conversation(storage: &Storage) -> String {
+        let id = uuid::Uuid::new_v4().to_string();
+        storage
+            .connection
+            .lock()
+            .unwrap()
+            .execute(
+                "INSERT INTO conversations (id, title, created_at, updated_at) VALUES (?1, 't', 1, 1)",
+                [&id],
+            )
+            .unwrap();
+        id
+    }
+
+    #[test]
+    fn migration_sets_version_and_creates_table() {
+        let dir = temp_dir("migrate");
+        let path = dir.join("history.db");
+        let storage = Storage::open_at(&path).unwrap();
+        let version: i64 = storage
+            .connection
+            .lock()
+            .unwrap()
+            .query_row("PRAGMA user_version", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(version, SCHEMA_VERSION);
+        let count: i64 = storage
+            .connection
+            .lock()
+            .unwrap()
+            .query_row(
+                "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='provider_sessions'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(count, 1);
+    }
+
+    #[test]
+    fn legacy_database_keeps_working_after_migration() {
+        let dir = temp_dir("legacy");
+        let path = dir.join("history.db");
+
+        // 造一个「旧版本」的库：只有两张表，user_version = 0
+        {
+            let connection = Connection::open(&path).unwrap();
+            connection
+                .execute_batch(
+                    "CREATE TABLE conversations (
+                         id TEXT PRIMARY KEY, title TEXT NOT NULL,
+                         created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+                     );
+                     CREATE TABLE messages (
+                         id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL,
+                         role TEXT NOT NULL, parts TEXT NOT NULL, created_at INTEGER NOT NULL
+                     );
+                     INSERT INTO conversations VALUES ('c1', '旧会话', 1, 1);
+                     INSERT INTO messages VALUES ('m1', 'c1', 'user', '[{\"type\":\"text\",\"text\":\"你好\"}]', 1);
+                     PRAGMA user_version = 0;",
+                )
+                .unwrap();
+        }
+
+        let storage = Storage::open_at(&path).unwrap();
+        // 旧数据仍可读
+        let messages = storage.messages("c1").unwrap();
+        assert_eq!(messages.len(), 1);
+        assert_eq!(messages[0].role, "user");
+        // 新表可用
+        assert!(storage.remote_session("c1").unwrap().is_none());
+    }
+
+    #[test]
+    fn remote_session_roundtrip() {
+        let dir = temp_dir("session");
+        let storage = Storage::open_at(&dir.join("history.db")).unwrap();
+        let conversation = seed_conversation(&storage);
+
+        let session = RemoteSession {
+            conversation_id: conversation.clone(),
+            provider: "doubao".into(),
+            remote_id: "remote-1".into(),
+            section_id: "sec-1".into(),
+            last_index: Some(4),
+        };
+        storage.save_remote_session(&session).unwrap();
+
+        let loaded = storage.remote_session(&conversation).unwrap().unwrap();
+        assert_eq!(loaded.remote_id, "remote-1");
+        assert_eq!(loaded.last_index, Some(4));
+
+        // 再存一次是更新，不是插入
+        let updated = RemoteSession {
+            last_index: Some(5),
+            ..session
+        };
+        storage.save_remote_session(&updated).unwrap();
+        assert_eq!(
+            storage.remote_session(&conversation).unwrap().unwrap().last_index,
+            Some(5)
+        );
+
+        storage.clear_remote_session(&conversation).unwrap();
+        assert!(storage.remote_session(&conversation).unwrap().is_none());
+    }
+
+    #[test]
+    fn messages_still_roundtrip_with_parts_json() {
+        let dir = temp_dir("message");
+        let storage = Storage::open_at(&dir.join("history.db")).unwrap();
+        let conversation = seed_conversation(&storage);
+        let parts = serde_json::json!([{"type":"text","text":"hi"}]);
+        let stored = storage
+            .insert_message(conversation.clone(), "user".into(), parts.clone())
+            .unwrap();
+        assert_eq!(stored.parts, parts);
+        assert_eq!(storage.messages(&conversation).unwrap().len(), 1);
+        // 非法 role 必须被拒
+        assert!(storage
+            .insert_message(conversation, "system".into(), parts)
+            .is_err());
+    }
 }
 

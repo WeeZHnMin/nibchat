@@ -1,8 +1,22 @@
-//! 豆包登录：拉起独立 profile 的浏览器，等用户扫码/手机号登录，
-//! 然后抓取 cookie / localStorage / UA / 设备指纹并落盘。
+//! 豆包网页版集成。
 //!
-//! 复用 `scripts/doubao-login.mjs`（Node + CDP，零 npm 依赖），
-//! 与 `node js/login.js --selftest` 一致地验证 RC4 与自定义 base64。
+//! 两块内容：
+//! - **登录**（本文件）：拉起独立 profile 的浏览器，等用户扫码/手机号登录，
+//!   然后抓取 cookie / localStorage / UA / 设备指纹并落盘。
+//!   复用 `scripts/doubao-login.mjs`（Node + CDP，零 npm 依赖）。
+//! - **对话协议**（子模块）：`identity` / `sign` / `mssdk` / `body` / `sse` / `client`。
+//!   协议细节见各子模块头部注释。
+
+pub mod body;
+pub mod client;
+pub mod filter;
+pub mod identity;
+pub mod mssdk;
+pub mod sign;
+pub mod sse;
+pub mod tools;
+pub mod turn;
+pub mod util;
 
 use serde::Serialize;
 use std::process::Stdio;

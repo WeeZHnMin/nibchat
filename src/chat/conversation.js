@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { createAssistantStream } from "./chat";
+import { getProtocol, refreshProtocol } from "./protocol";
 
 export function createConversationRunner({
   history,
@@ -210,7 +211,10 @@ export function createConversationRunner({
     );
 
     try {
-      streamId = await invoke("send_chat", { conversationId });
+      // 协议可能刚在设置里改过，这里每次都重新读一次，切换立即生效
+      const protocol = await refreshProtocol();
+      const command = protocol === "doubao" ? "doubao_send_chat" : "send_chat";
+      streamId = await invoke(command, { conversationId });
     } catch (error) {
       fail(String(error));
       return;
@@ -226,6 +230,9 @@ export function createConversationRunner({
 
   /** 生成中再发一条：交给后端，在下一段思考开始前注入。 */
   async function queueDuringStream(message, rendered) {
+    // 豆包链路不支持「边说边插」：后端一次只处理一条消息。
+    // 返回 false 让调用方走普通队列，这一轮结束后自动作为下一条发出，不会丢。
+    if (getProtocol() === "doubao") return false;
     const entry = current();
     if (!entry || !isTauri()) return false;
     const text = (message.parts ?? [])

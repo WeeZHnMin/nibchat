@@ -1,0 +1,519 @@
+//! 豆包对话客户端：拼 query、签名、发请求、解析 SSE。
+//!
+//! 这一层只做「一轮」：输入一段文本，输出 `Outcome`（正文 + 事件直方图 + 游标）。
+//! 多轮、工具调用、取消都在上层编排，这样协议层好测也好换。
+
+use std::collections::BTreeMap;
+use std::time::Duration;
+
+use futures_util::StreamExt;
+use serde::Serialize;
+use tauri::AppHandle;
+
+use super::body::{self, Mode, Turn, TurnIds};
+use super::identity::{Identity, QUERY_KEYS};
+use super::mssdk;
+use super::sign::Abogus;
+use super::sse;
+use super::util::{now_ms, now_sec, quote, urlencode};
+
+pub const BASE: &str = "https://www.doubao.com";
+pub const PATH: &str = "/chat/completion";
+
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+const IDLE_TIMEOUT: Duration = Duration::from_secs(120);
+const TOTAL_TIMEOUT: Duration = Duration::from_secs(300);
+
+/// 三个游标。首轮为空，`SSE_ACK` 之后由服务端给出。
+#[derive(Clone, Debug, Default)]
+pub struct Session {
+    pub conversation_id: String,
+    pub section_id: String,
+    pub last_index: Option<i64>,
+}
+
+impl Session {
+    pub fn is_new(&self) -> bool {
+        self.conversation_id.is_empty()
+    }
+
+    /// 切会话 / 重建远端会话时用。
+    #[allow(dead_code)]
+    pub fn reset(&mut self) {
+        *self = Session::default();
+    }
+}
+
+/// 一轮的结果。
+pub struct Outcome {
+    pub text: String,
+    pub events: BTreeMap<String, usize>,
+    pub unknown_events: BTreeMap<String, usize>,
+    pub end_type: Option<i64>,
+    /// 是否见到「正文结束」标记（end_type=1）。false 说明回复可能被截断。
+    pub answer_finished: bool,
+}
+
+/// 流式累积状态。
+#[derive(Default)]
+struct Acc {
+    text: String,
+    events: BTreeMap<String, usize>,
+    unknown: BTreeMap<String, usize>,
+    end_type: Option<i64>,
+    answer_finished: bool,
+    fallback: Option<String>,
+}
+
+pub struct Chat {
+    identity: Identity,
+    session: Session,
+    abogus: Abogus,
+    ms_token: String,
+    http: reqwest::Client,
+}
+
+impl Chat {
+    pub fn open(identity: Identity) -> Result<Self, String> {
+        if !identity.is_logged_in() {
+            return Err("尚未登录豆包，请先在设置页登录".into());
+        }
+        let ua = identity.user_agent();
+        if ua.is_empty() {
+            return Err("登录态里缺少 User-Agent，请重新登录豆包".into());
+        }
+        let ms_token = identity.ms_token();
+        if ms_token.is_empty() {
+            return Err("登录态里缺少 msToken，请重新登录豆包".into());
+        }
+        let http = reqwest::Client::builder()
+            .connect_timeout(CONNECT_TIMEOUT)
+            .build()
+            .map_err(|error| format!("初始化 HTTP 客户端失败：{error}"))?;
+        let abogus = Abogus::new(ua);
+        Ok(Self {
+            identity,
+            session: Session::default(),
+            abogus,
+            ms_token,
+            http,
+        })
+    }
+
+    pub fn open_from_app(app: &AppHandle) -> Result<Self, String> {
+        Self::open(Identity::load_from_app(app)?)
+    }
+
+    pub fn session(&self) -> &Session {
+        &self.session
+    }
+
+    /// 从库里恢复游标时用。
+    #[allow(dead_code)]
+    pub fn set_session(&mut self, session: Session) {
+        self.session = session;
+    }
+
+    /// query 参数：21 个设备字段（顺序固定）+ msToken。
+    fn query(&self, ms_token: &str) -> String {
+        let mut pairs: Vec<(String, String)> = QUERY_KEYS
+            .iter()
+            .map(|key| ((*key).to_string(), self.identity.device(key)))
+            .collect();
+        pairs.push(("msToken".to_string(), ms_token.to_string()));
+        let refs: Vec<(&str, &str)> = pairs
+            .iter()
+            .map(|(key, value)| (key.as_str(), value.as_str()))
+            .collect();
+        urlencode(&refs)
+    }
+
+    fn referer(&self) -> String {
+        if self.session.is_new() {
+            // 首轮没有会话 id，网页端此时用的就是占位串
+            format!("{BASE}/chat/local_placeholder")
+        } else {
+            format!("{BASE}/chat/{}", self.session.conversation_id)
+        }
+    }
+
+    /// 发一轮并收集全文（不推流，诊断用）。
+    pub async fn send(&mut self, text: &str, mode: Mode) -> Result<Outcome, String> {
+        let mut sink = |_chunk: &str| {};
+        let error = match self.send_once(text, mode, &|| true, &mut sink).await {
+            Ok(outcome) => return Ok(outcome),
+            Err(error) => error,
+        };
+
+        // 只在「一个字都没收到」时刷新 msToken 重试一次：
+        // 已经出过正文还重发，会在服务端留下两条消息。
+        if !self.refresh_token().await {
+            return Err(error);
+        }
+        let mut sink = |_chunk: &str| {};
+        self.send_once(text, mode, &|| true, &mut sink)
+            .await
+            .map_err(|second| format!("{error}；重试后仍失败：{second}"))
+    }
+
+    /// 发一轮，边收边回调（聊天界面用）。
+    ///
+    /// **不重试**：内容已经显示给用户了，重发会在会话里留下两条消息。
+    pub async fn send_streaming(
+        &mut self,
+        text: &str,
+        mode: Mode,
+        should_continue: &(dyn Fn() -> bool + Sync),
+        on_delta: &mut (dyn FnMut(&str) + Send),
+    ) -> Result<Outcome, String> {
+        self.send_once(text, mode, should_continue, on_delta).await
+    }
+
+    async fn send_once(
+        &mut self,
+        text: &str,
+        mode: Mode,
+        should_continue: &(dyn Fn() -> bool + Sync),
+        on_delta: &mut (dyn FnMut(&str) + Send),
+    ) -> Result<Outcome, String> {
+        let started = now_ms();
+        let ids = TurnIds::fresh();
+
+        // 先把借用到的字段都取成自有值，后面签名要 &mut self
+        let bot_id = self.identity.bot_id();
+        let conversation_id = self.session.conversation_id.clone();
+        let section_id = self.session.section_id.clone();
+        let last_index = self.session.last_index;
+        let token = self.ms_token.clone();
+        let user_agent = self.identity.user_agent();
+        let cookie = self.identity.cookie_header();
+        let referer = self.referer();
+
+        let body = body::build_body(
+            &Turn {
+                bot_id: &bot_id,
+                text,
+                conversation_id: &conversation_id,
+                section_id: &section_id,
+                last_message_index: last_index,
+                mode,
+                now_ms: started,
+                now_sec: now_sec(),
+            },
+            &ids,
+        );
+        let query = self.query(&token);
+        let a_bogus = self.abogus.sign(&query, &body);
+        let url = format!("{BASE}{PATH}?{query}&a_bogus={}", quote(&a_bogus));
+
+        let response = self
+            .http
+            .post(url)
+            .header(reqwest::header::CONTENT_TYPE, "application/json")
+            .header(reqwest::header::USER_AGENT, user_agent)
+            .header(reqwest::header::REFERER, referer)
+            .header(reqwest::header::ACCEPT_ENCODING, "identity")
+            .header(reqwest::header::COOKIE, cookie)
+            .body(body)
+            .send()
+            .await
+            .map_err(|error| format!("请求失败：{error}"))?;
+
+        let status = response.status();
+        if !status.is_success() {
+            let body = response.text().await.unwrap_or_default();
+            let snippet: String = body.chars().take(300).collect();
+            return Err(match status.as_u16() {
+                401 | 403 => "登录态已失效，请重新登录豆包".to_string(),
+                429 => "请求过于频繁（被限流），稍后再试".to_string(),
+                _ => format!("服务端返回 {status}：{snippet}"),
+            });
+        }
+
+        let mut stream = response.bytes_stream();
+        let mut parser = sse::Parser::new();
+        let mut acc = Acc::default();
+
+        let deadline = tokio::time::Instant::now() + TOTAL_TIMEOUT;
+        loop {
+            let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+            if remaining.is_zero() {
+                return Err("响应超时（300 秒内没有结束）".into());
+            }
+            let wait = remaining.min(IDLE_TIMEOUT);
+            let chunk = match tokio::time::timeout(wait, stream.next()).await {
+                Err(_) => return Err("等待响应超时".into()),
+                Ok(None) => break,
+                Ok(Some(Err(error))) => return Err(format!("读取响应中断：{error}")),
+                Ok(Some(Ok(chunk))) => chunk,
+            };
+
+            for event in parser.feed(&chunk) {
+                if let Some(delta) = self.consume(&event, &mut acc) {
+                    acc.text.push_str(&delta);
+                    on_delta(&delta);
+                }
+            }
+
+            // 用户点了停止：保留已经收到的内容，正常收尾
+            if !should_continue() {
+                break;
+            }
+        }
+        if let Some(event) = parser.finish() {
+            if let Some(delta) = self.consume(&event, &mut acc) {
+                acc.text.push_str(&delta);
+                on_delta(&delta);
+            }
+        }
+
+        // 分片丢失时用整段消息兜底
+        if acc.text.trim().is_empty() {
+            if let Some(fallback) = acc.fallback.take() {
+                acc.text = fallback;
+                on_delta(&acc.text.clone());
+            }
+        }
+
+        if acc.text.trim().is_empty() {
+            return Err(if acc.events.is_empty() {
+                "没有收到任何有效事件（msToken 可能已过期）".into()
+            } else {
+                format!(
+                    "收到 {} 个事件但没有正文（接口可能已变更）",
+                    acc.events.values().sum::<usize>()
+                )
+            });
+        }
+
+        Ok(Outcome {
+            text: acc.text,
+            events: acc.events,
+            unknown_events: acc.unknown,
+            end_type: acc.end_type,
+            answer_finished: acc.answer_finished,
+        })
+    }
+
+    /// 处理一个事件，返回这次新产生的正文（可能为空）。
+    fn consume(&mut self, event: &sse::Event, acc: &mut Acc) -> Option<String> {
+        *acc.events.entry(event.name.clone()).or_insert(0) += 1;
+        if std::env::var("LITECHAT_DOUBAO_DEBUG").is_ok() {
+            let sample: String = event.data.chars().take(240).collect();
+            eprintln!("[doubao] {} {}", event.name, sample);
+        }
+        match event.name.as_str() {
+            // 心跳：只用来维持连接（也算「还活着」），不影响正文
+            "SSE_HEARTBEAT" => None,
+            // 整段消息通知：分片丢失时靠它兜底还原全文
+            "FULL_MSG_NOTIFY" => {
+                if acc.fallback.is_none() {
+                    acc.fallback = sse::full_message_text(&event.data);
+                }
+                None
+            }
+            "SSE_ACK" => {
+                if let Some((conversation, section)) = sse::ack(&event.data) {
+                    if !conversation.is_empty() {
+                        self.session.conversation_id = conversation;
+                    }
+                    if !section.is_empty() {
+                        self.session.section_id = section;
+                    }
+                }
+                None
+            }
+            "STREAM_MSG_NOTIFY" => {
+                if let Some(index) = sse::message_index(&event.data) {
+                    self.session.last_index = Some(index);
+                }
+                Self::non_empty(sse::text_of(&event.name, &event.data))
+            }
+            "STREAM_CHUNK" | "CHUNK_DELTA" => {
+                Self::non_empty(sse::text_of(&event.name, &event.data))
+            }
+            "SSE_REPLY_END" => {
+                // 会连发多次：1=正文结束，2=推荐问，3=整流关闭。见到 1 就算正常收完。
+                let kind = sse::end_type(&event.data);
+                if kind.is_some() {
+                    acc.end_type = kind;
+                }
+                if kind == Some(1) {
+                    acc.answer_finished = true;
+                    // 一个分片都没收到时，用结束事件里的全文兜底
+                    if acc.text.trim().is_empty() {
+                        if let Some(brief) = sse::brief(&event.data) {
+                            return Some(brief);
+                        }
+                    }
+                }
+                None
+            }
+            _ => {
+                *acc.unknown.entry(event.name.clone()).or_insert(0) += 1;
+                None
+            }
+        }
+    }
+
+    /// 空串不算正文（避免为每个元数据事件都推一次空增量）。
+    fn non_empty(text: String) -> Option<String> {
+        if text.is_empty() {
+            None
+        } else {
+            Some(text)
+        }
+    }
+
+    /// 用设备指纹换一个新 msToken。成功返回 true。
+    async fn refresh_token(&mut self) -> bool {
+        let Some(fingerprint) = self.identity.fingerprint().cloned() else {
+            return false;
+        };
+        match mssdk::refresh_token(&self.http, &self.identity.user_agent(), &fingerprint).await {
+            Ok(token) => {
+                self.ms_token = token;
+                true
+            }
+            Err(error) => {
+                eprintln!("[doubao] 刷新 msToken 失败：{error}");
+                false
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 诊断命令：发一句话，把事件直方图带回来
+// ---------------------------------------------------------------------------
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProbeResult {
+    pub text: String,
+    pub conversation_id: String,
+    pub section_id: String,
+    pub last_message_index: Option<i64>,
+    pub end_type: Option<i64>,
+    /// 是否正常收完（见到正文结束标记）
+    pub answer_finished: bool,
+    pub events: BTreeMap<String, usize>,
+    pub unknown_events: BTreeMap<String, usize>,
+    pub millis: u64,
+}
+
+/// 发一条测试消息，验证登录态 / 签名 / 流式是否都还通。
+#[tauri::command]
+pub async fn doubao_probe(
+    app: AppHandle,
+    text: Option<String>,
+    mode: Option<String>,
+) -> Result<ProbeResult, String> {
+    let prompt = text
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| "只回复两个字：收到".to_string());
+    let mode = mode.as_deref().and_then(Mode::parse).unwrap_or(Mode::Fast);
+
+    let started = now_ms();
+    let mut chat = Chat::open_from_app(&app)?;
+    let outcome = chat.send(&prompt, mode).await?;
+    let session = chat.session().clone();
+
+    Ok(ProbeResult {
+        text: outcome.text,
+        conversation_id: session.conversation_id,
+        section_id: session.section_id,
+        last_message_index: session.last_index,
+        end_type: outcome.end_type,
+        answer_finished: outcome.answer_finished,
+        events: outcome.events,
+        unknown_events: outcome.unknown_events,
+        millis: now_ms().saturating_sub(started),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn session_starts_new_and_resets() {
+        let mut session = Session::default();
+        assert!(session.is_new());
+        session.conversation_id = "c".into();
+        assert!(!session.is_new());
+        session.reset();
+        assert!(session.is_new());
+    }
+
+    #[test]
+    fn uuid_ids_are_distinct() {
+        let a = TurnIds::fresh();
+        let b = TurnIds::fresh();
+        assert_ne!(a.local_message_id, b.local_message_id);
+        assert_ne!(a.unique_key, b.unique_key);
+        assert_eq!(super::super::util::uuid4().len(), 36);
+    }
+
+    /// 真机探针：用本机登录态聊两轮，验证签名、流式解析与多轮上下文。
+    ///
+    /// 默认不跑（会真实消耗对话额度）：
+    /// `cargo test -- --ignored doubao_live_probe --nocapture`
+    #[test]
+    #[ignore]
+    fn doubao_live_probe() {
+        let path = std::env::var("LITECHAT_DOUBAO_IDENTITY")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|_| {
+                let home = std::env::var("USERPROFILE")
+                    .or_else(|_| std::env::var("HOME"))
+                    .unwrap_or_default();
+                std::path::PathBuf::from(home)
+                    .join("LiteChat")
+                    .join(super::super::identity::FILE_NAME)
+            });
+
+        assert!(path.is_file(), "找不到登录态文件：{}", path.display());
+        let identity = Identity::load(&path).expect("登录态应能读取");
+        assert!(identity.is_logged_in(), "登录态里没有 sessionid");
+
+        let mut chat = Chat::open(identity).expect("客户端初始化失败");
+
+        // 第一轮：让它记住一个数字
+        let first = tauri::async_runtime::block_on(
+            chat.send("记住这个数字：42。只回复『好』", Mode::Fast),
+        )
+        .expect("第一轮失败");
+        println!("--- 第一轮 ---\n{}", first.text);
+        println!("--- 正常收完 ---\n{}", first.answer_finished);
+        println!("--- 事件 ---\n{:#?}", first.events);
+        println!("--- 会话 ---\n{:#?}", chat.session());
+
+        // 第二轮：同一会话追问，验证服务端上下文确实续上了；
+        // 同时走 send_streaming（界面用的就是这条路径），确认增量是一段段来的
+        let mut deltas: Vec<String> = Vec::new();
+        {
+            let mut on_delta = |chunk: &str| deltas.push(chunk.to_string());
+            tauri::async_runtime::block_on(chat.send_streaming(
+                "我刚才让你记住的数字是多少？只回数字",
+                Mode::Fast,
+                &|| true,
+                &mut on_delta,
+            ))
+            .expect("第二轮失败");
+        }
+        let second_text = deltas.concat();
+        println!("--- 第二轮 ---\n{}", second_text);
+        println!("--- 增量段数 ---\n{}", deltas.len());
+
+        assert!(first.answer_finished, "第一轮没有收到正文结束标记");
+        assert!(!second_text.trim().is_empty());
+        assert!(deltas.len() >= 2, "增量应该分多段到达");
+        assert!(
+            second_text.contains("42"),
+            "多轮上下文没续上：{}",
+            second_text
+        );
+    }
+}
