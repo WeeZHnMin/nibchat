@@ -28,7 +28,7 @@ use super::identity::Identity;
 use super::tools::{self, Intent};
 use crate::agent::chat::ActiveStreams;
 use crate::agent::{models, permissions, projection};
-use crate::app::storage::{RemoteSession, Storage};
+use crate::app::storage::{RemoteSession, Storage, StoredMessage};
 use crate::tools::mcp::McpManager;
 
 const PROVIDER: &str = "doubao";
@@ -38,6 +38,11 @@ const PROVIDER: &str = "doubao";
 const MAX_ROUNDS: usize = 8;
 /// 两轮之间的最小间隔，避免同账号连打触发风控。
 const MIN_INTERVAL_MS: u64 = 1_500;
+/// 补课时最多带多少条消息 / 多少字（从最近的往前取）。
+const MAX_CATCH_UP_MESSAGES: usize = 30;
+const MAX_CATCH_UP_CHARS: usize = 12_000;
+/// 单条补课消息截断到多少字。
+const MAX_CATCH_UP_MESSAGE_CHARS: usize = 1_500;
 
 #[derive(Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -97,14 +102,22 @@ pub async fn doubao_send_chat(app: AppHandle, conversation_id: String) -> Result
         return Err("这个会话用的是 OpenAI 兼容协议；在输入栏的模型菜单里切到豆包再发".into());
     }
 
-    let text = last_user_text(&app, &conversation_id)?;
+    let (user_id, text) = last_user_message(&app, &conversation_id)?;
     let stream_id = uuid::Uuid::new_v4().to_string();
     app.state::<ActiveStreams>().register(&stream_id)?;
 
     let handle = app.clone();
     let id = stream_id.clone();
     tauri::async_runtime::spawn(async move {
-        let result = run(handle.clone(), conversation_id, text, id.clone(), doubao_mode).await;
+        let result = run(
+            handle.clone(),
+            conversation_id,
+            user_id,
+            text,
+            id.clone(),
+            doubao_mode,
+        )
+        .await;
         handle.state::<ActiveStreams>().unregister(&id);
         match result {
             Ok(()) => {
@@ -174,6 +187,7 @@ pub fn doubao_status(
 async fn run(
     app: AppHandle,
     conversation_id: String,
+    user_id: String,
     user_text: String,
     stream_id: String,
     doubao_mode: Option<String>,
@@ -186,15 +200,20 @@ async fn run(
     let config = models::doubao_config(&app);
     let identity = Identity::load_from_app(&app)?;
     let mut chat = Chat::open(identity)?;
-    restore_session(&app, &conversation_id, &mut chat)?;
+    let synced = restore_session(&app, &conversation_id, &mut chat)?;
 
     // 工具清单只在「新会话的第一条消息」里注入一次；之后靠服务端上下文记着
     let fresh_remote = chat.session().is_new();
-    let mut prompt = if fresh_remote && config.allow_tools {
-        format!("{}\n\n{}", tools::manifest(), user_text)
-    } else {
-        user_text
-    };
+    let mut prompt = String::new();
+    if fresh_remote && config.allow_tools {
+        prompt.push_str(&tools::manifest());
+        prompt.push_str("\n\n");
+    }
+    if let Some(block) = catch_up_block(&app, &conversation_id, &user_id, synced.as_deref())? {
+        prompt.push_str(&block);
+        prompt.push_str("\n\n");
+    }
+    prompt.push_str(&user_text);
 
     let mut sent_chars = 0usize;
 
@@ -209,7 +228,7 @@ async fn run(
         let blocks = stream_round(&app, &mut chat, &prompt, mode, &stream_id).await?;
         if blocks.is_empty() {
             // 没有工具块 = 模型已经给出最终答复
-            save_session(&app, &conversation_id, chat.session())?;
+            save_session(&app, &conversation_id, chat.session(), &user_id)?;
             return Ok(());
         }
 
@@ -263,7 +282,7 @@ async fn run(
 
         prompt = tools::format_results(&results);
         // 每轮工具执行完就落一次游标：中途崩溃/关窗也能从正确的位置续上
-        save_session(&app, &conversation_id, chat.session())?;
+        save_session(&app, &conversation_id, chat.session(), &user_id)?;
         sent_chars += prompt.chars().count();
         if sent_chars > tools::MAX_TOTAL_RESULT_CHARS {
             emit_delta(
@@ -271,7 +290,7 @@ async fn run(
                 &stream_id,
                 "\n\n（这轮工具输出太多了，先停一下。可以让我继续，或者直接把结论告诉我。）",
             );
-            save_session(&app, &conversation_id, chat.session())?;
+            save_session(&app, &conversation_id, chat.session(), &user_id)?;
             return Ok(());
         }
     }
@@ -281,7 +300,7 @@ async fn run(
         &stream_id,
         "\n\n（已达到工具调用轮数上限，先停在这里。可以再说「继续」。）",
     );
-    save_session(&app, &conversation_id, chat.session())?;
+    save_session(&app, &conversation_id, chat.session(), &user_id)?;
     Ok(())
 }
 
@@ -391,12 +410,15 @@ fn mode_of(app: &AppHandle) -> Mode {
     Mode::parse(&models::doubao_config(app).mode).unwrap_or(Mode::Fast)
 }
 
-fn last_user_text(app: &AppHandle, conversation_id: &str) -> Result<String, String> {
+fn last_user_message(app: &AppHandle, conversation_id: &str) -> Result<(String, String), String> {
     let stored = app.state::<Storage>().messages(conversation_id)?;
     let Some(message) = stored.iter().rev().find(|item| item.role == "user") else {
         return Err("会话里没有用户消息".into());
     };
+    Ok((message.id.clone(), user_text_of(message)?))
+}
 
+fn user_text_of(message: &StoredMessage) -> Result<String, String> {
     let mut text = projection::message_text(&message.parts);
     if text.trim().is_empty() {
         return Err("豆包模式暂时只能接收文字，这条消息没有文本内容".into());
@@ -410,6 +432,85 @@ fn last_user_text(app: &AppHandle, conversation_id: &str) -> Result<String, Stri
         ));
     }
     Ok(text)
+}
+
+/// 远端还没见过的消息。
+///
+/// 从「它最后看到的那条」之后开始；紧跟其后的那条助手回复要丢掉——那是它自己
+/// 说过的话（回复由前端在本轮结束后才写库，所以一定排在后面）。
+/// 当前这条用户消息不进补课包，它会被单独发出去。
+fn unread_messages<'a>(
+    stored: &'a [StoredMessage],
+    synced_id: Option<&str>,
+    current_id: &str,
+) -> Vec<&'a StoredMessage> {
+    let position = synced_id.and_then(|id| stored.iter().position(|item| item.id == id));
+    let (start, drop_own_reply) = match position {
+        Some(index) => ((index + 1).min(stored.len()), true),
+        None => (0, false),
+    };
+
+    let mut items: Vec<&StoredMessage> = stored[start..].iter().collect();
+    if drop_own_reply && items.first().map(|item| item.role.as_str()) == Some("assistant") {
+        items.remove(0);
+    }
+    items.retain(|item| item.id != current_id);
+    items
+}
+
+/// 把补课内容拼成一段话。从最近的往前取，超过上限就丢最早的。
+fn format_catch_up(items: &[&StoredMessage]) -> Option<String> {
+    let mut lines: Vec<(String, String)> = Vec::new();
+    for item in items {
+        let text = projection::message_text(&item.parts);
+        let text = text.trim();
+        if text.is_empty() {
+            continue;
+        }
+        lines.push((
+            item.role.clone(),
+            tools::truncate(text, MAX_CATCH_UP_MESSAGE_CHARS),
+        ));
+    }
+    if lines.is_empty() {
+        return None;
+    }
+
+    let total = lines.len();
+    let mut kept: Vec<(String, String)> = Vec::new();
+    let mut chars = 0usize;
+    for (role, text) in lines.into_iter().rev() {
+        chars += text.chars().count();
+        if !kept.is_empty() && (kept.len() >= MAX_CATCH_UP_MESSAGES || chars > MAX_CATCH_UP_CHARS) {
+            break;
+        }
+        kept.push((role, text));
+    }
+    let omitted = kept.len() < total;
+    kept.reverse();
+
+    let mut block = String::from("【这段时间你和用户的对话你没参与，先同步给你】");
+    if omitted {
+        block.push_str("\n（更早的内容已省略）");
+    }
+    for (role, text) in &kept {
+        let who = if role == "assistant" { "你" } else { "用户" };
+        block.push_str(&format!("\n\n{who}：{text}"));
+    }
+    block.push_str("\n\n（以上是补给你的历史。下面是用户现在的新消息，请结合上面的内容回答。）");
+    Some(block)
+}
+
+/// 需要给远端补的课（没有就返回 None）。
+fn catch_up_block(
+    app: &AppHandle,
+    conversation_id: &str,
+    current_id: &str,
+    synced_id: Option<&str>,
+) -> Result<Option<String>, String> {
+    let stored = app.state::<Storage>().messages(conversation_id)?;
+    let items = unread_messages(&stored, synced_id, current_id);
+    Ok(format_catch_up(&items))
 }
 
 fn count_attachments(parts: &serde_json::Value) -> usize {
@@ -429,22 +530,32 @@ fn count_attachments(parts: &serde_json::Value) -> usize {
         .unwrap_or(0)
 }
 
-fn restore_session(app: &AppHandle, conversation_id: &str, chat: &mut Chat) -> Result<(), String> {
+/// 恢复远端游标，同时把「它最后看到的那条消息」带出来。
+fn restore_session(
+    app: &AppHandle,
+    conversation_id: &str,
+    chat: &mut Chat,
+) -> Result<Option<String>, String> {
     let Some(saved) = app.state::<Storage>().remote_session(conversation_id)? else {
-        return Ok(());
+        return Ok(None);
     };
     if saved.provider != PROVIDER || saved.remote_id.is_empty() {
-        return Ok(());
+        return Ok(None);
     }
     chat.set_session(Session {
         conversation_id: saved.remote_id,
         section_id: saved.section_id,
         last_index: saved.last_index,
     });
-    Ok(())
+    Ok(saved.synced_message_id)
 }
 
-fn save_session(app: &AppHandle, conversation_id: &str, session: &Session) -> Result<(), String> {
+fn save_session(
+    app: &AppHandle,
+    conversation_id: &str,
+    session: &Session,
+    synced_message_id: &str,
+) -> Result<(), String> {
     if session.conversation_id.is_empty() {
         return Ok(());
     }
@@ -454,12 +565,117 @@ fn save_session(app: &AppHandle, conversation_id: &str, session: &Session) -> Re
         remote_id: session.conversation_id.clone(),
         section_id: session.section_id.clone(),
         last_index: session.last_index,
+        synced_message_id: Some(synced_message_id.to_string()),
     })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn msg(id: &str, role: &str, text: &str) -> StoredMessage {
+        StoredMessage {
+            id: id.into(),
+            conversation_id: "c".into(),
+            role: role.into(),
+            parts: serde_json::json!([{"type": "text", "text": text}]),
+            created_at: 1,
+        }
+    }
+
+    #[test]
+    fn catch_up_skips_what_the_remote_already_said() {
+        // u1/a1 是豆包自己那轮；切到 OpenAI 后 u2/a2；现在发 u3
+        let stored = vec![
+            msg("u1", "user", "一"),
+            msg("a1", "assistant", "一回复"),
+            msg("u2", "user", "二"),
+            msg("a2", "assistant", "二回复"),
+            msg("u3", "user", "三"),
+        ];
+        let items = unread_messages(&stored, Some("u1"), "u3");
+        let ids: Vec<&str> = items.iter().map(|item| item.id.as_str()).collect();
+        assert_eq!(ids, vec!["u2", "a2"], "自己的回复要被跳过，当前消息也不进补课包");
+
+        let block = format_catch_up(&items).unwrap();
+        assert!(block.starts_with("【这段时间你和用户的对话你没参与"));
+        assert!(block.contains("用户：二"));
+        assert!(block.contains("你：二回复"));
+        assert!(!block.contains("一回复"), "不该把豆包自己说过的话再发回去");
+        assert!(block.contains("下面是用户现在的新消息"));
+    }
+
+    #[test]
+    fn nothing_to_catch_up_when_nothing_happened_meanwhile() {
+        // 连续两次都在豆包：synced 就是上一条用户消息，中间只有它自己的回复
+        let stored = vec![
+            msg("u1", "user", "一"),
+            msg("a1", "assistant", "一回复"),
+            msg("u2", "user", "二"),
+        ];
+        assert!(unread_messages(&stored, Some("u1"), "u2").is_empty());
+    }
+
+    #[test]
+    fn fresh_remote_takes_everything_before_current() {
+        // 会话是从 OpenAI 开始的，第一次切到豆包：之前的全部补上（首条助手回复也是真的）
+        let stored = vec![
+            msg("u1", "user", "一"),
+            msg("a1", "assistant", "一回复"),
+            msg("u2", "user", "二"),
+        ];
+        let items = unread_messages(&stored, None, "u2");
+        let ids: Vec<&str> = items.iter().map(|item| item.id.as_str()).collect();
+        assert_eq!(ids, vec!["u1", "a1"]);
+    }
+
+    #[test]
+    fn catch_up_keeps_only_the_most_recent_messages() {
+        let stored: Vec<StoredMessage> = (0..40)
+            .map(|index| {
+                let role = if index % 2 == 0 { "user" } else { "assistant" };
+                msg(&format!("m{index}"), role, &format!("第{index}条"))
+            })
+            .collect();
+        let items: Vec<&StoredMessage> = stored.iter().collect();
+        let block = format_catch_up(&items).unwrap();
+        assert!(block.contains("更早的内容已省略"));
+        assert!(block.contains("第39条"), "最近的必须在");
+        assert!(!block.contains("第0条"), "最早的该被丢掉");
+    }
+
+    #[test]
+    fn catch_up_ignores_empty_messages_and_returns_none() {
+        let stored = [
+            StoredMessage {
+                id: "u1".into(),
+                conversation_id: "c".into(),
+                role: "user".into(),
+                parts: serde_json::json!([{"type": "tool", "name": "read_file"}]),
+                created_at: 1,
+            },
+            msg("u2", "user", "  "),
+        ];
+        let items: Vec<&StoredMessage> = stored.iter().collect();
+        assert!(format_catch_up(&items).is_none());
+    }
+
+    #[test]
+    fn user_text_notes_attachments() {
+        let message = StoredMessage {
+            id: "u".into(),
+            conversation_id: "c".into(),
+            role: "user".into(),
+            parts: serde_json::json!([
+                {"type": "text", "text": "看下这个"},
+                {"type": "file", "name": "a.pdf"}
+            ]),
+            created_at: 1,
+        };
+        let text = user_text_of(&message).unwrap();
+        assert!(text.contains("看下这个"));
+        assert!(text.contains("附带了 1 个文件"));
+    }
 
     #[test]
     fn counts_only_attachment_parts() {

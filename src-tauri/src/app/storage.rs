@@ -41,7 +41,7 @@ fn database_path(app: &AppHandle) -> Result<PathBuf, String> {
 }
 
 /// 库结构版本。加表/加列时 +1，并在 `migrate` 里补一段幂等的 DDL。
-const SCHEMA_VERSION: i64 = 2;
+const SCHEMA_VERSION: i64 = 3;
 
 /// 把库升到最新结构。只做「加」，不改已有表——旧版本打开新库也能正常跑。
 fn migrate(connection: &Connection) -> Result<(), String> {
@@ -78,6 +78,16 @@ fn migrate(connection: &Connection) -> Result<(), String> {
                 "ALTER TABLE conversations ADD COLUMN protocol TEXT NOT NULL DEFAULT 'openai';
                  ALTER TABLE conversations ADD COLUMN doubao_mode TEXT;
                  PRAGMA user_version = 2;",
+            )
+            .map_err(|error| error.to_string())?;
+    }
+
+    // v2 → v3：记住「豆包最后真正看到的那条消息」，用于切换回来后补课
+    if version < 3 {
+        connection
+            .execute_batch(
+                "ALTER TABLE provider_sessions ADD COLUMN synced_message_id TEXT;
+                 PRAGMA user_version = 3;",
             )
             .map_err(|error| error.to_string())?;
     }
@@ -353,6 +363,9 @@ pub struct RemoteSession {
     pub remote_id: String,
     pub section_id: String,
     pub last_index: Option<i64>,
+    /// 远端最后「看到」的那条消息（本地 messages.id）。
+    /// 切到别的协议聊了一阵再切回来时，用它算出要给远端补哪些消息。
+    pub synced_message_id: Option<String>,
 }
 
 #[allow(dead_code)] // 「重新开始上下文」的入口在 P3 接到界面上
@@ -361,7 +374,7 @@ impl Storage {
         let connection = self.connection.lock().map_err(|error| error.to_string())?;
         let mut statement = connection
             .prepare(
-                "SELECT conversation_id, provider, remote_id, section_id, last_index
+                "SELECT conversation_id, provider, remote_id, section_id, last_index, synced_message_id
                  FROM provider_sessions WHERE conversation_id = ?1",
             )
             .map_err(|error| error.to_string())?;
@@ -373,6 +386,7 @@ impl Storage {
                     remote_id: row.get(2)?,
                     section_id: row.get(3)?,
                     last_index: row.get(4)?,
+                    synced_message_id: row.get(5)?,
                 })
             })
             .map_err(|error| error.to_string())?;
@@ -389,13 +403,14 @@ impl Storage {
             .map_err(|error| error.to_string())?
             .execute(
                 "INSERT INTO provider_sessions
-                     (conversation_id, provider, remote_id, section_id, last_index, created_at, updated_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)
+                     (conversation_id, provider, remote_id, section_id, last_index, synced_message_id, created_at, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7)
                  ON CONFLICT(conversation_id) DO UPDATE SET
                      provider = excluded.provider,
                      remote_id = excluded.remote_id,
                      section_id = excluded.section_id,
                      last_index = excluded.last_index,
+                     synced_message_id = excluded.synced_message_id,
                      updated_at = excluded.updated_at",
                 params![
                     session.conversation_id,
@@ -403,6 +418,7 @@ impl Storage {
                     session.remote_id,
                     session.section_id,
                     session.last_index,
+                    session.synced_message_id,
                     now
                 ],
             )
@@ -521,23 +537,25 @@ mod tests {
             remote_id: "remote-1".into(),
             section_id: "sec-1".into(),
             last_index: Some(4),
+            synced_message_id: Some("m-4".into()),
         };
         storage.save_remote_session(&session).unwrap();
 
         let loaded = storage.remote_session(&conversation).unwrap().unwrap();
         assert_eq!(loaded.remote_id, "remote-1");
         assert_eq!(loaded.last_index, Some(4));
+        assert_eq!(loaded.synced_message_id.as_deref(), Some("m-4"));
 
         // 再存一次是更新，不是插入
         let updated = RemoteSession {
             last_index: Some(5),
+            synced_message_id: Some("m-9".into()),
             ..session
         };
         storage.save_remote_session(&updated).unwrap();
-        assert_eq!(
-            storage.remote_session(&conversation).unwrap().unwrap().last_index,
-            Some(5)
-        );
+        let reloaded = storage.remote_session(&conversation).unwrap().unwrap();
+        assert_eq!(reloaded.last_index, Some(5));
+        assert_eq!(reloaded.synced_message_id.as_deref(), Some("m-9"));
 
         storage.clear_remote_session(&conversation).unwrap();
         assert!(storage.remote_session(&conversation).unwrap().is_none());
@@ -596,6 +614,15 @@ mod tests {
                     "CREATE TABLE conversations (
                          id TEXT PRIMARY KEY, title TEXT NOT NULL,
                          created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+                     );
+                     CREATE TABLE provider_sessions (
+                         conversation_id TEXT PRIMARY KEY,
+                         provider TEXT NOT NULL,
+                         remote_id TEXT NOT NULL,
+                         section_id TEXT NOT NULL,
+                         last_index INTEGER,
+                         created_at INTEGER NOT NULL,
+                         updated_at INTEGER NOT NULL
                      );
                      INSERT INTO conversations VALUES ('c-old', '老会话', 1, 1);
                      PRAGMA user_version = 1;",
