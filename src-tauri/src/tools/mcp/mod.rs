@@ -73,6 +73,11 @@ pub fn tool_key(server: &str, tool: &str) -> String {
 #[cfg(windows)]
 const WINDOWS_EXTS: [&str; 6] = ["exe", "cmd", "bat", "com", "ps1", "py"];
 
+/// 在 PATH 里查找可执行文件（含 PATHEXT 扩展名）。
+pub fn which_node() -> Option<std::path::PathBuf> {
+    which("node")
+}
+
 fn which(name: &str) -> Option<std::path::PathBuf> {
     if name.contains('\\') || name.contains('/') {
         let path = std::path::Path::new(name);

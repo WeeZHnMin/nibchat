@@ -39,7 +39,8 @@
       "icons/icon.ico"
     ],
     "resources": [
-      "libs/pdfium.dll"
+      "libs/pdfium.dll",
+      "../scripts/doubao-login.mjs"
     ]
   }
 }

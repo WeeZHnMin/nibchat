@@ -15,6 +15,7 @@ import { initHistory } from "./chat/history";
 import { initMcpSettings } from "./settings/mcp-settings";
 import { initWorkspaceSettings } from "./settings/workspace-settings";
 import { initModelSettings } from "./settings/model-settings";
+import { initDoubaoSettings } from "./settings/doubao-settings";
 import { initSettings } from "./settings/settings";
 import { renderShell } from "./app/shell";
 import { ChatView, ViewManager } from "./app/views";
@@ -97,6 +98,7 @@ modelSettings = initModelSettings({
   onReasoningChange: (effort) => composer.setReasoningEffort(effort),
   onModelChange: (name) => composer.setModel(name),
 });
+initDoubaoSettings();
 initMcpSettings();
 initWorkspaceSettings();
 initApprovalDialog();

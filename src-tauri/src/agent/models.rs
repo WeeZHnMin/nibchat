@@ -177,24 +177,33 @@ pub fn get_model_config(state: tauri::State<ModelSettings>) -> Result<ModelConfi
         .map_err(|error| error.to_string())
 }
 
+/// 保存表单内容。前端一次提交多个字段，用结构体避免超长参数列表。
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SaveModelInput {
+    #[serde(default)]
+    pub provider: String,
+    pub base_url: String,
+    pub model: String,
+    pub reasoning_effort: String,
+    #[serde(default)]
+    pub api_key: Option<String>,
+}
+
 #[tauri::command]
 pub fn save_model_config(
     app: AppHandle,
-    provider: String,
-    base_url: String,
-    model: String,
-    reasoning_effort: String,
-    api_key: Option<String>,
+    input: SaveModelInput,
     state: tauri::State<ModelSettings>,
 ) -> Result<ModelConfigView, String> {
     let mut current = state.0.lock().map_err(|error| error.to_string())?;
     let mut next = current.clone();
-    next.provider = provider.trim().to_lowercase();
-    next.base_url = base_url.trim().trim_end_matches('/').to_string();
-    next.model = model.trim().to_string();
-    next.reasoning_effort = normalize_effort(&reasoning_effort, false);
+    next.provider = input.provider.trim().to_lowercase();
+    next.base_url = input.base_url.trim().trim_end_matches('/').to_string();
+    next.model = input.model.trim().to_string();
+    next.reasoning_effort = normalize_effort(&input.reasoning_effort, false);
     next.thinking = false;
-    if let Some(key) = api_key {
+    if let Some(key) = input.api_key {
         let key = key.trim();
         if !key.is_empty() {
             next.api_key = key.to_string();

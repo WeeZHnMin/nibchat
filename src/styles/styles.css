@@ -330,6 +330,23 @@ button {
   background: currentColor;
 }
 
+.setting-status--off {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: #b08a4a;
+  font-size: 10px;
+}
+
+.setting-status--off::before {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+
 .shortcut-key {
   min-width: 112px;
   padding: 6px 9px;
@@ -1363,6 +1380,7 @@ button {
   .setting-copy strong { color: #e2e2e2; }
   .setting-copy span, .setting-status { color: #7d7d7d; }
   .setting-status--on { color: #6fbd8b; }
+  .setting-status--off { color: #d9b06a; }
   .settings-note.is-ok { color: #8ac7a1; background: #16211a; }
   .settings-note.is-error { color: #e08585; background: #231718; }
   .test-button.is-testing { border-color: #4a4b4b; color: #999; }

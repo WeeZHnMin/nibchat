@@ -65,7 +65,10 @@ fn main() {
             app::clipboard::clipboard_has_image,
             app::clipboard::read_clipboard_image,
             app::clipboard::capture_with_snipping_tool,
-            app::clipboard::copy_image_to_clipboard
+            app::clipboard::copy_image_to_clipboard,
+            agent::doubao::doubao_login,
+            agent::doubao::doubao_login_state,
+            agent::doubao::doubao_account
         ])
         .run(tauri::generate_context!())
         .expect("error while running LiteChat");

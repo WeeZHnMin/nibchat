@@ -52,6 +52,35 @@ export function settingsViewHtml() {
 
       <section class="settings-section">
         <div class="settings-section-head">
+          <h2>豆包登录</h2>
+          <p>登录会在本机打开一个浏览器窗口，登录态只保存在本地。</p>
+        </div>
+        <div class="settings-card settings-card--padded">
+          <div class="setting-row">
+            <div class="setting-copy">
+              <strong id="doubao-status-title">尚未登录</strong>
+              <span id="doubao-status-hint">点击下方按钮，在弹出的浏览器里登录豆包</span>
+            </div>
+            <span class="setting-status" id="doubao-status-badge">未登录</span>
+          </div>
+          <div class="model-actions">
+            <button class="primary-button" id="doubao-login" type="button">
+              <span class="button-label">登录豆包</span>
+              <span class="button-spinner" aria-hidden="true"></span>
+            </button>
+            <button class="plain-button test-button" id="doubao-check" type="button">
+              <span class="button-label">检测登录状态</span>
+              <span class="button-spinner" aria-hidden="true"></span>
+            </button>
+          </div>
+          <p class="settings-error" id="doubao-error" role="status" hidden></p>
+          <p class="settings-note" id="doubao-note" role="status" hidden></p>
+          <p class="path-hint" id="doubao-identity-path"></p>
+        </div>
+      </section>
+
+      <section class="settings-section">
+        <div class="settings-section-head">
           <h2>模型 API</h2>
           <p>密钥只保存在本机，不写入聊天记录，页面也读不到明文。</p>
         </div>

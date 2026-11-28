@@ -287,12 +287,14 @@ export function initModelSettings({ onReasoningChange, onModelChange } = {}) {
     el.save.disabled = true;
     try {
       const next = await invoke("save_model_config", {
-        provider: el.provider.value,
-        baseUrl: el.baseUrl.value.trim(),
-        model: el.model.value.trim(),
-        // 推理强度由输入栏的按钮控制，这里保存时保持原状，不要覆盖
-        reasoningEffort: saved?.reasoningEffort ?? "off",
-        apiKey: currentApiKey(),
+        input: {
+          provider: el.provider.value,
+          baseUrl: el.baseUrl.value.trim(),
+          model: el.model.value.trim(),
+          // 推理强度由输入栏的按钮控制，这里保存时保持原状，不要覆盖
+          reasoningEffort: saved?.reasoningEffort ?? "off",
+          apiKey: currentApiKey(),
+        },
       });
       applyView(next);
       setFeedback("已保存", false);

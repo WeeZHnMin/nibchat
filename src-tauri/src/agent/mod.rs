@@ -1,5 +1,6 @@
 pub mod chat;
 pub mod document;
+pub mod doubao;
 pub mod models;
 pub mod pdf_images;
 pub mod pdf_text;

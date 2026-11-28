@@ -4,6 +4,8 @@ src-tauri/target/
 src-tauri/gen/
 .litechat/
 .playwright-mcp/
+# 调试用的 playwright 临时目录
+.pwtest/
 *.local
 .DS_Store
 *.log
