@@ -2,6 +2,12 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { createAssistantStream } from "./chat";
 
+/**
+ * 豆包服务端不是真流式：经常一次下发一大段。前端按 20ms/字逐个吐出来，
+ * 观感才像在打字，而不是整段「啪」地出现。
+ */
+const DOUBAO_CHAR_DELAY_MS = 20;
+
 export function createConversationRunner({
   history,
   getConversationId,
@@ -110,7 +116,12 @@ export function createConversationRunner({
     // 新会话或当前界面对应的就是它，才把元素挂到界面上
     if (!activeId || activeId === conversationId) activeId = conversationId;
     const visible = conversationId === activeId;
-    const stream = createAssistantStream({ detached: !visible });
+    // 协议在创建流之前就要知道：豆包链路要把大段文本按字吐出来
+    const protocol = history.providerOf(conversationId).protocol;
+    const stream = createAssistantStream({
+      detached: !visible,
+      charDelayMs: protocol === "doubao" ? DOUBAO_CHAR_DELAY_MS : 0,
+    });
     /** 本轮里被用户插话的消息，按插入顺序排列。 */
     const interleaved = [];
     const entry = { stream, streamId: null, pending: [], stop: null, interleaved };
@@ -217,7 +228,6 @@ export function createConversationRunner({
 
     try {
       // 协议是每个会话自己的选择：豆包会话走豆包命令，其余走 OpenAI 兼容
-      const protocol = history.providerOf(conversationId).protocol;
       const command = protocol === "doubao" ? "doubao_send_chat" : "send_chat";
       streamId = await invoke(command, { conversationId });
     } catch (error) {

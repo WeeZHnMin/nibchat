@@ -236,12 +236,15 @@ function timelineToParts(entries) {
     .filter(Boolean);
 }
 
-export function createAssistantStream({ detached = false } = {}) {
+export function createAssistantStream({ detached = false, charDelayMs = 0 } = {}) {
   let timer = 0;
   let frame = 0;
   let lastRenderAt = 0;
   let finished = false;
   const MIN_RENDER_INTERVAL = 50;
+  /** 还没「打」出来的字符（按码点存，避免切开 emoji）。 */
+  let typing = [];
+  let typer = 0;
   let { element, content } = appendMessage({ role: "assistant", parts: [] }, { detached });
   element.classList.add("is-streaming");
 
@@ -271,6 +274,8 @@ export function createAssistantStream({ detached = false } = {}) {
 
   /** 彻底丢弃本轮的元素；内容已落库时调用，避免下次挂载出现重复。 */
   function dispose() {
+    typing = [];
+    stopTyper();
     for (const node of roots) node.remove();
     roots.length = 0;
     mounted = false;
@@ -313,6 +318,7 @@ export function createAssistantStream({ detached = false } = {}) {
   }
 
   function settleText() {
+    flushTyping();
     if (!textEntry) return;
     const entry = textEntry;
     textEntry = null;
@@ -349,6 +355,48 @@ export function createAssistantStream({ detached = false } = {}) {
     if (!textEntry) textEntry = newTextEntry();
     textEntry.text += chunk;
     queueRender();
+  }
+
+  function stopTyper() {
+    if (!typer) return;
+    clearInterval(typer);
+    typer = 0;
+  }
+
+  /**
+   * 一拍打字机。积压多时一次多吐几个，避免长回答要等十几秒；
+   * 短段就是 1 字 1 拍（20ms），观感跟手打差不多。
+   */
+  function typeTick() {
+    if (!typing.length) {
+      stopTyper();
+      return;
+    }
+    const take = Math.max(1, Math.min(20, Math.ceil(typing.length / 60)));
+    textChunk(typing.splice(0, take).join(""));
+  }
+
+  /** 收到一段文本：豆包链路排队慢慢吐，其它链路直接渲染。 */
+  function enqueueText(chunk) {
+    if (!chunk) return;
+    if (!charDelayMs) {
+      textChunk(chunk);
+      return;
+    }
+    // 逐个压入（不用展开语法：极端大的 chunk 会撞参数上限）
+    for (const ch of chunk) typing.push(ch);
+    if (!typer) typer = setInterval(typeTick, charDelayMs);  }
+
+  /** 把还没吐完的字立刻全部放出来（落段、插工具卡片、收尾都要先调）。 */
+  function flushTyping() {
+    if (!typing.length) {
+      stopTyper();
+      return;
+    }
+    const rest = typing.join("");
+    typing = [];
+    stopTyper();
+    textChunk(rest);
   }
 
   function closeReasoning() {
@@ -462,7 +510,7 @@ export function createAssistantStream({ detached = false } = {}) {
     split,
     push(chunk) {
       if (finished) return;
-      textChunk(chunk);
+      enqueueText(chunk);
     },
     pushReasoning(chunk) {
       if (finished) return;
@@ -496,6 +544,8 @@ export function createAssistantStream({ detached = false } = {}) {
     },
     done({ markInterrupted = false } = {}) {
       if (finished) return answerText();
+      // 先把没吐完的字放出来，再收尾，否则最后几个字会丢
+      flushTyping();
       finished = true;
       cancelPending();
       closeReasoning();
@@ -508,6 +558,8 @@ export function createAssistantStream({ detached = false } = {}) {
     },
     fail(error) {
       finished = true;
+      typing = [];
+      stopTyper();
       cancelPending();
       element.classList.remove("is-streaming");
       element.classList.add("message--error");
