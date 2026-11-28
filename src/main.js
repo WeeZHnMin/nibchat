@@ -42,6 +42,12 @@ const composer = initComposer({
   onReasoningChange: (effort) => modelSettings?.setReasoningEffort(effort),
   onModelChange: (name) => modelSettings?.setActiveModel(name),
   onListModels: () => invoke("list_saved_models"),
+  // 在输入栏菜单里选豆包 / 选 OpenAI 模型 → 只改这个会话，不影响别的会话
+  onProviderChange: (provider) => {
+    void history
+      .setProvider({ ...provider, conversationId: history.currentId })
+      .catch((error) => console.error("切换协议失败:", error));
+  },
 });
 let runningQuery = () => false;
 const history = initHistory(manager, {
@@ -67,6 +73,15 @@ const runner = createConversationRunner({
 
 runningQuery = (id) => runner.isRunning(id);
 
+// 启动时把配置里的默认协议同步到输入栏；它只决定「新对话的初值」
+void invoke("get_model_config")
+  .then((view) => {
+    const provider = { protocol: view.protocol, mode: view.doubao?.mode ?? "fast" };
+    composer.setProvider(provider);
+    history.setDraftProvider(provider);
+  })
+  .catch(() => {});
+
 /** 重新发送一条未送达的消息。 */
 async function sendText(text) {
   if (!text) return;
@@ -75,7 +90,13 @@ async function sendText(text) {
   await runner.send(message);
 }
 // 切进某个会话：把它正在后台跑的流接到历史记录末尾
-history.onEnter = (conversationId) => runner.switchTo(conversationId);
+// 切进某个会话：把它正在后台跑的流接到历史记录末尾，并同步输入栏的协议/档位
+history.onEnter = (conversationId) => {
+  runner.switchTo(conversationId);
+  const provider = history.providerOf(conversationId);
+  composer.setProvider(provider);
+  history.setDraftProvider(provider);
+};
 const settings = initSettings(manager);
 manager.register(history).register(settings);
 manager.setBaseline(

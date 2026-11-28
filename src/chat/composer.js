@@ -6,7 +6,14 @@ import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { captureWithSnippingTool, pixelsToFile } from "./clipboard-image";
 
 
-export function initComposer({ appendMessage, onStop, onReasoningChange, onModelChange, onListModels }) {
+export function initComposer({
+  appendMessage,
+  onStop,
+  onReasoningChange,
+  onModelChange,
+  onListModels,
+  onProviderChange,
+}) {
   const input = document.querySelector("#message-input");
   const picker = document.querySelector("#attachment-input");
   const folderPicker = document.querySelector("#folder-input");
@@ -459,6 +466,10 @@ export function initComposer({ appendMessage, onStop, onReasoningChange, onModel
   let effort = "off";
   let modelName = "";
   let loadingModels = false;
+  /** 当前会话用哪条链路：openai / doubao。跟着会话走，不是全局开关。 */
+  let protocol = "openai";
+  /** 豆包档位：fast / expert */
+  let doubaoMode = "fast";
 
   /** 模型名过长时中间省略，保住首尾可辨识部分。 */
   function shortModel(name) {
@@ -467,6 +478,15 @@ export function initComposer({ appendMessage, onStop, onReasoningChange, onModel
   }
 
   function renderEffort() {
+    if (protocol === "doubao") {
+      // 豆包模式下没有「模型名 + 推理强度」，只有两档
+      thinkingToggle.textContent = doubaoMode === "expert" ? "豆包 · 专家" : "豆包 · 快速";
+      thinkingToggle.setAttribute("aria-pressed", "false");
+      thinkingToggle.setAttribute("aria-haspopup", "menu");
+      thinkingToggle.setAttribute("aria-expanded", "false");
+      thinkingToggle.title = "当前用豆包网页版对话；点这里可以切换模型或档位";
+      return;
+    }
     const label = modelName ? shortModel(modelName) : "选择模型";
     const suffix = effort === "off" ? "" : ` · ${reasoningLabel(effort)}`;
     thinkingToggle.textContent = `${label}${suffix}`;
@@ -492,16 +512,54 @@ export function initComposer({ appendMessage, onStop, onReasoningChange, onModel
   }
 
   async function applyModel(name) {
-    if (!name || name === modelName) return;
-    const previous = modelName;
+    if (!name) return;
+    if (name === modelName && protocol === "openai") return;
+    const previous = { modelName, protocol };
     modelName = name;
+    protocol = "openai";
     renderEffort();
     try {
       await onModelChange?.(name);
+      await onProviderChange?.({ protocol: "openai", mode: null });
     } catch {
-      modelName = previous;
+      modelName = previous.modelName;
+      protocol = previous.protocol;
       renderEffort();
     }
+  }
+
+  /** 切到豆包（或换档位）。 */
+  async function applyProvider(nextProtocol, nextMode, options = {}) {
+    const next = {
+      protocol: nextProtocol === "doubao" ? "doubao" : "openai",
+      mode: nextMode === "expert" ? "expert" : "fast",
+    };
+    const previous = { protocol, doubaoMode };
+    if (next.protocol === protocol && (next.protocol === "openai" || next.mode === doubaoMode)) {
+      return;
+    }
+    protocol = next.protocol;
+    if (next.protocol === "doubao") doubaoMode = next.mode;
+    renderEffort();
+    if (options.persist === false) return;
+    try {
+      await onProviderChange?.({
+        protocol,
+        mode: protocol === "doubao" ? doubaoMode : null,
+      });
+    } catch (error) {
+      protocol = previous.protocol;
+      doubaoMode = previous.doubaoMode;
+      renderEffort();
+      console.error("切换协议失败:", error);
+    }
+  }
+
+  /** 外部（切会话、启动）同步：只改显示，不回调。 */
+  function setProvider(next) {
+    protocol = next?.protocol === "doubao" ? "doubao" : "openai";
+    doubaoMode = next?.mode === "expert" ? "expert" : "fast";
+    renderEffort();
   }
 
   /** 第二级：选推理强度。 */
@@ -528,7 +586,7 @@ export function initComposer({ appendMessage, onStop, onReasoningChange, onModel
     window.addEventListener("pointerdown", reset, { once: true });
   }
 
-  /** 第一级：每次点击都重新拉模型列表。 */
+  /** 第一级：豆包两档 + OpenAI 模型列表，都在同一个菜单里。 */
   async function openModelMenu() {
     if (loadingModels) return;
     const rect = thinkingToggle.getBoundingClientRect();
@@ -548,36 +606,44 @@ export function initComposer({ appendMessage, onStop, onReasoningChange, onModel
       loadingModels = false;
     }
 
-    if (!names.length) {
-      showContextMenu(
-        rect.left,
-        rect.top - 8,
-        [
-          { label: "没有获取到模型", disabled: true },
-          {
-            label: modelName ? `仅调整思考强度（${modelName}）` : "仅调整思考强度",
-            action: () => openEffortMenu(),
-          },
-        ],
-        { placement: "above" },
-      );
-      return;
-    }
+    const mark = (active) => (active ? "✓ " : "");
+    const doubaoItems = [
+      {
+        label: `${mark(protocol === "doubao" && doubaoMode === "fast")}豆包 · 快速（响应快）`,
+        action: () => void applyProvider("doubao", "fast"),
+      },
+      {
+        label: `${mark(protocol === "doubao" && doubaoMode === "expert")}豆包 · 专家（深度思考）`,
+        action: () => void applyProvider("doubao", "expert"),
+      },
+      { separator: true },
+    ];
 
     const reset = () => thinkingToggle.setAttribute("aria-expanded", "false");
-    showContextMenu(
-      rect.left,
-      rect.top - 8,
-      names.map((name) => ({
-        label: name,
-        checked: name === modelName,
-        action: () => {
-          reset();
-          void applyModel(name).then(() => openEffortMenu());
-        },
-      })),
-      { placement: "above", searchable: names.length > 8 },
-    );
+    const modelItems = names.map((name) => ({
+      label: name,
+      checked: protocol === "openai" && name === modelName,
+      action: () => {
+        reset();
+        void applyModel(name).then(() => openEffortMenu());
+      },
+    }));
+
+    const items = names.length
+      ? [...doubaoItems, ...modelItems]
+      : [
+          ...doubaoItems,
+          { label: "没有获取到 OpenAI 模型", disabled: true },
+          {
+            label: modelName ? `仅调整推理强度（${modelName}）` : "仅调整推理强度",
+            action: () => openEffortMenu(),
+          },
+        ];
+
+    showContextMenu(rect.left, rect.top - 8, items, {
+      placement: "above",
+      searchable: names.length > 8,
+    });
     window.addEventListener("pointerdown", reset, { once: true });
   }
 
@@ -613,6 +679,7 @@ export function initComposer({ appendMessage, onStop, onReasoningChange, onModel
     setBusy,
     setReasoningEffort,
     setModel,
+    setProvider,
     getText: () => input.value,
   };
 }

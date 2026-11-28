@@ -9,6 +9,11 @@ pub struct Conversation {
     title: String,
     created_at: i64,
     updated_at: i64,
+    /// 这个会话走哪条链路：`openai` / `doubao`。
+    /// 放在会话上而不是全局配置里，才能「这个会话用豆包、那个会话用 OpenAI 模型」并存。
+    protocol: String,
+    /// 豆包档位 `fast` / `expert`；非豆包会话为 None。
+    doubao_mode: Option<String>,
 }
 
 #[derive(Clone, serde::Serialize)]
@@ -36,7 +41,7 @@ fn database_path(app: &AppHandle) -> Result<PathBuf, String> {
 }
 
 /// 库结构版本。加表/加列时 +1，并在 `migrate` 里补一段幂等的 DDL。
-const SCHEMA_VERSION: i64 = 1;
+const SCHEMA_VERSION: i64 = 2;
 
 /// 把库升到最新结构。只做「加」，不改已有表——旧版本打开新库也能正常跑。
 fn migrate(connection: &Connection) -> Result<(), String> {
@@ -48,21 +53,34 @@ fn migrate(connection: &Connection) -> Result<(), String> {
     }
 
     // v0 → v1：豆包等「远端持有上下文」的 provider 需要记住远端会话游标
-    connection
-        .execute_batch(
-            "CREATE TABLE IF NOT EXISTS provider_sessions (
-                 conversation_id TEXT PRIMARY KEY,
-                 provider TEXT NOT NULL,
-                 remote_id TEXT NOT NULL,
-                 section_id TEXT NOT NULL,
-                 last_index INTEGER,
-                 created_at INTEGER NOT NULL,
-                 updated_at INTEGER NOT NULL,
-                 FOREIGN KEY (conversation_id) REFERENCES conversations(id) ON DELETE CASCADE
-             );
-             PRAGMA user_version = 1;",
-        )
-        .map_err(|error| error.to_string())?;
+    if version < 1 {
+        connection
+            .execute_batch(
+                "CREATE TABLE IF NOT EXISTS provider_sessions (
+                     conversation_id TEXT PRIMARY KEY,
+                     provider TEXT NOT NULL,
+                     remote_id TEXT NOT NULL,
+                     section_id TEXT NOT NULL,
+                     last_index INTEGER,
+                     created_at INTEGER NOT NULL,
+                     updated_at INTEGER NOT NULL,
+                     FOREIGN KEY (conversation_id) REFERENCES conversations(id) ON DELETE CASCADE
+                 );
+                 PRAGMA user_version = 1;",
+            )
+            .map_err(|error| error.to_string())?;
+    }
+
+    // v1 → v2：协议从「全局配置」改成「每个会话自己记」
+    if version < 2 {
+        connection
+            .execute_batch(
+                "ALTER TABLE conversations ADD COLUMN protocol TEXT NOT NULL DEFAULT 'openai';
+                 ALTER TABLE conversations ADD COLUMN doubao_mode TEXT;
+                 PRAGMA user_version = 2;",
+            )
+            .map_err(|error| error.to_string())?;
+    }
     Ok(())
 }
 
@@ -110,35 +128,120 @@ impl Storage {
     }
 }
 
+/// 只认这两种协议；其它值一律当 openai。
+fn normalize_protocol(raw: Option<&str>) -> String {
+    match raw.map(str::trim).unwrap_or("") {
+        "doubao" => "doubao".to_string(),
+        _ => "openai".to_string(),
+    }
+}
+
+fn normalize_doubao_mode(raw: Option<&str>) -> Option<String> {
+    match raw.map(str::trim).unwrap_or("") {
+        "expert" | "专家" | "3" | "deep" => Some("expert".to_string()),
+        "fast" | "快速" | "0" => Some("fast".to_string()),
+        _ => None,
+    }
+}
+
 #[tauri::command]
 pub fn create_conversation(
     title: Option<String>,
+    protocol: Option<String>,
+    doubao_mode: Option<String>,
     state: tauri::State<Storage>,
 ) -> Result<Conversation, String> {
-    let now = timestamp();
-    let conversation = Conversation {
-        id: uuid::Uuid::new_v4().to_string(),
-        title: title
-            .filter(|value| !value.trim().is_empty())
-            .unwrap_or_else(|| "新对话".into()),
-        created_at: now,
-        updated_at: now,
-    };
-    state
-        .connection
-        .lock()
-        .map_err(|error| error.to_string())?
-        .execute(
-            "INSERT INTO conversations (id, title, created_at, updated_at) VALUES (?1, ?2, ?3, ?4)",
-            params![
-                conversation.id,
-                conversation.title,
-                conversation.created_at,
-                conversation.updated_at
-            ],
-        )
-        .map_err(|error| error.to_string())?;
-    Ok(conversation)
+    state.new_conversation(title, protocol.as_deref(), doubao_mode.as_deref())
+}
+
+/// 换这个会话用的链路（菜单里点豆包或某个 OpenAI 模型时调）。
+#[tauri::command]
+pub fn set_conversation_provider(
+    conversation_id: String,
+    protocol: String,
+    doubao_mode: Option<String>,
+    state: tauri::State<Storage>,
+) -> Result<(), String> {
+    state.update_provider(&conversation_id, &protocol, doubao_mode.as_deref())
+}
+
+impl Storage {
+    /// 新建会话。协议/档位可选，缺省就是 openai。
+    pub fn new_conversation(
+        &self,
+        title: Option<String>,
+        protocol: Option<&str>,
+        doubao_mode: Option<&str>,
+    ) -> Result<Conversation, String> {
+        let now = timestamp();
+        let conversation = Conversation {
+            id: uuid::Uuid::new_v4().to_string(),
+            title: title
+                .filter(|value| !value.trim().is_empty())
+                .unwrap_or_else(|| "新对话".into()),
+            created_at: now,
+            updated_at: now,
+            protocol: normalize_protocol(protocol),
+            doubao_mode: normalize_doubao_mode(doubao_mode),
+        };
+        self.connection
+            .lock()
+            .map_err(|error| error.to_string())?
+            .execute(
+                "INSERT INTO conversations (id, title, created_at, updated_at, protocol, doubao_mode)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![
+                    conversation.id,
+                    conversation.title,
+                    conversation.created_at,
+                    conversation.updated_at,
+                    conversation.protocol,
+                    conversation.doubao_mode
+                ],
+            )
+            .map_err(|error| error.to_string())?;
+        Ok(conversation)
+    }
+
+    /// 改某个会话用的链路。
+    pub fn update_provider(
+        &self,
+        conversation_id: &str,
+        protocol: &str,
+        doubao_mode: Option<&str>,
+    ) -> Result<(), String> {
+        self.connection
+            .lock()
+            .map_err(|error| error.to_string())?
+            .execute(
+                "UPDATE conversations SET protocol = ?1, doubao_mode = ?2 WHERE id = ?3",
+                params![
+                    normalize_protocol(Some(protocol)),
+                    normalize_doubao_mode(doubao_mode),
+                    conversation_id
+                ],
+            )
+            .map_err(|error| error.to_string())?;
+        Ok(())
+    }
+
+    /// 某个会话用的是哪条链路（不存在时返回 None）。
+    pub fn conversation_provider(
+        &self,
+        conversation_id: &str,
+    ) -> Result<Option<(String, Option<String>)>, String> {
+        let connection = self.connection.lock().map_err(|error| error.to_string())?;
+        let mut statement = connection
+            .prepare("SELECT protocol, doubao_mode FROM conversations WHERE id = ?1")
+            .map_err(|error| error.to_string())?;
+        let mut rows = statement
+            .query_map([conversation_id], |row| Ok((row.get(0)?, row.get(1)?)))
+            .map_err(|error| error.to_string())?;
+        match rows.next() {
+            Some(row) => row.map(Some).map_err(|error| error.to_string()),
+            None => Ok(None),
+        }
+    }
 }
 
 #[tauri::command]
@@ -146,7 +249,8 @@ pub fn list_conversations(state: tauri::State<Storage>) -> Result<Vec<Conversati
     let connection = state.connection.lock().map_err(|error| error.to_string())?;
     let mut statement = connection
         .prepare(
-            "SELECT id, title, created_at, updated_at FROM conversations ORDER BY updated_at DESC",
+            "SELECT id, title, created_at, updated_at, protocol, doubao_mode
+             FROM conversations ORDER BY updated_at DESC",
         )
         .map_err(|error| error.to_string())?;
     let rows = statement
@@ -156,6 +260,8 @@ pub fn list_conversations(state: tauri::State<Storage>) -> Result<Vec<Conversati
                 title: row.get(1)?,
                 created_at: row.get(2)?,
                 updated_at: row.get(3)?,
+                protocol: row.get(4)?,
+                doubao_mode: row.get(5)?,
             })
         })
         .map_err(|error| error.to_string())?;
@@ -438,8 +544,73 @@ mod tests {
     }
 
     #[test]
-    fn messages_still_roundtrip_with_parts_json() {
-        let dir = temp_dir("message");
+    fn conversations_carry_their_own_protocol() {
+        let dir = temp_dir("provider");
+        let storage = Storage::open_at(&dir.join("history.db")).unwrap();
+
+        // 默认是 openai
+        let plain = storage.new_conversation(Some("普通".into()), None, None).unwrap();
+        assert_eq!(plain.protocol, "openai");
+        assert_eq!(plain.doubao_mode, None);
+
+        // 豆包会话记住档位
+        let doubao = storage
+            .new_conversation(Some("豆包".into()), Some("doubao"), Some("expert"))
+            .unwrap();
+        assert_eq!(
+            storage.conversation_provider(&doubao.id).unwrap(),
+            Some(("doubao".to_string(), Some("expert".to_string())))
+        );
+        // 另一个会话不受影响 —— 这就是「两条链路可以并存」
+        assert_eq!(
+            storage.conversation_provider(&plain.id).unwrap(),
+            Some(("openai".to_string(), None))
+        );
+
+        // 中途切换
+        storage.update_provider(&plain.id, "doubao", Some("fast")).unwrap();
+        assert_eq!(
+            storage.conversation_provider(&plain.id).unwrap(),
+            Some(("doubao".to_string(), Some("fast".to_string())))
+        );
+
+        // 不认识的协议一律落成 openai
+        storage.update_provider(&doubao.id, "gemini", None).unwrap();
+        assert_eq!(
+            storage.conversation_provider(&doubao.id).unwrap(),
+            Some(("openai".to_string(), None))
+        );
+
+        // 不存在的会话
+        assert_eq!(storage.conversation_provider("nope").unwrap(), None);
+    }
+
+    #[test]
+    fn legacy_rows_default_to_openai_after_migration() {
+        let dir = temp_dir("provider-legacy");
+        let path = dir.join("history.db");
+        {
+            let connection = Connection::open(&path).unwrap();
+            connection
+                .execute_batch(
+                    "CREATE TABLE conversations (
+                         id TEXT PRIMARY KEY, title TEXT NOT NULL,
+                         created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+                     );
+                     INSERT INTO conversations VALUES ('c-old', '老会话', 1, 1);
+                     PRAGMA user_version = 1;",
+                )
+                .unwrap();
+        }
+        let storage = Storage::open_at(&path).unwrap();
+        assert_eq!(
+            storage.conversation_provider("c-old").unwrap(),
+            Some(("openai".to_string(), None))
+        );
+    }
+
+    #[test]
+    fn messages_still_roundtrip_with_parts_json() {        let dir = temp_dir("message");
         let storage = Storage::open_at(&dir.join("history.db")).unwrap();
         let conversation = seed_conversation(&storage);
         let parts = serde_json::json!([{"type":"text","text":"hi"}]);

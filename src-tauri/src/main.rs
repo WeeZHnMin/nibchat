@@ -36,6 +36,7 @@ fn main() {
             app::shortcuts::update_shortcut,
             app::storage::create_conversation,
             app::storage::list_conversations,
+            app::storage::set_conversation_provider,
             app::storage::append_message,
             app::storage::load_messages,
             agent::models::get_model_config,

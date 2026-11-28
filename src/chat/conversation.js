@@ -1,7 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { createAssistantStream } from "./chat";
-import { getProtocol, refreshProtocol } from "./protocol";
 
 export function createConversationRunner({
   history,
@@ -37,7 +36,13 @@ export function createConversationRunner({
   async function ensureConversation(message) {
     const existing = getConversationId();
     if (existing) return existing;
-    const created = await invoke("create_conversation", { title: summarize(message) });
+    // 新对话还没落库，协议取输入栏当前的草稿值（用户可能先选了豆包再发第一条）
+    const provider = history.providerOf();
+    const created = await invoke("create_conversation", {
+      title: summarize(message),
+      protocol: provider.protocol,
+      doubaoMode: provider.mode,
+    });
     history.adoptConversation(created.id);
     return created.id;
   }
@@ -211,8 +216,8 @@ export function createConversationRunner({
     );
 
     try {
-      // 协议可能刚在设置里改过，这里每次都重新读一次，切换立即生效
-      const protocol = await refreshProtocol();
+      // 协议是每个会话自己的选择：豆包会话走豆包命令，其余走 OpenAI 兼容
+      const protocol = history.providerOf(conversationId).protocol;
       const command = protocol === "doubao" ? "doubao_send_chat" : "send_chat";
       streamId = await invoke(command, { conversationId });
     } catch (error) {
@@ -232,7 +237,7 @@ export function createConversationRunner({
   async function queueDuringStream(message, rendered) {
     // 豆包链路不支持「边说边插」：后端一次只处理一条消息。
     // 返回 false 让调用方走普通队列，这一轮结束后自动作为下一条发出，不会丢。
-    if (getProtocol() === "doubao") return false;
+    if (history.providerOf().protocol === "doubao") return false;
     const entry = current();
     if (!entry || !isTauri()) return false;
     const text = (message.parts ?? [])

@@ -16,7 +16,8 @@
 | **P1 真机验证** | ✅ 通过 | `cargo test -- --ignored doubao_live_probe`：两轮对话，「记住 42」→「42」，8 秒完成；签名、cookie、流式解析、多轮游标全部验证 |
 | P2 接入聊天链路 | ✅ 完成 | `agent/doubao/turn.rs`：`doubao_send_chat`（复用 `chat://delta`/`done`/`error` 与 `ActiveStreams`，渲染/落库/停止按钮零改动）、`doubao_reset_remote`、`doubao_status`；`Chat::send_streaming` 边收边推、可被停止；游标每轮落库（重启可续聊）。前端：`chat/protocol.js` + `conversation.js` 三行分支 + 设置页协议开关与档位下拉 |
 | **P2 验证** | ✅ 通过 | 浏览器实点：切到豆包 → 配置块出现、说明文案正确、档位两档、输入栏按钮变「豆包 · 快速」。后端 211 测试 + clippy 0 告警；真机流式探针收到 2 段增量且上下文正确 |
-| P3 会话与模式 | 待开始 | 输入栏直接切快速/专家、用量显示、「重新开始上下文」入口 |
+| **P2 修正：协议按会话** | ✅ 完成 | 之前做成了全局开关（选豆包就不能用 OpenAI，反之亦然），这是设计错误。现在 `conversations` 表有 `protocol` / `doubao_mode` 两列（迁移 v2），输入栏菜单里「豆包 · 快速 / 专家」与 OpenAI 模型列表并列，选谁只影响当前会话；发送时按会话自己的协议分派；设置页不再有协议开关，只保留登录状态提示 |
+| P3 会话与模式 | 待开始 | 设置页不再切档位（已挪到输入栏菜单）；剩用量显示、「重新开始上下文」入口 |
 | **P4 只读工具 agent** | ✅ 完成 | `doubao/{filter,tools}.rs` + `turn.rs` 改成循环：清单注入 → 流式过滤工具块 → 解析 → 审批 → 执行 → 结果当新消息回灌 → 再判断。只读四件套免审批；8 轮上限、1.5s 间隔、格式错给一次改正机会 |
 | **P4 真机验证** | ✅ 通过 | 真机测试 `doubao_live_tool_protocol`：模型按要求只输出一个 `litechat-tool` 块（还自己加了 `limit:1`）→ 解析出 `read_file` → 回灌假结果 → 模型直接收尾「README.md 的第一行内容是 `# LiteChat`」且不再要工具 |
 | P5 写操作 agent | 待开始 | 写/命令工具 + 审批 + 限额/取消 |

@@ -1,6 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
 import { closeContextMenu, showContextMenu } from "../ui/context-menu";
-import { setProtocol } from "../chat/protocol";
 
 const PRESETS = [
   {
@@ -63,17 +62,9 @@ const CSS = {
   save: "#model-save",
   error: "#model-error",
   path: "#model-config-path",
-  protocol: "#model-protocol",
   protocolHint: "#model-protocol-hint",
   doubaoBlock: "#model-doubao",
-  doubaoMode: "#model-doubao-mode",
   doubaoState: "#model-doubao-state",
-};
-
-const PROTOCOL_HINTS = {
-  openai: "任何 OpenAI 兼容接口都能用：地址 + 模型名 + 密钥。",
-  doubao:
-    "使用你自己的豆包账号登录态，对话内容会发送到 www.doubao.com，消耗账号额度。上面的地址与密钥在豆包协议下不生效。",
 };
 
 export function initModelSettings({ onReasoningChange, onModelChange } = {}) {
@@ -91,10 +82,8 @@ export function initModelSettings({ onReasoningChange, onModelChange } = {}) {
     save: document.querySelector(CSS.save),
     error: document.querySelector(CSS.error),
     path: document.querySelector(CSS.path),
-    protocol: document.querySelector(CSS.protocol),
     protocolHint: document.querySelector(CSS.protocolHint),
     doubaoBlock: document.querySelector(CSS.doubaoBlock),
-    doubaoMode: document.querySelector(CSS.doubaoMode),
     doubaoState: document.querySelector(CSS.doubaoState),
   };
   const view = document.querySelector("#settings-view");
@@ -222,38 +211,20 @@ export function initModelSettings({ onReasoningChange, onModelChange } = {}) {
     el.apiKey.value = next.hasApiKey ? next.apiKeyHint : "";
     el.apiKey.dataset.masked = String(next.hasApiKey);
     el.apiKey.classList.toggle("is-masked", next.hasApiKey);
-    el.protocol.value = next.protocol === "doubao" ? "doubao" : "openai";
-    el.doubaoMode.value = next.doubao?.mode === "expert" ? "expert" : "fast";
     dirty = false;
     renderKeyState();
-    syncProtocolBlock();
     void refreshDoubaoState();
-    onModelChange?.(composerLabel(next));
+    onModelChange?.(next.model);
   }
 
-  /** 输入栏那颗按钮上显示什么。豆包模式没有「模型名」，显示档位更准确。 */
-  function composerLabel(view) {
-    if (view?.protocol !== "doubao" && el.protocol.value !== "doubao") {
-      return view?.model ?? el.model.value.trim();
-    }
-    return el.doubaoMode.value === "expert" ? "豆包 · 专家" : "豆包 · 快速";
-  }
-
-  /** 按当前协议显隐豆包那一块，并更新说明。 */
-  function syncProtocolBlock() {
-    const doubao = el.protocol.value === "doubao";
-    el.doubaoBlock.hidden = !doubao;
-    el.protocolHint.textContent = PROTOCOL_HINTS[doubao ? "doubao" : "openai"];
-  }
-
-  /** 豆包这一块要显示「登录了吗、上下文建立了没」。 */
+  /** 豆包是「每个会话各自选」的，这里只显示登录状态，不提供开关。 */
   async function refreshDoubaoState() {
-    if (el.protocol.value !== "doubao") return;
+    el.doubaoBlock.hidden = false;
     try {
       const status = await invoke("doubao_status", { conversationId: null });
-      const parts = [status.loggedIn ? "已登录" : "未登录（请先在「豆包登录」里登录）"];
-      if (status.hasRemote) parts.push("当前会话已有豆包上下文");
-      el.doubaoState.textContent = parts.join(" · ");
+      el.doubaoState.textContent = status.loggedIn
+        ? "豆包已登录，可以在输入栏的模型菜单里选「豆包 · 快速 / 专家」。"
+        : "豆包未登录；要使用豆包请先在上面的「豆包登录」里登录。";
       el.doubaoState.classList.toggle("is-error", !status.loggedIn);
     } catch (error) {
       el.doubaoState.textContent = String(error);
@@ -267,8 +238,6 @@ export function initModelSettings({ onReasoningChange, onModelChange } = {}) {
       el.provider.value !== saved.provider ||
       el.baseUrl.value.trim() !== saved.baseUrl ||
       el.model.value.trim() !== saved.model ||
-      el.protocol.value !== (saved.protocol ?? "openai") ||
-      el.doubaoMode.value !== (saved.doubao?.mode ?? "fast") ||
       (el.apiKey.dataset.masked !== "true" && el.apiKey.value.trim() !== "")
     );
   }
@@ -346,16 +315,9 @@ export function initModelSettings({ onReasoningChange, onModelChange } = {}) {
           // 推理强度由输入栏的按钮控制，这里保存时保持原状，不要覆盖
           reasoningEffort: saved?.reasoningEffort ?? "off",
           apiKey: currentApiKey(),
-          protocol: el.protocol.value,
-          doubao: {
-            mode: el.doubaoMode.value,
-            modelKey: el.doubaoMode.value === "expert" ? "3" : "0",
-            allowTools: saved?.doubao?.allowTools ?? true,
-          },
         },
       });
       applyView(next);
-      setProtocol(next.protocol);
       setFeedback("已保存", false);
     } catch (error) {
       setFeedback(String(error), true);
@@ -371,17 +333,6 @@ export function initModelSettings({ onReasoningChange, onModelChange } = {}) {
     } else if (!el.baseUrl.value.trim()) {
       el.baseUrl.value = BASE_URLS[el.provider.value] || "";
     }
-  });
-  el.protocol.addEventListener("change", () => {
-    markDirty();
-    syncProtocolBlock();
-    void refreshDoubaoState();
-    setTestResult("", "ok");
-    onModelChange?.(composerLabel(saved));
-  });
-  el.doubaoMode.addEventListener("change", () => {
-    markDirty();
-    if (el.protocol.value === "doubao") onModelChange?.(composerLabel(saved));
   });
   el.baseUrl.addEventListener("input", markDirty);
   el.model.addEventListener("input", markDirty);

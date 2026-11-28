@@ -88,8 +88,13 @@ pub struct DoubaoStatus {
 /// 豆包链路发一轮。返回 `streamId`，与 `send_chat` 的契约一致。
 #[tauri::command]
 pub async fn doubao_send_chat(app: AppHandle, conversation_id: String) -> Result<String, String> {
-    if models::protocol(&app) != models::Protocol::Doubao {
-        return Err("当前不是豆包协议，请先在设置里切换".into());
+    // 协议是「每个会话自己的选择」，所以这里看会话，不看全局配置
+    let (protocol, doubao_mode) = app
+        .state::<Storage>()
+        .conversation_provider(&conversation_id)?
+        .ok_or_else(|| "会话不存在".to_string())?;
+    if protocol != "doubao" {
+        return Err("这个会话用的是 OpenAI 兼容协议；在输入栏的模型菜单里切到豆包再发".into());
     }
 
     let text = last_user_text(&app, &conversation_id)?;
@@ -99,7 +104,7 @@ pub async fn doubao_send_chat(app: AppHandle, conversation_id: String) -> Result
     let handle = app.clone();
     let id = stream_id.clone();
     tauri::async_runtime::spawn(async move {
-        let result = run(handle.clone(), conversation_id, text, id.clone()).await;
+        let result = run(handle.clone(), conversation_id, text, id.clone(), doubao_mode).await;
         handle.state::<ActiveStreams>().unregister(&id);
         match result {
             Ok(()) => {
@@ -135,20 +140,31 @@ pub fn doubao_status(
     let logged_in = Identity::load_from_app(&app)
         .map(|identity| identity.is_logged_in())
         .unwrap_or(false);
-    let has_remote = conversation_id
-        .as_deref()
-        .map(|id| {
-            app.state::<Storage>()
-                .remote_session(id)
-                .ok()
-                .flatten()
-                .is_some()
-        })
-        .unwrap_or(false);
+
+    // 有会话就看会话自己的选择，没有就报全局默认
+    let mut protocol = models::protocol(&app).as_str().to_string();
+    let mut mode = config.mode.clone();
+    let mut has_remote = false;
+    if let Some(id) = conversation_id.as_deref() {
+        if let Ok(Some((conversation_protocol, conversation_mode))) =
+            app.state::<Storage>().conversation_provider(id)
+        {
+            protocol = conversation_protocol;
+            if let Some(value) = conversation_mode {
+                mode = value;
+            }
+        }
+        has_remote = app
+            .state::<Storage>()
+            .remote_session(id)
+            .ok()
+            .flatten()
+            .is_some();
+    }
 
     Ok(DoubaoStatus {
-        protocol: models::protocol(&app).as_str().to_string(),
-        mode: config.mode,
+        protocol,
+        mode,
         logged_in,
         has_remote,
         allow_tools: config.allow_tools,
@@ -160,8 +176,13 @@ async fn run(
     conversation_id: String,
     user_text: String,
     stream_id: String,
+    doubao_mode: Option<String>,
 ) -> Result<(), String> {
-    let mode = mode_of(&app);
+    // 档位也是会话自己的；没存过就用全局默认
+    let mode = doubao_mode
+        .as_deref()
+        .and_then(Mode::parse)
+        .unwrap_or_else(|| mode_of(&app));
     let config = models::doubao_config(&app);
     let identity = Identity::load_from_app(&app)?;
     let mut chat = Chat::open(identity)?;

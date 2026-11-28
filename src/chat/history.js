@@ -13,6 +13,8 @@ export class HistoryView extends PanelView {
   #generation = 0;
   #queue = Promise.resolve();
   #scroll;
+  /** 新对话还没落库时，先把选好的协议/档位记在这里；建会话时一起写进去。 */
+  #draft = { protocol: "openai", mode: null };
 
   constructor(options) {
     super(options);
@@ -33,6 +35,50 @@ export class HistoryView extends PanelView {
 
   adoptConversation(conversationId) {
     this.#currentId = conversationId;
+  }
+
+  /** 某个会话用哪条链路；不传 id 就看当前会话，再退回草稿。 */
+  providerOf(conversationId) {
+    const id = conversationId ?? this.#currentId;
+    if (!id) return { ...this.#draft };
+    const row = this.#conversations.find((item) => item.id === id);
+    if (!row) return { ...this.#draft };
+    return {
+      protocol: row.protocol === "doubao" ? "doubao" : "openai",
+      mode: row.doubao_mode ?? null,
+    };
+  }
+
+  /** 只改「下一个新对话」的默认值，不碰数据库。 */
+  setDraftProvider(provider) {
+    this.#draft = {
+      protocol: provider?.protocol === "doubao" ? "doubao" : "openai",
+      mode: provider?.mode === "expert" ? "expert" : "fast",
+    };
+  }
+
+  async setProvider({ conversationId, protocol, mode }) {
+    const next = {
+      protocol: protocol === "doubao" ? "doubao" : "openai",
+      mode: protocol === "doubao" ? (mode === "expert" ? "expert" : "fast") : null,
+    };
+    this.#draft = next;
+
+    const id = conversationId ?? this.#currentId;
+    if (!id) return next;
+
+    // 先更新本地缓存再落库：即使写库失败，界面显示与实际发送也保持一致
+    const row = this.#conversations.find((item) => item.id === id);
+    if (row) {
+      row.protocol = next.protocol;
+      row.doubao_mode = next.mode;
+    }
+    await invoke("set_conversation_provider", {
+      conversationId: id,
+      protocol: next.protocol,
+      doubaoMode: next.mode,
+    });
+    return next;
   }
 
   activate() {
@@ -134,7 +180,11 @@ export class HistoryView extends PanelView {
     const parts = message.parts || [];
     const text = parts.find((part) => part.text)?.text?.trim() || "";
     const title = text.split("\n")[0].slice(0, 32) || "新对话";
-    const created = await invoke("create_conversation", { title });
+    const created = await invoke("create_conversation", {
+      title,
+      protocol: this.#draft.protocol,
+      doubaoMode: this.#draft.mode,
+    });
     this.#currentId = created.id;
     return this.#currentId;
   }

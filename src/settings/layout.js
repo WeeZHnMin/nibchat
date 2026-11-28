@@ -85,14 +85,9 @@ export function settingsViewHtml() {
           <p>密钥只保存在本机，不写入聊天记录，页面也读不到明文。</p>
         </div>
         <div class="settings-card settings-card--padded">
-          <div class="setting-field">
-            <label for="model-protocol">协议</label>
-            <select id="model-protocol">
-              <option value="openai">OpenAI 兼容（默认）</option>
-              <option value="doubao">豆包网页版</option>
-            </select>
-            <span class="field-hint" id="model-protocol-hint"></span>
-          </div>
+          <p class="settings-note" id="model-protocol-hint">
+            豆包与 OpenAI 兼容模型都在输入栏的模型菜单里选，每个会话各自记住；下面填的是 OpenAI 兼容接口的配置。
+          </p>
           <div class="settings-field-grid">
             <div class="setting-field">
               <label for="model-provider">服务商</label>
@@ -125,11 +120,6 @@ export function settingsViewHtml() {
             <span class="field-hint" id="model-key-hint">尚未设置</span>
           </div>
           <div class="setting-field" id="model-doubao" hidden>
-            <label for="model-doubao-mode">豆包档位</label>
-            <select id="model-doubao-mode">
-              <option value="fast">快速（响应快）</option>
-              <option value="expert">专家（深度思考，慢一些）</option>
-            </select>
             <span class="field-hint" id="model-doubao-state"></span>
           </div>
           <div class="model-actions">
