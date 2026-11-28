@@ -426,6 +426,18 @@ impl McpManager {
     pub async fn statuses(&self) -> Vec<McpServerStatus> {
         let configs = self.configs();
         let mut result = Vec::new();
+        // 内置工具不依赖配置，始终存在；配置为空时也要出现在列表里，
+        // 否则界面会显示「内置 0 个」，而实际上十几个工具都能用。
+        if !configs.iter().any(|config| config.name == BUILTIN_SERVER) {
+            result.push(McpServerStatus {
+                name: BUILTIN_SERVER.to_string(),
+                command: "builtin".into(),
+                enabled: true,
+                connected: true,
+                tool_count: self.builtin_tools().len(),
+                error: None,
+            });
+        }
         for config in configs {
             let is_builtin = config.name == BUILTIN_SERVER;
             let (connected, tool_count) = if is_builtin {
@@ -503,6 +515,27 @@ mod tests {
         );
         manager.set_configs(vec![]);
         assert_eq!(manager.builtin_tools().len(), tools.len());
+    }
+
+    /// 配置为空时内置服务也必须出现在状态里，否则界面显示「内置 0 个」。
+    #[test]
+    fn builtin_server_reported_even_without_config() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("runtime");
+        let manager = McpManager::new(std::env::temp_dir());
+        manager.set_configs(vec![]);
+        let statuses = runtime.block_on(manager.statuses());
+        let builtin = statuses
+            .iter()
+            .find(|status| status.name == BUILTIN_SERVER)
+            .expect("内置服务应出现在状态列表里");
+        assert!(builtin.connected);
+        assert_eq!(
+            builtin.tool_count,
+            builtin::tool_names().len() + files::tool_names().len()
+        );
     }
 
     #[test]

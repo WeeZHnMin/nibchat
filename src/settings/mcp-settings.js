@@ -121,7 +121,8 @@ export function initMcpSettings() {
     rows.clear();
     const builtin = document.createElement("p");
     builtin.className = "mcp-builtin-note";
-    builtin.textContent = "内置 shell 工具（run_command / run_shell）始终启用，无需配置。";
+    // 内置工具包含 shell 命令和文件读写两大类，数量来自后端
+    builtin.textContent = `内置工具共 ${builtinTools} 个（命令执行、文件读写、文档解析），始终启用，无需配置。`;
     list.append(builtin);
     if (!servers.length) {
       const empty = document.createElement("p");
@@ -147,22 +148,24 @@ export function initMcpSettings() {
     }
   }
 
-  function renderSummary(externalConnected, externalTools) {
+  function renderSummary(externalTools, externalBroken) {
     const total = builtinTools + externalTools;
-    const parts = [`内置 shell ${builtinTools} 个`];
-    if (externalConnected) {
-      parts.push(`外部服务 ${externalTools} 个`);
-    }
+    // 内置工具不限 shell，还有文件与文档工具，分开表述更准确
+    const parts = [`内置 ${builtinTools} 个`, `外部 ${externalTools} 个`];
     summary.textContent = `当前 ${total} 个工具可用于对话（${parts.join(" · ")}）`;
-    summary.classList.add("is-ok");
-    summary.classList.remove("is-warn");
+    summary.classList.toggle("is-warn", externalBroken > 0);
+    summary.classList.toggle("is-ok", externalBroken === 0);
+    if (externalBroken > 0) {
+      summary.textContent += ` · ${externalBroken} 个外部服务未连上`;
+    }
   }
 
   function applyStatuses(statuses) {
     const external = statuses.filter((item) => !isBuiltin(item));
     const connected = external.filter((item) => item.connected);
     const externalTools = connected.reduce((sum, item) => sum + item.toolCount, 0);
-    renderSummary(connected.length > 0, externalTools);
+    const broken = external.filter((item) => item.enabled && !item.connected).length;
+    renderSummary(externalTools, broken);
     for (const entry of rows.values()) {
       const nameInput = entry.row.querySelector(".mcp-name");
       const status = external.find((item) => item.name === nameInput.value.trim());
