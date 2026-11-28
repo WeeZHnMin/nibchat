@@ -48,6 +48,16 @@ const composer = initComposer({
       .setProvider({ ...provider, conversationId: history.currentId })
       .catch((error) => console.error("切换协议失败:", error));
   },
+  // 豆包的上下文存在服务端，允许用户把它扔掉重来
+  onResetRemote: async () => {
+    const id = history.currentId;
+    if (!id) return;
+    try {
+      await invoke("doubao_reset_remote", { conversationId: id });
+    } catch (error) {
+      console.error("重置豆包上下文失败:", error);
+    }
+  },
 });
 let runningQuery = () => false;
 const history = initHistory(manager, {

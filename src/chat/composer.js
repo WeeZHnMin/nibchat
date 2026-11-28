@@ -13,6 +13,7 @@ export function initComposer({
   onModelChange,
   onListModels,
   onProviderChange,
+  onResetRemote,
 }) {
   const input = document.querySelector("#message-input");
   const picker = document.querySelector("#attachment-input");
@@ -620,6 +621,20 @@ export function initComposer({
     ];
 
     const reset = () => thinkingToggle.setAttribute("aria-expanded", "false");
+    // 豆包会话的上下文在服务端，给一个「扔掉重来」的入口
+    if (protocol === "doubao" && onResetRemote) {
+      doubaoItems.push(
+        { separator: true },
+        {
+          label: "重新开始豆包上下文",
+          title: "丢掉服务端记住的这段对话，从这条消息重新开始",
+          action: () => {
+            reset();
+            void onResetRemote();
+          },
+        },
+      );
+    }
     const modelItems = names.map((name) => ({
       label: name,
       checked: protocol === "openai" && name === modelName,

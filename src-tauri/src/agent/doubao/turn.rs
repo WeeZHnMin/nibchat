@@ -262,6 +262,8 @@ async fn run(
         }
 
         prompt = tools::format_results(&results);
+        // 每轮工具执行完就落一次游标：中途崩溃/关窗也能从正确的位置续上
+        save_session(&app, &conversation_id, chat.session())?;
         sent_chars += prompt.chars().count();
         if sent_chars > tools::MAX_TOTAL_RESULT_CHARS {
             emit_delta(
