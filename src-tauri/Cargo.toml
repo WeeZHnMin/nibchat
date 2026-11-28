@@ -4,6 +4,7 @@ version = "0.1.0"
 description = "A lightweight chat shell"
 authors = ["LiteChat"]
 edition = "2021"
+license = "PolyForm-Noncommercial-1.0.0"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }

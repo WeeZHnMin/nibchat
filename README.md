@@ -178,4 +178,9 @@ src-tauri/               后端
 
 ## 许可
 
-MIT
+LiteChat 采用 **PolyForm Noncommercial License 1.0.0**（[原文](https://polyformproject.org/licenses/noncommercial/1.0.0)，本地副本见 [LICENSE](LICENSE)）。
+
+- ✅ 允许：个人学习、研究、实验、修改、非商业组织（教育/科研/公益/政府）内部使用
+- ❌ 禁止：任何商业用途（含公司生产环境、对外收费服务、集入商业产品）
+
+> 豆包网页版相关能力（如启用）会使用你自己的豆包账号登录态，与 www.doubao.com 通讯。启用前请在设置页阅读首次使用提示。
