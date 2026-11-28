@@ -20,7 +20,7 @@
 | P3 会话与模式 | 待开始 | 设置页不再切档位（已挪到输入栏菜单）；剩用量显示、「重新开始上下文」入口 |
 | **P4 只读工具 agent** | ✅ 完成 | `doubao/{filter,tools}.rs` + `turn.rs` 改成循环：清单注入 → 流式过滤工具块 → 解析 → 审批 → 执行 → 结果当新消息回灌 → 再判断。只读四件套免审批；8 轮上限、1.5s 间隔、格式错给一次改正机会 |
 | **P4 真机验证** | ✅ 通过 | 真机测试 `doubao_live_tool_protocol`：模型按要求只输出一个 `litechat-tool` 块（还自己加了 `limit:1`）→ 解析出 `read_file` → 回灌假结果 → 模型直接收尾「README.md 的第一行内容是 `# LiteChat`」且不再要工具 |
-| P5 写操作 agent | 待开始 | 写/命令工具 + 审批 + 限额/取消 |
+| **P5 写操作 agent** | ✅ 完成 | `tools::EXPOSED` 扩到 13 个：只读 8（read_file / list_dir / search / workspace_info / read_binary_info / read_document / extract_pdf_images / list_tools）+ 需确认 5（write_file / edit_file / delete_files / run_command / run_shell）。审批沿用现有弹窗，拒绝后不再重试；清单里写明哪些会弹窗。新增「累计回灌 60k 字符」上限。刻意不暴露 `read_media_file` / `render_pdf_pages`（图片通道豆包没有）与增删 MCP 服务 |
 
 **P4 的边界**（刻意的）：
 - 只放**只读**工具（`read_file` / `list_dir` / `search` / `read_document`）：全都命中权限白名单，不弹审批，先把闭环跑通；写文件与执行命令留给 P5

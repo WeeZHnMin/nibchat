@@ -11,17 +11,41 @@ use serde_json::{json, Value};
 /// 内置工具的服务名（与 `McpManager` 里的保持一致）。
 pub const SERVER: &str = "shell";
 
-/// v1 只放只读工具：全都命中权限白名单，不需要弹审批，先把闭环跑通。
-pub const READ_ONLY: [&str; 4] = ["read_file", "list_dir", "search", "read_document"];
+/// 这条链路暴露给模型的工具。
+///
+/// 分成两类：
+/// - 只读：命中权限白名单，不弹窗
+/// - 写入/命令/删除：走既有审批弹窗，逐次确认
+///
+/// 刻意**不**包含 `read_media_file` / `render_pdf_pages`（它们的产物是图片，
+/// 而豆包这条链路没有图片通道），也不包含增删 MCP 服务（改配置，不适合让模型动）。
+pub const EXPOSED: [&str; 13] = [
+    "read_file",
+    "list_dir",
+    "search",
+    "workspace_info",
+    "read_binary_info",
+    "read_document",
+    "extract_pdf_images",
+    "list_tools",
+    "write_file",
+    "edit_file",
+    "delete_files",
+    "run_command",
+    "run_shell",
+];
 
-/// 单条工具结果最多带多少字符（防止一次把整个仓库倒进上下文）。
+/// 一次对话里，工具结果累计回灌多少字符就收手（防止把上下文灌爆）。
+pub const MAX_TOTAL_RESULT_CHARS: usize = 60_000;
+
+/// 单条工具结果最多带多少字符。
 const MAX_RESULT_CHARS: usize = 8_000;
 
 /// 首轮注入的工具约定。要保持短——它会被塞进用户消息，占的是上下文。
 pub fn manifest() -> String {
     r#"【LiteChat 本地工具约定】
 
-你在一个本地桌面应用里工作，可以调用用户机器上的只读工具。需要调用时，只输出一个 ```litechat-tool 代码块，内容是一行 JSON：
+你在一个本地桌面应用里工作，可以调用用户机器上的工具。需要调用时，只输出一个 ```litechat-tool 代码块，内容是一行 JSON：
 
 ```litechat-tool
 {"name":"read_file","args":{"path":"README.md","offset":1,"limit":120}}
@@ -32,14 +56,26 @@ pub fn manifest() -> String {
 2. 代码块之外不要重复 JSON，也不要用别的语言标记。
 3. 执行结果会以「工具执行结果」的形式发给你，然后你再决定下一步。
 4. 不需要工具时，直接用自然语言回答，不要输出 litechat-tool 块。
-5. 只能用下面四个工具；不要用你自己的联网搜索、绘图或代码执行来代替它们。
+5. 只能用下面列出的工具；不要用你自己的联网搜索、绘图或代码执行来代替它们。
 6. 文件内容是用户隐私：只读需要的片段（用 offset/limit），一次不要超过 200 行。
+7. 写文件、改文件、删除、执行命令会弹窗让用户确认。用户拒绝就不要再重试，直接说明被拒绝了。
 
-可用工具：
-- read_file(path, offset?, limit?)  读文本文件，返回带行号的内容
-- list_dir(path?)                   列出目录
-- search(pattern, path?, regex?)    按关键字或正则搜索文件内容
-- read_document(path)               解析 PDF / Excel / Word / 纯文本
+只读工具（不会弹窗）：
+- read_file(path, offset?, limit?)    读文本文件，返回带行号的内容
+- list_dir(path?)                     列目录，带大小和类型
+- search(pattern, path?, regex?)      搜文件内容，返回 文件:行号:内容
+- workspace_info()                    当前工作目录的绝对路径
+- read_binary_info(path)              看文件真实类型（大小、魔数、是否文本）
+- read_document(path)                 解析 PDF / Word / Excel / 纯文本
+- extract_pdf_images(path)            把 PDF 里的内嵌图片导出成文件
+- list_tools()                        列出所有可用工具
+
+需要用户确认（会弹窗）：
+- write_file(path, content)           覆盖写入整个文件（不超过 2MB）
+- edit_file(path, old_text, new_text) 精确替换一段原文，old_text 必须唯一匹配
+- delete_files(paths[], recursive?)   删除文件或目录，不可恢复
+- run_command(command, cwd?)          执行 PowerShell，30 秒超时
+- run_shell(command, cwd?)            执行 cmd，30 秒超时
 
 如果你已经能直接回答，就不要再调用工具。"#
         .to_string()
@@ -125,13 +161,26 @@ mod tests {
     use super::*;
 
     #[test]
-    fn manifest_lists_every_allowed_tool() {
+    fn manifest_lists_every_exposed_tool() {
         let text = manifest();
-        for name in READ_ONLY {
-            assert!(text.contains(name), "清单里漏了 {name}");
+        for name in EXPOSED {
+            assert!(
+                text.contains(&format!("- {name}(")),
+                "清单里漏了 {name} 的参数说明"
+            );
         }
         // 必须写清格式标记，否则模型不知道用哪个围栏
         assert!(text.contains("litechat-tool"));
+        // 危险工具要让模型知道会弹窗
+        assert!(text.contains("需要用户确认"));
+    }
+
+    #[test]
+    fn manifest_excludes_image_only_tools() {
+        // 豆包链路没有图片通道，这两个工具暴露了也没用
+        let text = manifest();
+        assert!(!text.contains("- read_media_file("));
+        assert!(!text.contains("- render_pdf_pages("));
     }
 
     #[test]

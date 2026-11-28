@@ -196,6 +196,8 @@ async fn run(
         user_text
     };
 
+    let mut sent_chars = 0usize;
+
     for round in 0..MAX_ROUNDS {
         if round > 0 {
             tokio::time::sleep(std::time::Duration::from_millis(MIN_INTERVAL_MS)).await;
@@ -223,13 +225,13 @@ async fn run(
                 }
             };
 
-            if !tools::READ_ONLY.contains(&intent.name.as_str()) {
+            if !tools::EXPOSED.contains(&intent.name.as_str()) {
                 results.push((
                     intent.name.clone(),
                     format!(
-                        "未知工具：{}。可用的只有 {}。",
+                        "这个工具在当前链路不可用：{}。可用的只有 {}。",
                         intent.name,
-                        tools::READ_ONLY.join(" / ")
+                        tools::EXPOSED.join(" / ")
                     ),
                 ));
                 continue;
@@ -260,6 +262,16 @@ async fn run(
         }
 
         prompt = tools::format_results(&results);
+        sent_chars += prompt.chars().count();
+        if sent_chars > tools::MAX_TOTAL_RESULT_CHARS {
+            emit_delta(
+                &app,
+                &stream_id,
+                "\n\n（这轮工具输出太多了，先停一下。可以让我继续，或者直接把结论告诉我。）",
+            );
+            save_session(&app, &conversation_id, chat.session())?;
+            return Ok(());
+        }
     }
 
     emit_delta(
@@ -508,8 +520,8 @@ mod tests {
         let intent = tools::parse(&blocks[0]).expect("工具块应能解析");
         println!("--- 解析出调用 ---\n{} {}", intent.name, intent.args);
         assert!(
-            tools::READ_ONLY.contains(&intent.name.as_str()),
-            "调用了未授权的工具：{}",
+            tools::EXPOSED.contains(&intent.name.as_str()),
+            "调用了未暴露的工具：{}",
             intent.name
         );
 
