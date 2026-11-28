@@ -2,7 +2,6 @@ import { invoke } from "@tauri-apps/api/core";
 import { ask, open as openDialog } from "@tauri-apps/plugin-dialog";
 import { closeContextMenu, showContextMenu } from "../ui/context-menu";
 
-/** 确认对话框：非 Tauri 环境（浏览器预览）退回原生 confirm。 */
 async function confirmDialog(title, message, okLabel) {
   const fallback = () => window.confirm(`${title}\n\n${message}`);
   if (!window.__TAURI_INTERNALS__) return fallback();
@@ -13,12 +12,10 @@ async function confirmDialog(title, message, okLabel) {
   }
 }
 
-/** 输入栏的工作目录切换：显示当前目录，菜单里可切换或另选。 */
 export function initWorkspaceToggle() {
   const button = document.querySelector("#workspace-toggle");
   let current = "";
 
-  /** 按钮只留最后一级目录名，超过 12 字省略中间；完整路径在菜单和悬停里。 */
   function shortName(path) {
     const parts = path.split(/[\\/]/).filter(Boolean);
     const name = parts[parts.length - 1] || path;
@@ -62,7 +59,6 @@ export function initWorkspaceToggle() {
     }
   }
 
-  /** 点 × 后先让用户选择：只清历史，还是连磁盘目录一起删。 */
   async function remove(path) {
     const rect = button.getBoundingClientRect();
     showContextMenu(
@@ -100,7 +96,6 @@ export function initWorkspaceToggle() {
     button.setAttribute("aria-expanded", "false");
   }
 
-  /** 连磁盘目录一起删——不可恢复，确认框里明确写清楚。 */
   async function deleteFromDisk(path) {
     const confirmed = await confirmDialog(
       "永久删除这个目录？",
@@ -127,8 +122,7 @@ export function initWorkspaceToggle() {
     } catch {
       items = [];
     }
-    // 历史里可能没有当前目录（用户从没切过），先补进去，
-    // 保证菜单里始终能看到完整路径。
+
     const paths = [current, ...items.filter((path) => path && path !== current)].filter(Boolean);
     const entries = [
       { label: "当前工作目录", disabled: true },

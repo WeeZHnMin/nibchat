@@ -1,11 +1,11 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
-// 豆包请求体是一个四十多个键的大对象字面量，默认递归上限（128）不够展开 json! 宏。
+
+// 豆包请求体是四十多个键的大对象，json! 宏需要更高的递归上限。
 #![recursion_limit = "256"]
 
 mod agent;
 mod app;
 mod tools;
-
 
 fn main() {
     tauri::Builder::default()
@@ -72,6 +72,7 @@ fn main() {
             agent::doubao::doubao_login,
             agent::doubao::doubao_login_state,
             agent::doubao::doubao_account,
+            agent::doubao::doubao_logout,
             agent::doubao::client::doubao_probe,
             agent::doubao::turn::doubao_send_chat,
             agent::doubao::turn::doubao_reset_remote,

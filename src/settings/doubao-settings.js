@@ -1,12 +1,13 @@
 import { invoke } from "@tauri-apps/api/core";
+import { ask } from "@tauri-apps/plugin-dialog";
 
-/** 豆包登录：拉浏览器登录、检测登录态、显示当前状态。 */
 export function initDoubaoSettings() {
   const title = document.querySelector("#doubao-status-title");
   const hint = document.querySelector("#doubao-status-hint");
   const badge = document.querySelector("#doubao-status-badge");
   const loginButton = document.querySelector("#doubao-login");
   const checkButton = document.querySelector("#doubao-check");
+  const logoutButton = document.querySelector("#doubao-logout");
   const errorLabel = document.querySelector("#doubao-error");
   const noteLabel = document.querySelector("#doubao-note");
   const pathLabel = document.querySelector("#doubao-identity-path");
@@ -30,6 +31,7 @@ export function initDoubaoSettings() {
     busy = value;
     loginButton.disabled = value;
     checkButton.disabled = value;
+    logoutButton.disabled = value;
     loginButton.classList.toggle("is-testing", value);
     checkButton.classList.toggle("is-testing", value);
     loginButton.setAttribute("aria-busy", String(value));
@@ -41,6 +43,8 @@ export function initDoubaoSettings() {
       pathLabel.textContent = state.identityPath;
       pathLabel.title = state.identityPath;
     }
+
+    logoutButton.hidden = !state?.loggedIn;
     if (!state) {
       title.textContent = "尚未检测";
       hint.textContent = "点击「检测登录状态」查看当前账号";
@@ -65,7 +69,6 @@ export function initDoubaoSettings() {
     }
   }
 
-  /** 检测登录。先走带昵称的版本，失败再退回纯本地判断。 */
   async function detect({ quiet = false } = {}) {
     if (busy) return null;
     setError("");
@@ -95,7 +98,7 @@ export function initDoubaoSettings() {
     setNote("正在打开浏览器，请在弹出的窗口里登录豆包。完成前请勿关闭窗口。");
     try {
       await invoke("doubao_login");
-      // 登录脚本只抓登录态，昵称要再请求一次页面
+
       const state = await invoke("doubao_account").catch(() => null);
       if (state) renderState(state);
       if (state?.loggedIn) {
@@ -110,10 +113,37 @@ export function initDoubaoSettings() {
     }
   }
 
+  async function confirmLogout() {
+    const message =
+      "退出后本机会删除豆包的登录态，需要重新扫码登录才能再用豆包。确定退出？";
+    try {
+      return await ask(message, { title: "退出豆包登录", kind: "warning" });
+    } catch {
+      return window.confirm(message);
+    }
+  }
+
+  async function logout() {
+    if (busy) return;
+    setError("");
+    setNote("");
+    if (!(await confirmLogout())) return;
+    setBusy(true);
+    try {
+      const state = await invoke("doubao_logout");
+      renderState(state);
+      setNote("已退出登录，本机的登录态文件已删除", "ok");
+    } catch (error) {
+      setError(String(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   loginButton.addEventListener("click", () => void login());
   checkButton.addEventListener("click", () => void detect());
+  logoutButton.addEventListener("click", () => void logout());
 
-  // 设置页每次打开都刷新一次状态
   new MutationObserver(() => {
     if (!view.hidden) void detect({ quiet: true });
   }).observe(view, { attributes: true, attributeFilter: ["hidden"] });

@@ -70,7 +70,6 @@ pub fn tools() -> Value {
     serde_json::from_str(TOOLS).unwrap_or_else(|_| json!([]))
 }
 
-/// PowerShell 在 stderr 被重定向时会输出 CLIXML 进度记录，过滤掉避免污染结果。
 fn strip_clixml(text: &str) -> String {
     if !text.contains("<Objs Version=") {
         return text.to_string();
@@ -160,7 +159,7 @@ async fn run(program: &str, args: &[&str], cwd: Option<&str>) -> Result<String, 
     } else if code != 0 {
         output.push_str(&format!("\n[退出码 {code}]"));
     }
-    // 回显执行目录：模型据此判断相对路径解析到了哪里，避免误判文件状态
+
     if let Some(directory) = cwd.filter(|value| !value.trim().is_empty()) {
         output.push_str(&format!("\n[工作目录] {directory}"));
     }
@@ -185,8 +184,6 @@ pub fn tool_names() -> Vec<&'static str> {
     ]
 }
 
-/// PowerShell 的 -Command 参数经 Windows 命令行传递时会按系统 ANSI 代码页
-/// 编码，中文和嵌套引号会损坏。改用 -EncodedCommand（UTF-16LE + base64）绕开。
 fn encode_powershell(script: &str) -> String {
     use base64::Engine;
     let bytes: Vec<u8> = script
@@ -196,9 +193,6 @@ fn encode_powershell(script: &str) -> String {
     base64::engine::general_purpose::STANDARD.encode(bytes)
 }
 
-/// `workspace` 是文件工具的根目录，也是命令行工具的默认工作目录。
-/// 两者必须一致，否则 `write_file` 写在 A、`run_command` 跑到 B，
-/// 命令会对着不存在的路径「成功」执行，让模型误判文件状态。
 pub async fn call(
     tool: &str,
     arguments: &Value,
@@ -214,7 +208,7 @@ pub async fn call(
     if command.trim().is_empty() {
         return Err("command 不能为空".into());
     }
-    // 调用方没指定 cwd 时回到工作目录根，与文件工具保持一致
+
     let default_cwd = workspace.to_string_lossy().to_string();
     let requested_cwd = arguments
         .get("cwd")
@@ -383,7 +377,6 @@ mod tests {
         std::env::temp_dir()
     }
 
-    /// 读 stdout/stderr 的任务要和 wait() 并发，必须是多线程运行时。
     fn runtime() -> tokio::runtime::Runtime {
         tokio::runtime::Builder::new_multi_thread()
             .enable_all()
@@ -405,7 +398,6 @@ mod tests {
         assert!(result.is_err());
     }
 
-    /// Windows 路径比较要忽略 `\\?\` 前缀和尾部反斜杠。
     fn normalize(path: &str) -> String {
         path.trim()
             .trim_start_matches(r"\\?\")
@@ -419,7 +411,7 @@ mod tests {
     fn commands_default_to_the_workspace_root() {
         let runtime = runtime();
         let root = std::env::temp_dir();
-        // 不传 cwd 时应当跑在工作目录里，而不是进程自身目录
+
         let output = runtime
             .block_on(call(
                 "run_command",

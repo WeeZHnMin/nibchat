@@ -1,5 +1,3 @@
-//! 附件落盘到工作目录的 `uploads/`，消息里只留路径。
-
 use std::path::{Path, PathBuf};
 
 pub const UPLOAD_DIR: &str = "uploads";
@@ -94,31 +92,27 @@ pub fn prune(root: &Path, keep: usize) {
     }
 }
 
-/// 上传文件夹里的一项。`path` 是相对文件夹根的路径。
 #[derive(serde::Deserialize)]
 pub struct FolderFile {
     pub path: String,
     pub data: String,
 }
 
-/// 保存结果：目录路径 + 给模型看的目录树。
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FolderSaved {
     pub path: String,
     pub tree: String,
     pub file_count: usize,
-    /// 超出上限被丢弃的文件总数，没有则为 None
+
     #[serde(skip_serializing_if = "Option::is_none")]
     pub total: Option<usize>,
 }
 
-/// 目录树最多列这么多行，避免超大项目把上下文占满。
 const MAX_TREE_LINES: usize = 400;
-/// 单个文件夹最多导入这么多文件。
+
 const MAX_FOLDER_FILES: usize = 500;
 
-/// 把文件夹按相对路径还原到 `uploads/<name>/`，并生成目录树文本。
 pub fn save_folder(
     root: &Path,
     name: &str,
@@ -132,7 +126,6 @@ pub fn save_folder(
 
     let mut written = 0usize;
     for (relative, bytes) in files {
-        // 去掉开头的文件夹名（浏览器的 webkitRelativePath 带它）
         let cleaned = strip_root(relative, &folder_name);
         let Some(target) = safe_join(&base, &cleaned) else {
             continue;
@@ -158,7 +151,6 @@ pub fn save_folder(
     })
 }
 
-/// 去掉路径开头的文件夹名，例如 "proj/src/a.js" → "src/a.js"。
 fn strip_root(path: &str, folder: &str) -> String {
     let normalized = path.replace('\\', "/");
     let trimmed = normalized.trim_start_matches('/');
@@ -168,7 +160,6 @@ fn strip_root(path: &str, folder: &str) -> String {
         .to_string()
 }
 
-/// 把相对路径接到 `base` 下，拒绝 `..` 之类的越界。
 fn safe_join(base: &Path, relative: &str) -> Option<std::path::PathBuf> {
     let mut target = base.to_path_buf();
     for part in relative.split('/') {
@@ -186,7 +177,6 @@ fn safe_join(base: &Path, relative: &str) -> Option<std::path::PathBuf> {
     (target != base).then_some(target)
 }
 
-/// 递归生成目录树，超过行数上限就停止。
 fn build_tree(base: &Path, limit: usize) -> String {
     fn walk(dir: &Path, prefix: &str, lines: &mut Vec<String>, limit: usize) {
         if lines.len() >= limit {
@@ -200,7 +190,7 @@ fn build_tree(base: &Path, limit: usize) -> String {
             let is_dir = entry.path().is_dir();
             (is_dir as u8, entry.file_name().to_string_lossy().to_lowercase())
         });
-        // 文件排前面，目录排后面
+
         items.sort_by_key(|entry| entry.path().is_dir() as u8);
 
         for entry in items {
@@ -244,8 +234,6 @@ fn format_size(bytes: u64) -> String {
     }
 }
 
-/// 直接从一个本地目录导入：后端遍历文件复制到 uploads/ 下。
-/// 走原生目录选择器时用这条路径，避开 WebView 的文件上传确认弹窗。
 pub fn import_folder(root: &Path, source: &Path) -> Result<FolderSaved, String> {
     if !source.is_dir() {
         return Err(format!("不是一个目录：{}", source.display()));
@@ -292,7 +280,6 @@ pub fn import_folder(root: &Path, source: &Path) -> Result<FolderSaved, String> 
     })
 }
 
-/// 递归收集文件，跳过巨大的目录和明显的二进制缓存目录。
 fn collect_files(root: &Path, dir: &Path, out: &mut Vec<std::path::PathBuf>, depth: usize) {
     const SKIP: [&str; 8] = [
         ".git",
@@ -410,7 +397,7 @@ mod tests {
         let saved = save_folder(&root, "proj", &files).unwrap();
         assert_eq!(saved.file_count, 2);
         assert!(saved.path.starts_with("uploads/proj"), "{}", saved.path);
-        // 相对路径里的文件夹名前缀应被剥掉
+
         assert!(root.join("uploads/proj/src/main.rs").is_file());
         assert!(root.join("uploads/proj/README.md").is_file());
         assert!(saved.tree.contains("src/"), "{}", saved.tree);

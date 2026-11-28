@@ -34,7 +34,6 @@ pub fn config_dir(app: &AppHandle) -> Result<PathBuf, String> {
 
 const WORKSPACE_FILE: &str = "workspace.txt";
 
-/// 不直接用应用目录本身，避免模型误碰配置和数据库。
 const DEFAULT_WORKSPACE_DIR: &str = "workspace";
 
 fn workspace_path(app: &AppHandle) -> Result<PathBuf, String> {
@@ -51,7 +50,7 @@ pub fn workspace(app: &AppHandle) -> PathBuf {
     workspace_path(app)
         .ok()
         .and_then(|path| fs::read_to_string(path).ok())
-        // 旧版本存进去的路径可能带 `\\?\` 前缀，读出来先剥掉
+
         .map(|text| strip_verbatim(Path::new(text.trim())))
         .filter(|path| path.is_dir())
         .unwrap_or_else(|| {
@@ -84,7 +83,6 @@ pub fn workspace_history(app: &AppHandle) -> Vec<String> {
         .collect()
 }
 
-/// 删除历史记录；delete_files 为 true 时连同磁盘目录一起删。
 pub fn remove_workspace(
     app: &AppHandle,
     path: &str,
@@ -143,14 +141,12 @@ fn is_dangerous_path(path: &Path) -> bool {
         }
     }
 
-    // 用户主目录的子目录要放行，否则整棵 C:\Users 都会被挡掉
     let home = home_dir().map(|home| strip_verbatim(&home));
     let inside_home = home.as_ref().is_some_and(|home| is_within(&normalized, home));
     if !inside_home && protected_roots().iter().any(|root| is_within(&normalized, root)) {
         return true;
     }
 
-    // 桌面、文档等用户目录同样不可恢复；AppData 整棵子树都保护
     if let Some(home) = home {
         let user_folders = ["Desktop", "Documents", "Downloads", "Pictures", "Music", "Videos"];
         for name in user_folders {
@@ -206,7 +202,6 @@ fn remember_workspace(app: &AppHandle, path: &Path) {
     }
 }
 
-/// 去掉 Windows canonicalize 产生的 `\\?\` 前缀。
 fn strip_verbatim(path: &Path) -> PathBuf {
     const VERBATIM_UNC: &str = r"\\?\UNC\";
     const VERBATIM: &str = r"\\?\";
@@ -242,7 +237,6 @@ pub fn set_workspace(app: &AppHandle, value: &str) -> Result<PathBuf, String> {
     Ok(absolute)
 }
 
-/// 从旧位置迁移配置，避免升级后丢失历史。
 fn migrate_legacy(app: &AppHandle, target: &Path) {
     let mut sources: Vec<PathBuf> = Vec::new();
     if let Ok(exe) = std::env::current_exe() {
@@ -275,7 +269,6 @@ fn migrate_legacy(app: &AppHandle, target: &Path) {
             })
             .collect();
 
-        // SQLite 的 -wal/-shm 必须跟主库一起迁移，顺序有依赖
         items.sort_by_key(|(name, _)| match name.as_str() {
             "history.db" => 0,
             "history.db-wal" => 1,
@@ -402,7 +395,7 @@ mod tests {
     fn dangerous_paths_are_rejected() {
         assert!(is_dangerous_path(Path::new("C:\\")));
         assert!(is_dangerous_path(Path::new("D:")));
-        // 系统目录的子目录同样危险
+
         assert!(is_dangerous_path(Path::new("C:\\Windows\\System32")));
         assert!(is_dangerous_path(Path::new("C:\\Program Files\\App")));
         assert!(is_dangerous_path(Path::new("C:\\Users")));
@@ -417,7 +410,7 @@ mod tests {
                 "主目录下的普通子目录应放行"
             );
         }
-        // 其他盘的普通目录放行
+
         assert!(!is_dangerous_path(Path::new("D:\\Projects\\demo")));
     }
 

@@ -1,24 +1,3 @@
-//! 一轮「智能体式」豆包对话的编排。
-//!
-//! 网页协议一次请求只回一条消息，没有 tool_calls。所以要做出多轮工具调用，
-//! 只能由我们这一层把「发消息 → 模型要工具 → 我们执行 → 结果当新消息发回去」
-//! 串成循环。好在豆包的上下文保存在服务端：同一个 `conversation_id` 下，
-//! 每次新消息都能看到之前的全部内容，所以工具结果天然能接上。
-//!
-//! ```text
-//! 用户消息(首轮带工具清单)
-//!    ↓
-//! 第1轮 ← 模型输出正文 + ```litechat-tool 块
-//!    ↓ 过滤掉块（不给用户看），解析成调用
-//! 执行工具（只读工具免审批）
-//!    ↓ 结果拼成「下一条用户消息」
-//! 第2轮 ← 模型看到结果，继续要工具或给出最终答复
-//!    ↓ 没有工具块 = 结束
-//! ```
-//!
-//! 与旧链路的关系：**并列，不共享**。事件名、`ActiveStreams`、审批、工具执行
-//! 全都复用现成的，所以前端渲染、落库、停止按钮零改动。
-
 use tauri::{AppHandle, Emitter, Manager};
 
 use super::body::Mode;
@@ -33,15 +12,14 @@ use crate::tools::mcp::McpManager;
 
 const PROVIDER: &str = "doubao";
 
-/// 一条用户消息最多引发几轮「模型要工具 + 我们执行」。
-/// 每轮都是一次真实请求，所以比 OpenAI 链路的 200 保守得多。
+// 每轮都是一次真实请求，上限比 OpenAI 链路保守得多。
 const MAX_ROUNDS: usize = 8;
-/// 两轮之间的最小间隔，避免同账号连打触发风控。
+
 const MIN_INTERVAL_MS: u64 = 1_500;
-/// 补课时最多带多少条消息 / 多少字（从最近的往前取）。
+
 const MAX_CATCH_UP_MESSAGES: usize = 30;
 const MAX_CATCH_UP_CHARS: usize = 12_000;
-/// 单条补课消息截断到多少字。
+
 const MAX_CATCH_UP_MESSAGE_CHARS: usize = 1_500;
 
 #[derive(Clone, serde::Serialize)]
@@ -66,6 +44,13 @@ struct ErrorPayload {
 
 #[derive(Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
+struct ReasoningPayload {
+    stream_id: String,
+    text: String,
+}
+
+#[derive(Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 struct ToolCallPayload {
     stream_id: String,
     id: String,
@@ -77,23 +62,20 @@ struct ToolCallPayload {
     error: Option<String>,
 }
 
-/// 界面状态：协议、档位、是否已建立远端上下文。
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DoubaoStatus {
     pub protocol: String,
     pub mode: String,
     pub logged_in: bool,
-    /// 当前会话是否已经和豆包建立了上下文
+
     pub has_remote: bool,
-    /// 是否允许模型调用本地工具
+
     pub allow_tools: bool,
 }
 
-/// 豆包链路发一轮。返回 `streamId`，与 `send_chat` 的契约一致。
 #[tauri::command]
 pub async fn doubao_send_chat(app: AppHandle, conversation_id: String) -> Result<String, String> {
-    // 协议是「每个会话自己的选择」，所以这里看会话，不看全局配置
     let (protocol, doubao_mode) = app
         .state::<Storage>()
         .conversation_provider(&conversation_id)?
@@ -138,7 +120,6 @@ pub async fn doubao_send_chat(app: AppHandle, conversation_id: String) -> Result
     Ok(stream_id)
 }
 
-/// 丢掉远端上下文（下一轮会新建一个豆包会话）。
 #[tauri::command]
 pub fn doubao_reset_remote(app: AppHandle, conversation_id: String) -> Result<(), String> {
     app.state::<Storage>().clear_remote_session(&conversation_id)
@@ -154,7 +135,6 @@ pub fn doubao_status(
         .map(|identity| identity.is_logged_in())
         .unwrap_or(false);
 
-    // 有会话就看会话自己的选择，没有就报全局默认
     let mut protocol = models::protocol(&app).as_str().to_string();
     let mut mode = config.mode.clone();
     let mut has_remote = false;
@@ -192,7 +172,6 @@ async fn run(
     stream_id: String,
     doubao_mode: Option<String>,
 ) -> Result<(), String> {
-    // 档位也是会话自己的；没存过就用全局默认
     let mode = doubao_mode
         .as_deref()
         .and_then(Mode::parse)
@@ -202,7 +181,6 @@ async fn run(
     let mut chat = Chat::open(identity)?;
     let synced = restore_session(&app, &conversation_id, &mut chat)?;
 
-    // 工具清单只在「新会话的第一条消息」里注入一次；之后靠服务端上下文记着
     let fresh_remote = chat.session().is_new();
     let mut prompt = String::new();
     if fresh_remote && config.allow_tools {
@@ -227,7 +205,6 @@ async fn run(
 
         let blocks = stream_round(&app, &mut chat, &prompt, mode, &stream_id).await?;
         if blocks.is_empty() {
-            // 没有工具块 = 模型已经给出最终答复
             save_session(&app, &conversation_id, chat.session(), &user_id)?;
             return Ok(());
         }
@@ -271,7 +248,6 @@ async fn run(
             results.push((intent.name.clone(), output));
         }
 
-        // 一个都没解析出来：给它一次改格式的机会，而不是直接断掉
         if results.is_empty() && !parse_errors.is_empty() {
             prompt = format!(
                 "【格式错误】\n{}\n\n请只输出一个合法的 litechat-tool 块，内容是一行 JSON，例如：\n\n```litechat-tool\n{{\"name\":\"read_file\",\"args\":{{\"path\":\"README.md\"}}}}\n```",
@@ -281,7 +257,7 @@ async fn run(
         }
 
         prompt = tools::format_results(&results);
-        // 每轮工具执行完就落一次游标：中途崩溃/关窗也能从正确的位置续上
+
         save_session(&app, &conversation_id, chat.session(), &user_id)?;
         sent_chars += prompt.chars().count();
         if sent_chars > tools::MAX_TOTAL_RESULT_CHARS {
@@ -304,7 +280,6 @@ async fn run(
     Ok(())
 }
 
-/// 发一轮，边推正文边把工具块收集起来。
 async fn stream_round(
     app: &AppHandle,
     chat: &mut Chat,
@@ -324,11 +299,29 @@ async fn stream_round(
                 }
             }
         };
+
+        let reason_app = app.clone();
+        let reason_id = stream_id.to_string();
+        let mut on_reasoning = move |chunk: &str| {
+            let _ = reason_app.emit(
+                "chat://reasoning",
+                ReasoningPayload {
+                    stream_id: reason_id.clone(),
+                    text: chunk.to_string(),
+                },
+            );
+        };
         let check_app = app.clone();
         let check_id = stream_id.to_string();
         let should_continue = move || check_app.state::<ActiveStreams>().is_active(&check_id);
-        chat.send_streaming(prompt, mode, &should_continue, &mut on_delta)
-            .await?
+        chat.send_streaming(
+            prompt,
+            mode,
+            &should_continue,
+            &mut on_delta,
+            &mut on_reasoning,
+        )
+        .await?
     };
 
     for item in filter.finish() {
@@ -342,7 +335,6 @@ async fn stream_round(
     Ok(blocks)
 }
 
-/// 执行一个工具调用，返回 (给模型看的输出, 给界面看的错误)。
 async fn execute(app: &AppHandle, intent: &Intent) -> (String, Option<String>) {
     let args_text = intent.args_text();
     let granted = permissions::ensure_allowed(app, &intent.name, tools::SERVER, &args_text).await;
@@ -424,7 +416,6 @@ fn user_text_of(message: &StoredMessage) -> Result<String, String> {
         return Err("豆包模式暂时只能接收文字，这条消息没有文本内容".into());
     }
 
-    // 附件目前传不过去（协议没有上传通道），如实告诉模型，别让它假装看过
     let attachments = count_attachments(&message.parts);
     if attachments > 0 {
         text.push_str(&format!(
@@ -434,11 +425,7 @@ fn user_text_of(message: &StoredMessage) -> Result<String, String> {
     Ok(text)
 }
 
-/// 远端还没见过的消息。
-///
-/// 从「它最后看到的那条」之后开始；紧跟其后的那条助手回复要丢掉——那是它自己
-/// 说过的话（回复由前端在本轮结束后才写库，所以一定排在后面）。
-/// 当前这条用户消息不进补课包，它会被单独发出去。
+// 补课范围：远端最后看到的那条之后；紧跟的助手回复是它自己说的，要跳过。
 fn unread_messages<'a>(
     stored: &'a [StoredMessage],
     synced_id: Option<&str>,
@@ -458,7 +445,6 @@ fn unread_messages<'a>(
     items
 }
 
-/// 把补课内容拼成一段话。从最近的往前取，超过上限就丢最早的。
 fn format_catch_up(items: &[&StoredMessage]) -> Option<String> {
     let mut lines: Vec<(String, String)> = Vec::new();
     for item in items {
@@ -501,7 +487,6 @@ fn format_catch_up(items: &[&StoredMessage]) -> Option<String> {
     Some(block)
 }
 
-/// 需要给远端补的课（没有就返回 None）。
 fn catch_up_block(
     app: &AppHandle,
     conversation_id: &str,
@@ -530,7 +515,6 @@ fn count_attachments(parts: &serde_json::Value) -> usize {
         .unwrap_or(0)
 }
 
-/// 恢复远端游标，同时把「它最后看到的那条消息」带出来。
 fn restore_session(
     app: &AppHandle,
     conversation_id: &str,
@@ -585,7 +569,6 @@ mod tests {
 
     #[test]
     fn catch_up_skips_what_the_remote_already_said() {
-        // u1/a1 是豆包自己那轮；切到 OpenAI 后 u2/a2；现在发 u3
         let stored = vec![
             msg("u1", "user", "一"),
             msg("a1", "assistant", "一回复"),
@@ -607,7 +590,6 @@ mod tests {
 
     #[test]
     fn nothing_to_catch_up_when_nothing_happened_meanwhile() {
-        // 连续两次都在豆包：synced 就是上一条用户消息，中间只有它自己的回复
         let stored = vec![
             msg("u1", "user", "一"),
             msg("a1", "assistant", "一回复"),
@@ -618,7 +600,6 @@ mod tests {
 
     #[test]
     fn fresh_remote_takes_everything_before_current() {
-        // 会话是从 OpenAI 开始的，第一次切到豆包：之前的全部补上（首条助手回复也是真的）
         let stored = vec![
             msg("u1", "user", "一"),
             msg("a1", "assistant", "一回复"),
@@ -691,9 +672,6 @@ mod tests {
         assert_eq!(count_attachments(&serde_json::json!({})), 0);
     }
 
-    /// 真机验证「模型是否愿意按约定输出工具块」，以及回灌结果后能否收尾。
-    ///
-    /// `cargo test -- --ignored doubao_live_tool_protocol --nocapture`
     #[test]
     #[ignore]
     fn doubao_live_tool_protocol() {
@@ -710,7 +688,6 @@ mod tests {
         let identity = Identity::load(&path).expect("登录态应能读取");
         let mut chat = Chat::open(identity).expect("客户端初始化失败");
 
-        // 第一轮：给清单 + 一个明确要求用工具的任务
         let prompt = format!(
             "{}\n\n请读一下项目根目录下的 README.md，然后告诉我第一行内容。",
             tools::manifest()
@@ -743,7 +720,6 @@ mod tests {
             intent.name
         );
 
-        // 第二轮：把（假的）执行结果发回去，看它是否收尾
         let follow = tools::format_results(&[(intent.name.clone(), "1\t# LiteChat".to_string())]);
         let second = tauri::async_runtime::block_on(chat.send(&follow, Mode::Fast))
             .expect("第二轮失败");

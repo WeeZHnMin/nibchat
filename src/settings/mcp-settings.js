@@ -121,7 +121,7 @@ export function initMcpSettings() {
     rows.clear();
     const builtin = document.createElement("p");
     builtin.className = "mcp-builtin-note";
-    // 内置工具包含 shell 命令和文件读写两大类，数量来自后端
+
     builtin.textContent = `内置工具共 ${builtinTools} 个（命令执行、文件读写、文档解析），始终启用，无需配置。`;
     list.append(builtin);
     if (!servers.length) {
@@ -150,7 +150,7 @@ export function initMcpSettings() {
 
   function renderSummary(externalTools, externalBroken) {
     const total = builtinTools + externalTools;
-    // 内置工具不限 shell，还有文件与文档工具，分开表述更准确
+
     const parts = [`内置 ${builtinTools} 个`, `外部 ${externalTools} 个`];
     summary.textContent = `当前 ${total} 个工具可用于对话（${parts.join(" · ")}）`;
     summary.classList.toggle("is-warn", externalBroken > 0);

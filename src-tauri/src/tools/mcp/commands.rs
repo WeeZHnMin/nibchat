@@ -40,7 +40,6 @@ pub fn get_workspace(app: AppHandle) -> Result<String, String> {
     Ok(app.state::<McpManager>().workspace().display().to_string())
 }
 
-/// 用系统默认程序打开工作目录内的文件。
 #[tauri::command]
 pub fn open_workspace_file(app: AppHandle, path: String) -> Result<(), String> {
     use tauri_plugin_opener::OpenerExt;
@@ -54,8 +53,6 @@ pub fn open_workspace_file(app: AppHandle, path: String) -> Result<(), String> {
         .map_err(|error| format!("无法打开文件：{error}"))
 }
 
-/// 保存上传的附件到工作目录的 uploads/ 下，返回相对路径。
-/// 消息里只带路径和摘要，模型需要内容时用 read_document 去读。
 #[tauri::command]
 pub fn save_attachment(app: AppHandle, name: String, data: String) -> Result<String, String> {
     use base64::Engine;
@@ -64,12 +61,11 @@ pub fn save_attachment(app: AppHandle, name: String, data: String) -> Result<Str
         .map_err(|error| format!("附件数据无效：{error}"))?;
     let root = app.state::<McpManager>().workspace();
     let path = crate::tools::mcp::uploads::save(&root, &name, &bytes)?;
-    // 只保留最近 50 个附件，避免目录无限膨胀
+
     crate::tools::mcp::uploads::prune(&root, 50);
     Ok(path)
 }
 
-/// 从本地路径导入文件夹（走原生目录选择时用），无需浏览器上传通道。
 #[tauri::command]
 pub fn import_folder(app: AppHandle, path: String) -> Result<crate::tools::mcp::uploads::FolderSaved, String> {
     let root = app.state::<McpManager>().workspace();
@@ -77,10 +73,6 @@ pub fn import_folder(app: AppHandle, path: String) -> Result<crate::tools::mcp::
         .map_err(|error| error.to_string())
 }
 
-/// 保存一整个文件夹：按相对路径还原目录结构，返回目录树文本。
-///
-/// 只给模型结构，不给全部内容——几百个文件全塞进上下文没有意义，
-/// 需要看具体文件时用 read_file 读取。
 #[tauri::command]
 pub fn save_folder(
     app: AppHandle,
@@ -105,13 +97,11 @@ pub fn save_folder(
         .map_err(|error| error.to_string())
 }
 
-/// 历史工作目录列表，供设置页快速切换。
 #[tauri::command]
 pub fn get_workspace_history(app: AppHandle) -> Result<Vec<String>, String> {
     Ok(crate::app::paths::workspace_history(&app))
 }
 
-/// 从历史里移除一条记录。delete_files 为 true 时连同磁盘目录一起删。
 #[tauri::command]
 pub fn forget_workspace(
     app: AppHandle,

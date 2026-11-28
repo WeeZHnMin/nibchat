@@ -73,7 +73,6 @@ pub fn tool_key(server: &str, tool: &str) -> String {
 #[cfg(windows)]
 const WINDOWS_EXTS: [&str; 6] = ["exe", "cmd", "bat", "com", "ps1", "py"];
 
-/// 在 PATH 里查找可执行文件（含 PATHEXT 扩展名）。
 pub fn which_node() -> Option<std::path::PathBuf> {
     which("node")
 }
@@ -431,8 +430,7 @@ impl McpManager {
     pub async fn statuses(&self) -> Vec<McpServerStatus> {
         let configs = self.configs();
         let mut result = Vec::new();
-        // 内置工具不依赖配置，始终存在；配置为空时也要出现在列表里，
-        // 否则界面会显示「内置 0 个」，而实际上十几个工具都能用。
+
         if !configs.iter().any(|config| config.name == BUILTIN_SERVER) {
             result.push(McpServerStatus {
                 name: BUILTIN_SERVER.to_string(),
@@ -522,7 +520,6 @@ mod tests {
         assert_eq!(manager.builtin_tools().len(), tools.len());
     }
 
-    /// 配置为空时内置服务也必须出现在状态里，否则界面显示「内置 0 个」。
     #[test]
     fn builtin_server_reported_even_without_config() {
         let runtime = tokio::runtime::Builder::new_current_thread()

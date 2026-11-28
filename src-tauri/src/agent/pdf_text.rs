@@ -1,8 +1,3 @@
-//! PDF 文字提取与页面渲染，基于 PDFium。
-//!
-//! `libs/pdfium.dll` 的 build 号必须与 pdfium-render 的绑定版本表对应
-//! （当前 8125），否则 GetProcAddress 会失败。
-
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
@@ -107,7 +102,6 @@ pub fn render_pages(
     }
     let end = end.min(start + MAX_RENDER_PAGES - 1);
 
-    // 150/72 ≈ 2.083，PDF 的点是 1/72 英寸
     let scale = dpi.unwrap_or(DEFAULT_DPI).clamp(50, 300) as f32 / 72.0;
     let config = PdfRenderConfig::new().scale_page_by_factor(scale);
 
@@ -172,11 +166,10 @@ mod tests {
     #[test]
     fn broken_bytes_report_error_without_panicking() {
         let result = extract_text(b"not a pdf at all");
-        // 引擎没装或文件损坏都应该返回 Err，不能 panic
+
         assert!(result.is_err());
     }
 
-    /// 真实中文 PDF 的回归测试：设置 LITECHAT_PDF_FIXTURE 指向文件后运行。
     #[test]
     fn chinese_pdf_text_is_extracted() {
         let Ok(path) = std::env::var("LITECHAT_PDF_FIXTURE") else {

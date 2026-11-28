@@ -5,7 +5,6 @@ import { showImagePreview } from "../render/media";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { captureWithSnippingTool, pixelsToFile } from "./clipboard-image";
 
-
 export function initComposer({
   appendMessage,
   onStop,
@@ -26,7 +25,7 @@ export function initComposer({
   const previewUrls = new Map();
   const sentTexts = [];
   let selectedFiles = [];
-  /** 待导入的文件夹：{ name, path } */
+
   let selectedFolder = null;
   let historyIndex = -1;
   let draft = "";
@@ -50,7 +49,6 @@ export function initComposer({
 
   const CODE_EXT = /^(js|mjs|cjs|ts|tsx|jsx|py|rs|go|java|kt|c|h|cpp|hpp|cs|php|rb|lua|sql|json|ya?ml|toml|xml|html|css)$/i;
 
-  /** 按扩展名判断文件类型，返回图标元素和类型名。 */
   function describeFile(file) {
     const extension = (file.name.split(".").pop() || "").toLowerCase();
     const entry =
@@ -163,14 +161,12 @@ export function initComposer({
     renderAttachments();
   }
 
-  /** 清空文本和草稿，但保留已选的附件。 */
   function clearText() {
     input.value = "";
     historyIndex = -1;
     draft = "";
   }
 
-  /** 有没有需要 Esc 取消的内容：文字或附件。 */
   function hasInput() {
     return Boolean(input.value.trim() || selectedFiles.length || selectedFolder);
   }
@@ -254,7 +250,6 @@ export function initComposer({
     return parts;
   }
 
-  /** 文件夹由后端直接读取本地目录，前端不经过文件上传通道。 */
   async function buildFolderPart({ name, path }) {
     try {
       const saved = await invoke("import_folder", { path });
@@ -373,7 +368,7 @@ export function initComposer({
     addFiles(picker.files);
     picker.value = "";
   });
-  /** 用系统原生目录选择器，绕开 WebView 的文件上传确认弹窗。 */
+
   async function pickFolder() {
     if (!window.__TAURI_INTERNALS__) {
       folderPicker.click();
@@ -467,12 +462,11 @@ export function initComposer({
   let effort = "off";
   let modelName = "";
   let loadingModels = false;
-  /** 当前会话用哪条链路：openai / doubao。跟着会话走，不是全局开关。 */
+
   let protocol = "openai";
-  /** 豆包档位：fast / expert */
+
   let doubaoMode = "fast";
 
-  /** 模型名过长时中间省略，保住首尾可辨识部分。 */
   function shortModel(name) {
     if (name.length <= 18) return name;
     return `${name.slice(0, 9)}…${name.slice(-6)}`;
@@ -480,7 +474,6 @@ export function initComposer({
 
   function renderEffort() {
     if (protocol === "doubao") {
-      // 豆包模式下没有「模型名 + 推理强度」，只有两档
       thinkingToggle.textContent = doubaoMode === "expert" ? "豆包 · 专家" : "豆包 · 快速";
       thinkingToggle.setAttribute("aria-pressed", "false");
       thinkingToggle.setAttribute("aria-haspopup", "menu");
@@ -529,7 +522,6 @@ export function initComposer({
     }
   }
 
-  /** 切到豆包（或换档位）。 */
   async function applyProvider(nextProtocol, nextMode, options = {}) {
     const next = {
       protocol: nextProtocol === "doubao" ? "doubao" : "openai",
@@ -556,14 +548,12 @@ export function initComposer({
     }
   }
 
-  /** 外部（切会话、启动）同步：只改显示，不回调。 */
   function setProvider(next) {
     protocol = next?.protocol === "doubao" ? "doubao" : "openai";
     doubaoMode = next?.mode === "expert" ? "expert" : "fast";
     renderEffort();
   }
 
-  /** 第二级：选推理强度。 */
   function openEffortMenu() {
     const rect = thinkingToggle.getBoundingClientRect();
     thinkingToggle.setAttribute("aria-expanded", "true");
@@ -587,7 +577,6 @@ export function initComposer({
     window.addEventListener("pointerdown", reset, { once: true });
   }
 
-  /** 第一级：豆包两档 + OpenAI 模型列表，都在同一个菜单里。 */
   async function openModelMenu() {
     if (loadingModels) return;
     const rect = thinkingToggle.getBoundingClientRect();
@@ -621,7 +610,7 @@ export function initComposer({
     ];
 
     const reset = () => thinkingToggle.setAttribute("aria-expanded", "false");
-    // 豆包会话的上下文在服务端，给一个「扔掉重来」的入口
+
     if (protocol === "doubao" && onResetRemote) {
       doubaoItems.push(
         { separator: true },
@@ -671,13 +660,11 @@ export function initComposer({
     void openModelMenu();
   });
 
-  /** 设置里保存或切换模型后，把输入栏的档位同步成保存值。 */
   function setReasoningEffort(value) {
     effort = value || "off";
     renderEffort();
   }
 
-  /** 设置页或启动时同步当前模型名。 */
   function setModel(name) {
     modelName = name || "";
     renderEffort();

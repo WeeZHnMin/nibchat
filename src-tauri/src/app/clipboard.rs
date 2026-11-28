@@ -42,7 +42,6 @@ pub fn read_clipboard_image() -> Result<ClipboardImage, String> {
     })
 }
 
-/// 把前端传来的 PNG 写入系统剪贴板。
 #[tauri::command]
 pub fn copy_image_to_clipboard(png: String) -> Result<(), String> {
     use base64::Engine;
@@ -139,7 +138,6 @@ pub async fn capture_with_snipping_tool() -> Result<ClipboardImage, String> {
             });
         }
 
-        // 窗口枚举较贵，每 10 拍（约 500ms）查一次
         if tick % 10 != 0 {
             continue;
         }

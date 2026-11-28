@@ -181,7 +181,6 @@ export function renderFilePart(part) {
   details.textContent = [part.mime, formatFileSize(part.size)].filter(Boolean).join(" · ");
   meta.append(name, details);
 
-  // 上传的附件存在工作目录里，用 system 默认程序打开；远程 URL 走浏览器
   const savedPath = typeof part.path === "string" ? part.path : "";
   const url = safeResourceUrl(part.url, true);
   const action = actionButton("打开", () => {
@@ -204,7 +203,6 @@ export function renderFilePart(part) {
   return card;
 }
 
-/** 文件夹卡片：显示名称和文件数，点开展开目录树。 */
 export function renderFolderPart(part) {
   const card = document.createElement("article");
   card.className = "file-card";

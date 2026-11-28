@@ -27,7 +27,7 @@ export class PanelView extends View {
     this.element = element;
     this.toggleButton = toggleButton;
     this.initialFocus = initialFocus;
-    // 从这个面板返回聊天时要聚焦的元素；没给就回到打开它的按钮
+
     this.returnFocus = returnFocus;
   }
 
@@ -38,8 +38,7 @@ export class PanelView extends View {
   activate() {
     this.element.hidden = false;
     this.toggleButton?.setAttribute("aria-expanded", "true");
-    // 面板里多为表单：聚焦第一个可交互元素会立刻画出焦点环，也容易让人以为
-    // 该控件已被选中。只在面板本身可聚焦时把焦点交给它，方向键/滚动仍然可用。
+
     this.element.focus({ preventScroll: true });
   }
 
@@ -101,7 +100,7 @@ export class ViewManager {
     view.deactivate();
     this.active = null;
     this.setChatVisible(true);
-    // 回到聊天就回到输入框；没指定时才退回到打开它的按钮
+
     (view.returnFocus ?? view.toggleButton ?? this.composer).focus?.();
   }
 

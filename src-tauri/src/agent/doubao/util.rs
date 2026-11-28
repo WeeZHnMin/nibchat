@@ -1,11 +1,5 @@
-//! 豆包网页版协议用到的基础算法：SM3 / 自定义字母表 base64 / RC4 变体 /
-//! URL 编码 / 随机数 / 时间。
-//!
-//! 这些都是纯函数，与网络无关，全部有单元测试（见文件末尾）。
-
 use std::time::{SystemTime, UNIX_EPOCH};
 
-/// 当前毫秒时间戳。
 pub fn now_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -13,28 +7,21 @@ pub fn now_ms() -> u64 {
         .unwrap_or(0)
 }
 
-/// 当前秒级时间戳。
 pub fn now_sec() -> u64 {
     now_ms() / 1000
 }
 
-/// JS 的 `x >> 0`（ToInt32 后再当无符号看）：取低 32 位。
 pub fn js_shr0_u32(x: f64) -> u32 {
     let i = x.trunc() as i64;
     i.rem_euclid(1i64 << 32) as u32
 }
 
-/// JS 的 `~~x`。`"20-alpha" -> 0`，`"08" -> 8`（签名里解析版本号用）。
 pub fn js_double_not(s: &str) -> i32 {
     match s.trim().parse::<f64>() {
         Ok(f) if f.is_finite() => (f.trunc() as i64).rem_euclid(1i64 << 32) as i32,
         _ => 0,
     }
 }
-
-// ---------------------------------------------------------------------------
-// SM3（GB/T 32905-2016，标准实现）
-// ---------------------------------------------------------------------------
 
 const SM3_IV: [u32; 8] = [
     0x7380_166f,
@@ -100,7 +87,6 @@ fn sm3_compress(reg: &mut [u32; 8], block: &[u8]) {
     }
 }
 
-/// 计算 SM3 摘要。
 pub fn sm3(data: &[u8]) -> [u8; 32] {
     let mut reg = SM3_IV;
     let bit_len = (data.len() as u64).wrapping_mul(8);
@@ -124,14 +110,8 @@ pub fn sm3(data: &[u8]) -> [u8; 32] {
     out
 }
 
-// ---------------------------------------------------------------------------
-// base64
-// ---------------------------------------------------------------------------
-
-/// 标准字母表（不含填充符）。
 pub const STD_ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
-/// 标准 base64 编码（带 `=` 填充）。
 pub fn base64_std(data: &[u8]) -> String {
     let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
     for chunk in data.chunks(3) {
@@ -155,7 +135,6 @@ pub fn base64_std(data: &[u8]) -> String {
     out
 }
 
-/// 换字母表的 base64：先标准编码，再按字母表逐字符替换（`=` 保持）。
 pub fn base64_like(data: &[u8], alphabet: &[u8; 64]) -> String {
     base64_std(data)
         .chars()
@@ -170,8 +149,7 @@ pub fn base64_like(data: &[u8], alphabet: &[u8; 64]) -> String {
         .collect()
 }
 
-/// 标准 base64 解码（忽略 `=` 之后的填充）。
-#[allow(dead_code)] // 调试与自检用，运行时不需要
+#[allow(dead_code)]
 pub fn base64_std_decode(s: &str) -> Vec<u8> {
     let mut out = Vec::new();
     let mut acc: u32 = 0;
@@ -193,11 +171,6 @@ pub fn base64_std_decode(s: &str) -> Vec<u8> {
     out
 }
 
-// ---------------------------------------------------------------------------
-// RC4 与其变体
-// ---------------------------------------------------------------------------
-
-/// 标准 RC4（mssdk 的 strData 用）。
 pub fn rc4(key: &[u8], data: &[u8]) -> Vec<u8> {
     if key.is_empty() {
         return data.to_vec();
@@ -219,7 +192,6 @@ pub fn rc4(key: &[u8], data: &[u8]) -> Vec<u8> {
     out
 }
 
-/// a_bogus 用的 RC4 变体：S 表逆序初始化，KSA 里多一个乘法项。
 pub fn rc4_like(key: &[u8], data: &[u8]) -> Vec<u8> {
     if key.is_empty() {
         return data.to_vec();
@@ -248,11 +220,6 @@ pub fn rc4_like(key: &[u8], data: &[u8]) -> Vec<u8> {
     out
 }
 
-// ---------------------------------------------------------------------------
-// URL 编码
-// ---------------------------------------------------------------------------
-
-/// 等价于 Python `quote(s, safe="")`：空格编码成 `%20`。
 pub fn quote(s: &str) -> String {
     let mut out = String::new();
     for &b in s.as_bytes() {
@@ -266,7 +233,6 @@ pub fn quote(s: &str) -> String {
     out
 }
 
-/// 等价于 Python `quote_plus(s, safe="%")`：空格变 `+`，`%` 保留。
 pub fn quote_plus(s: &str) -> String {
     let mut out = String::new();
     for &b in s.as_bytes() {
@@ -281,7 +247,6 @@ pub fn quote_plus(s: &str) -> String {
     out
 }
 
-/// 按顺序拼 query string（顺序就是签名输入，不能乱）。
 pub fn urlencode(pairs: &[(&str, &str)]) -> String {
     pairs
         .iter()
@@ -290,12 +255,6 @@ pub fn urlencode(pairs: &[(&str, &str)]) -> String {
         .join("&")
 }
 
-// ---------------------------------------------------------------------------
-// 随机数
-// ---------------------------------------------------------------------------
-
-/// 确定性 PRNG（SplitMix64）。签名里的随机位服务端无法验证，
-/// 所以不引入新的随机数依赖，用时间戳 + uuid 播种即可。
 pub struct SplitMix64(u64);
 
 impl SplitMix64 {
@@ -317,13 +276,11 @@ impl SplitMix64 {
         z ^ (z >> 31)
     }
 
-    /// `[0, 1)` 的浮点数。
     pub fn next_f64(&mut self) -> f64 {
         (self.next_u64() >> 11) as f64 / (1u64 << 53) as f64
     }
 }
 
-/// 生成 uuid4 字符串（协议里的 local_message_id / block_id / unique_key）。
 pub fn uuid4() -> String {
     uuid::Uuid::new_v4().to_string()
 }
@@ -338,7 +295,6 @@ mod tests {
 
     #[test]
     fn sm3_standard_vectors() {
-        // GB/T 32905-2016 附录 A 的公开测试向量
         assert_eq!(
             hex(&sm3(b"abc")),
             "66c7f0f462eeedd9d1f2d46bdc10e4e24167c4875cf2f7a2297da02b8f4ba8e0"
@@ -347,18 +303,17 @@ mod tests {
             hex(&sm3(b"")),
             "1ab21d8355cfa17f8e61194831e81a8f22bec8c728fefb747ed035eb5082aa2b"
         );
-        // 跨块边界：64 / 65 / 128 字节
+
         for len in [63usize, 64, 65, 127, 128] {
             let data = vec![b'a'; len];
             assert_eq!(sm3(&data).len(), 32);
         }
-        // 长消息与分块一致性（同内容不同长度必须不同）
+
         assert_ne!(sm3(&[b'a'; 64]), sm3(&[b'a'; 65]));
     }
 
     #[test]
     fn sm3_padding_boundary_lengths_are_stable() {
-        // 55/56/57 是填充分支的经典边界，重复计算必须稳定
         for len in [55usize, 56, 57] {
             let a = sm3(&vec![0x5Au8; len]);
             let b = sm3(&vec![0x5Au8; len]);
@@ -373,7 +328,7 @@ mod tests {
         let s4 = b"Dkdpgh2ZmsQB80/MfvV36XI1R45-WUAlEixNLwoqYTOPuzKFjJnry79HbGcaStCe";
         assert_eq!(base64_like(&data, s3), "cc1dcjfhkEWKdfYBpcy/pJcv1i86hvRg4kL54JjQZiS=");
         assert_eq!(base64_like(&data, s4), "DDgdDjfhkEWmdfYBpDy/pJDvgi86hvR12kL52JjUZiS=");
-        // 标准编码与解码互逆
+
         assert_eq!(base64_std_decode(&base64_std(&data)), data);
     }
 

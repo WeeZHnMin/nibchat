@@ -1,26 +1,7 @@
-//! 流式过滤器：把模型输出里的工具块「抠出来」，不显示给用户。
-//!
-//! 模型按约定输出：
-//!
-//! ````text
-//! ```litechat-tool
-//! {"name":"read_file","args":{"path":"README.md"}}
-//! ```
-//! ````
-//!
-//! 这段必须**边收边判断**：块内容不能先显示再删除（会闪），也不能等到整段结束
-//! 才显示（用户会长时间看不到字）。所以这里是一个四态状态机：
-//!
-//! 正常文本 → 遇到 ```litechat-tool → 缓冲（不吐字）→ 遇到结束围栏 → 交出块内容
-//!
-//! 普通代码块（```python 之类）原样放行，不受影响。
-
-/// 过滤后交给调用方的东西。
 #[derive(Debug, PartialEq, Eq)]
 pub enum Chunk {
-    /// 可以立刻显示给用户的正文
     Text(String),
-    /// 一个工具块的内容（不含围栏），交给上层解析 JSON
+
     Block(String),
 }
 
@@ -28,6 +9,7 @@ const FENCE: &str = "```";
 const TAG: &str = "litechat-tool";
 
 #[derive(Default)]
+// 工具块必须边收边判断：先显示再删会闪，等全部收完再显示会让用户干等。
 pub struct ToolFilter {
     pending: String,
     in_block: bool,
@@ -45,7 +27,7 @@ impl ToolFilter {
         loop {
             if self.in_block {
                 let Some(content_end) = find_closing_fence(&self.pending) else {
-                    break; // 还没等到结束围栏，继续攒着
+                    break;
                 };
                 let fence_start = if self.pending[content_end..].starts_with('\n') {
                     content_end + 1
@@ -53,7 +35,7 @@ impl ToolFilter {
                     content_end
                 };
                 let Some(rel) = self.pending[fence_start..].find('\n') else {
-                    break; // 围栏行还没收全
+                    break;
                 };
                 let content = self.pending[..content_end].trim().to_string();
                 let end = fence_start + rel + 1;
@@ -64,7 +46,6 @@ impl ToolFilter {
             }
 
             let Some(index) = self.pending.find(FENCE) else {
-                // 没有围栏：把可能是「半个围栏」的尾巴留下，其余当正文吐出去
                 let hold = partial_fence_len(&self.pending);
                 let cut = self.pending.len() - hold;
                 if cut > 0 {
@@ -74,9 +55,7 @@ impl ToolFilter {
                 break;
             };
 
-            // 围栏要连行尾一起看，才能判断是工具块还是普通代码块
             let Some(relative_newline) = self.pending[index..].find('\n') else {
-                // 围栏行还没收全：先把围栏之前的正文放出去，别让用户干等
                 if index > 0 {
                     out.push(Chunk::Text(self.pending[..index].to_string()));
                     self.pending.drain(..index);
@@ -95,7 +74,6 @@ impl ToolFilter {
                 self.pending.drain(..line_end + 1);
                 self.in_block = true;
             } else {
-                // 普通代码块：把这一行原样放行，继续找下一个围栏
                 out.push(Chunk::Text(self.pending[..=line_end].to_string()));
                 self.pending.drain(..=line_end);
             }
@@ -104,11 +82,9 @@ impl ToolFilter {
         out
     }
 
-    /// 流结束时收尾：没闭合的工具块原样还给用户，别把内容吞掉。
     pub fn finish(&mut self) -> Vec<Chunk> {
         let mut out = Vec::new();
         if self.in_block {
-            // 流可能在结束围栏之后立刻断掉，末尾没有换行：这里宽容地再找一次
             if let Some(content_end) = find_closing_fence(&self.pending) {
                 let content = self.pending[..content_end].trim().to_string();
                 let fence_start = if self.pending[content_end..].starts_with('\n') {
@@ -143,8 +119,6 @@ impl ToolFilter {
     }
 }
 
-/// 找结束围栏，返回「块内容到此为止」的位置：
-/// 行首 ``` 的情况返回前一个 `\n` 的下标，紧贴开头的情况返回 0。
 fn find_closing_fence(text: &str) -> Option<usize> {
     if text.starts_with(FENCE) {
         return Some(0);
@@ -152,7 +126,6 @@ fn find_closing_fence(text: &str) -> Option<usize> {
     text.find(&format!("\n{FENCE}"))
 }
 
-/// 结尾有几个反引号（最多 3 个），这几个先不放出去。
 fn partial_fence_len(text: &str) -> usize {
     let bytes = text.as_bytes();
     let mut count = 0;
@@ -249,7 +222,6 @@ mod tests {
         }
         bytewise.extend(filter.finish());
 
-        // 分片粒度会不同，但「正文内容」与「工具块」必须完全一致
         assert_eq!(texts(&whole), texts(&bytewise), "正文被切碎了");
         assert_eq!(blocks(&whole), blocks(&bytewise));
         assert_eq!(texts(&whole), "开头\n结尾");
@@ -266,7 +238,7 @@ mod tests {
     #[test]
     fn trailing_backticks_are_held_until_decidable() {
         let mut filter = ToolFilter::new();
-        // 结尾是一个反引号：先不吐，等下一个 chunk 决定
+
         let first = filter.push("代码 `");
         assert_eq!(texts(&first), "代码 ");
         let second = filter.push("x` 结束");

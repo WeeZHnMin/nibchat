@@ -21,7 +21,6 @@ delete_files 会弹窗让用户确认，用户点允许就是你获得了授权�
 
 const MAX_IMAGE_BYTES: usize = 8 * 1024 * 1024;
 
-/// 文件夹只给目录树，内容由模型按需读取。
 fn folder_text(part: &serde_json::Value) -> String {
     let name = part
         .get("name")
@@ -45,7 +44,6 @@ fn folder_text(part: &serde_json::Value) -> String {
     out
 }
 
-/// 只给路径和摘要，内容由模型调 read_document 按需读取。
 fn document_parts(parts: &serde_json::Value) -> Vec<String> {
     let Some(items) = parts.as_array() else {
         return Vec::new();
@@ -391,7 +389,7 @@ mod tests {
         assert!(content.contains("uploads/note.pdf"), "{content}");
         assert!(content.contains("read_document"), "{content}");
         assert!(content.contains("2.0 KB"), "{content}");
-        // 全文不再塞进消息，交给工具按需读取
+
         assert!(!content.contains("不该出现的全文"), "{content}");
     }
 

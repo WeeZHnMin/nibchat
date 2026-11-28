@@ -1,21 +1,15 @@
-//! SSE 分帧与事件提取。
-//!
-//! 服务端发的是标准 SSE 的简化子集：`event:` 指定事件名，`data:` 是单行 JSON，
-//! 空行表示一个事件结束。没有 `[DONE]` 哨兵，也没有显式结束事件——
-//! 连接关闭就是结束。
-//!
-//! 已知的 5 个事件：
-//! - `SSE_ACK`            建会话时返回 `conversation_id` / `section_id`
-//! - `STREAM_MSG_NOTIFY`  首段正文 + `meta.index_in_conv`
-//! - `STREAM_CHUNK`       增量 patch（`patch_object=1 && patch_type=1`）
-//! - `CHUNK_DELTA`        纯文本快通道
-//! - `SSE_REPLY_END`      结束（`end_type` 与兜底全文 `brief`）
-//!
-//! 其它事件一律当未知事件计数，不丢、不报错——协议变更时这是最早的信号。
-
 use serde_json::Value;
 
-/// 一个解析出来的事件。
+pub const BLOCK_THINKING: i64 = 10040;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BlockDelta {
+    pub block_type: i64,
+    pub block_id: String,
+    pub parent_id: String,
+    pub text: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Event {
     pub name: String,
@@ -34,10 +28,6 @@ impl Parser {
         Self::default()
     }
 
-    /// 喂一段字节流，返回已完成的事件。
-    ///
-    /// 按 `\n` 切行：SSE 的行边界是 ASCII，不会切断多字节字符，所以可以先按字节
-    /// 切开再转字符串。
     pub fn feed(&mut self, chunk: &[u8]) -> Vec<Event> {
         self.buffer.extend_from_slice(chunk);
         let mut events = Vec::new();
@@ -47,13 +37,12 @@ impl Parser {
                 break;
             };
             let mut line: Vec<u8> = self.buffer.drain(..=index).collect();
-            line.pop(); // 去掉 '\n'
+            line.pop();
             self.consume_line(&line, &mut events);
         }
         events
     }
 
-    /// 流结束时把残留的半截事件吐出来（服务端可能不补末尾空行）。
     pub fn finish(&mut self) -> Option<Event> {
         let mut events = Vec::new();
         if !self.buffer.is_empty() {
@@ -80,7 +69,7 @@ impl Parser {
         } else if let Some(rest) = text.strip_prefix("data:") {
             self.data.push(rest.trim().to_string());
         }
-        // 其它行（注释、id:、retry:）忽略
+
     }
 
     fn dispatch(&mut self, out: &mut Vec<Event>) {
@@ -103,7 +92,6 @@ fn parse(data: &str) -> Option<Value> {
     serde_json::from_str(data).ok()
 }
 
-/// `SSE_ACK` → (conversation_id, section_id)
 pub fn ack(data: &str) -> Option<(String, String)> {
     let value = parse(data)?;
     let conversation = value["ack_client_meta"]["conversation_id"]
@@ -121,52 +109,71 @@ pub fn ack(data: &str) -> Option<(String, String)> {
     }
 }
 
-/// 消息在会话里的序号（下一轮要回传）。
 pub fn message_index(data: &str) -> Option<i64> {
     parse(data)?.get("meta")?.get("index_in_conv")?.as_i64()
 }
 
-/// 取这个事件携带的正文增量（可能为空）。
-pub fn text_of(name: &str, data: &str) -> String {
+pub fn block_deltas(name: &str, data: &str) -> Vec<BlockDelta> {
     let Some(value) = parse(data) else {
-        return String::new();
+        return Vec::new();
     };
+    let mut out = Vec::new();
+
+    let mut push_blocks = |blocks: &Vec<Value>| {
+        for block in blocks {
+            let block_type = block["block_type"].as_i64().unwrap_or(0);
+            let text = block["content"]["text_block"]["text"]
+                .as_str()
+                .or_else(|| block["content"]["thinking_block"]["text"].as_str())
+                .unwrap_or("");
+            out.push(BlockDelta {
+                block_type,
+                block_id: block["block_id"].as_str().unwrap_or("").to_string(),
+                parent_id: block["parent_id"].as_str().unwrap_or("").to_string(),
+                text: text.to_string(),
+            });
+        }
+    };
+
     match name {
-        "STREAM_MSG_NOTIFY" => value["content"]["content_block"][0]["content"]["text_block"]["text"]
-            .as_str()
-            .unwrap_or("")
-            .to_string(),
+        "STREAM_MSG_NOTIFY" => {
+            if let Some(blocks) = value["content"]["content_block"].as_array() {
+                push_blocks(blocks);
+            }
+        }
         "STREAM_CHUNK" => {
-            let mut out = String::new();
-            let Some(ops) = value["patch_op"].as_array() else {
-                return out;
-            };
-            for op in ops {
-                if op["patch_object"].as_i64() != Some(1) || op["patch_type"].as_i64() != Some(1) {
-                    continue;
-                }
-                let Some(blocks) = op["patch_value"]["content_block"].as_array() else {
-                    continue;
-                };
-                for block in blocks {
-                    if let Some(text) = block["content"]["text_block"]["text"].as_str() {
-                        out.push_str(text);
+            if let Some(ops) = value["patch_op"].as_array() {
+                for op in ops {
+                    if op["patch_object"].as_i64() != Some(1)
+                        || op["patch_type"].as_i64() != Some(1)
+                    {
+                        continue;
+                    }
+                    if let Some(blocks) = op["patch_value"]["content_block"].as_array() {
+                        push_blocks(blocks);
                     }
                 }
             }
-            out
         }
-        "CHUNK_DELTA" => value["text"].as_str().unwrap_or("").to_string(),
-        _ => String::new(),
+        _ => {}
+    }
+    out
+}
+
+pub fn chunk_delta_text(data: &str) -> Option<String> {
+    let value = parse(data)?;
+    let text = value["text"].as_str().unwrap_or("");
+    if text.is_empty() {
+        None
+    } else {
+        Some(text.to_string())
     }
 }
 
-/// `SSE_REPLY_END` 的 `end_type`（1 = 正文结束）。
 pub fn end_type(data: &str) -> Option<i64> {
     parse(data)?.get("end_type")?.as_i64()
 }
 
-/// `SSE_REPLY_END` 里的兜底全文（服务端有时只给这一份完整文本）。
 pub fn brief(data: &str) -> Option<String> {
     let text = parse(data)?["msg_finish_attr"]["brief"]
         .as_str()
@@ -179,11 +186,6 @@ pub fn brief(data: &str) -> Option<String> {
     }
 }
 
-/// `FULL_MSG_NOTIFY` 里的整条消息正文。
-///
-/// 结构：`message.content` 是一个**被转义的 JSON 字符串**，
-/// 解析后是 content_block 数组（`block_type=10000` 为文本）。
-/// 流式分片丢失时，这里是唯一能还原全文的地方。
 pub fn full_message_text(data: &str) -> Option<String> {
     let value = parse(data)?;
     let content = &value["message"]["content"];
@@ -234,7 +236,6 @@ mod tests {
             parser.feed(stream.as_bytes())
         };
 
-        // 逐字节喂，结果必须一致（真实流会把一行切成很多片）
         let mut parser = Parser::new();
         let mut bytewise = Vec::new();
         for b in stream.as_bytes() {
@@ -248,7 +249,7 @@ mod tests {
         let mut parser = Parser::new();
         let events = parser.feed(b"event: CHUNK_DELTA\r\ndata: {\"text\":\"a\"}\r\n\r\n");
         assert_eq!(events.len(), 1);
-        assert_eq!(text_of(&events[0].name, &events[0].data), "a");
+        assert_eq!(chunk_delta_text(&events[0].data).as_deref(), Some("a"));
     }
 
     #[test]
@@ -258,20 +259,48 @@ mod tests {
         assert_eq!(events[0].data, "a\nb");
     }
 
+    fn block(block_type: i64, block_id: &str, parent_id: &str, text: &str) -> BlockDelta {
+        BlockDelta {
+            block_type,
+            block_id: block_id.into(),
+            parent_id: parent_id.into(),
+            text: text.into(),
+        }
+    }
+
     #[test]
     fn extracts_fields() {
         hit(ACK);
         assert_eq!(message_index(r#"{"meta":{"index_in_conv":3}}"#), Some(3));
         assert_eq!(end_type(r#"{"end_type":1}"#), Some(1));
         assert_eq!(brief(r#"{"msg_finish_attr":{"brief":"完整"}}"#).as_deref(), Some("完整"));
+
         assert_eq!(
-            text_of("STREAM_CHUNK", r#"{"patch_op":[{"patch_object":1,"patch_type":1,"patch_value":{"content_block":[{"content":{"text_block":{"text":"x"}}}]}}]}"#),
-            "x"
+            block_deltas("STREAM_CHUNK", r#"{"patch_op":[{"patch_object":1,"patch_type":1,"patch_value":{"content_block":[{"block_type":10000,"child":"x","content":{"text_block":{"text":"x"}}}]}}]}"#),
+            vec![block(10000, "", "", "x")]
         );
-        // 非 patch 的 op 忽略
+
+        assert!(block_deltas("STREAM_CHUNK", r#"{"patch_op":[{"patch_object":2,"patch_type":1,"patch_value":{"content_block":[{"block_type":10000,"content":{"text_block":{"text":"x"}}}]}}]}"#).is_empty());
+    }
+
+    #[test]
+    fn thinking_blocks_carry_ids_and_parents() {
+        let thinking = r#"{"content":{"content_block":[{"block_type":10040,"block_id":"t1","content":{"thinking_block":{"streaming_title":"正在思考"}}}]}}"#;
         assert_eq!(
-            text_of("STREAM_CHUNK", r#"{"patch_op":[{"patch_object":2,"patch_type":1,"patch_value":{"content_block":[{"content":{"text_block":{"text":"x"}}}]}}]}"#),
-            ""
+            block_deltas("STREAM_MSG_NOTIFY", thinking),
+            vec![block(10040, "t1", "", "")]
+        );
+
+        let nested = r#"{"patch_op":[{"patch_object":1,"patch_type":1,"patch_value":{"content_block":[{"block_type":10000,"block_id":"t2","parent_id":"t1","content":{"text_block":{"text":"先算脚数"}}}]}}]}"#;
+        assert_eq!(
+            block_deltas("STREAM_CHUNK", nested),
+            vec![block(10000, "t2", "t1", "先算脚数")]
+        );
+
+        let answer = r#"{"patch_op":[{"patch_object":1,"patch_type":1,"patch_value":{"content_block":[{"block_type":10000,"block_id":"a1","parent_id":"","content":{"text_block":{"text":"答案"}}}]}}]}"#;
+        assert_eq!(
+            block_deltas("STREAM_CHUNK", answer),
+            vec![block(10000, "a1", "", "答案")]
         );
     }
 
@@ -285,17 +314,18 @@ mod tests {
 
     #[test]
     fn malformed_json_is_ignored_not_panicking() {
-        assert_eq!(text_of("CHUNK_DELTA", "{not json"), "");
+        assert_eq!(chunk_delta_text("{not json"), None);
+        assert_eq!(chunk_delta_text(r#"{"text":""}"#), None);
+        assert!(block_deltas("STREAM_CHUNK", "{not json").is_empty());
         assert_eq!(ack("nope"), None);
         assert_eq!(end_type("[]"), None);
     }
 
     #[test]
     fn full_message_text_unwraps_escaped_content() {
-        // 真实形状：message.content 是一个被转义的 JSON 字符串
         let data = r#"{"message":{"conversation_id":"c","content_type":9999,"content":"[{\"block_type\":10000,\"content\":{\"text_block\":{\"text\":\"收到\"}}}]"}}"#;
         assert_eq!(full_message_text(data).as_deref(), Some("收到"));
-        // 也兼容 content 直接是数组的情况
+
         let data = r#"{"message":{"content":[{"content":{"text_block":{"text":"hi"}}}]}}"#;
         assert_eq!(full_message_text(data).as_deref(), Some("hi"));
         assert_eq!(full_message_text(r#"{"message":{}}"#), None);
@@ -303,7 +333,6 @@ mod tests {
 
     #[test]
     fn end_type_sequence_is_recorded() {
-        // 服务端会连发三次 SSE_REPLY_END：1=正文结束，2=推荐问，3=整流关闭
         assert_eq!(end_type(r#"{"end_type":1}"#), Some(1));
         assert_eq!(end_type(r#"{"end_type":3}"#), Some(3));
         assert_eq!(brief(r#"{"end_type":1,"msg_finish_attr":{"brief":"收到"}}"#).as_deref(), Some("收到"));
@@ -315,6 +344,6 @@ mod tests {
         assert!(parser.feed(b"event: CHUNK_DELTA\ndata: {\"text\":\"tail\"}").is_empty());
         let last = parser.finish().expect("残留事件应被吐出");
         assert_eq!(last.name, "CHUNK_DELTA");
-        assert_eq!(text_of(&last.name, &last.data), "tail");
+        assert_eq!(chunk_delta_text(&last.data).as_deref(), Some("tail"));
     }
 }

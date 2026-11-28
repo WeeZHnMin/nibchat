@@ -36,7 +36,6 @@ const BASE_URLS = {
   deepseek: "https://api.deepseek.com/v1",
 };
 
-/** OpenAI 协议的推理强度档位。off 表示不发送该字段。 */
 export const REASONING_LEVELS = [
   { value: "off", label: "关闭", hint: "不请求思考过程" },
   { value: "low", label: "低", hint: "快速思考，省 token" },
@@ -217,7 +216,6 @@ export function initModelSettings({ onReasoningChange, onModelChange } = {}) {
     onModelChange?.(next.model);
   }
 
-  /** 豆包是「每个会话各自选」的，这里只显示登录状态，不提供开关。 */
   async function refreshDoubaoState() {
     el.doubaoBlock.hidden = false;
     try {
@@ -312,7 +310,7 @@ export function initModelSettings({ onReasoningChange, onModelChange } = {}) {
           provider: el.provider.value,
           baseUrl: el.baseUrl.value.trim(),
           model: el.model.value.trim(),
-          // 推理强度由输入栏的按钮控制，这里保存时保持原状，不要覆盖
+
           reasoningEffort: saved?.reasoningEffort ?? "off",
           apiKey: currentApiKey(),
         },
@@ -393,7 +391,6 @@ export function initModelSettings({ onReasoningChange, onModelChange } = {}) {
       el.path.hidden = true;
     });
 
-  /** 输入栏的档位按钮改了强度后调用：只写这一个字段。 */
   async function setReasoningEffort(effort) {
     if (!saved) return;
     try {
@@ -406,7 +403,6 @@ export function initModelSettings({ onReasoningChange, onModelChange } = {}) {
     }
   }
 
-  /** 输入栏切换模型：只改模型名，其余保持原样。 */
   async function setActiveModel(name) {
     const view = await invoke("set_active_model", { model: name });
     applyView(view);

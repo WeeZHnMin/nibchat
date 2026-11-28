@@ -1,24 +1,7 @@
-//! 工具协议：清单、解析、结果回灌。
-//!
-//! 网页协议没有 tool_calls，所以「模型调用本地工具」只能靠约定格式的文本。
-//! 这一层负责三件事：
-//! 1. 首轮把工具清单注入用户消息（协议没有 system 角色）
-//! 2. 把模型吐出的块解析成 `Intent`
-//! 3. 把执行结果拼成「下一条用户消息」，让多轮循环能接上
-
 use serde_json::{json, Value};
 
-/// 内置工具的服务名（与 `McpManager` 里的保持一致）。
 pub const SERVER: &str = "shell";
 
-/// 这条链路暴露给模型的工具。
-///
-/// 分成两类：
-/// - 只读：命中权限白名单，不弹窗
-/// - 写入/命令/删除：走既有审批弹窗，逐次确认
-///
-/// 刻意**不**包含 `read_media_file` / `render_pdf_pages`（它们的产物是图片，
-/// 而豆包这条链路没有图片通道），也不包含增删 MCP 服务（改配置，不适合让模型动）。
 pub const EXPOSED: [&str; 13] = [
     "read_file",
     "list_dir",
@@ -35,13 +18,10 @@ pub const EXPOSED: [&str; 13] = [
     "run_shell",
 ];
 
-/// 一次对话里，工具结果累计回灌多少字符就收手（防止把上下文灌爆）。
 pub const MAX_TOTAL_RESULT_CHARS: usize = 60_000;
 
-/// 单条工具结果最多带多少字符。
 const MAX_RESULT_CHARS: usize = 8_000;
 
-/// 首轮注入的工具约定。要保持短——它会被塞进用户消息，占的是上下文。
 pub fn manifest() -> String {
     r#"【LiteChat 本地工具约定】
 
@@ -81,12 +61,10 @@ pub fn manifest() -> String {
         .to_string()
 }
 
-/// 后续轮次的短提醒（每轮都带，防止模型忘记格式）。
 pub fn reminder() -> &'static str {
     "（继续：需要工具就输出 litechat-tool 块；否则直接给出最终回答。）"
 }
 
-/// 一个解析出来的工具调用。
 #[derive(Debug, Clone, PartialEq)]
 pub struct Intent {
     pub name: String,
@@ -99,7 +77,6 @@ impl Intent {
     }
 }
 
-/// 解析一个块的内容。宽松一点：`name`/`tool`、`args`/`arguments` 都认。
 pub fn parse(block: &str) -> Result<Intent, String> {
     let trimmed = block.trim();
     if trimmed.is_empty() {
@@ -128,7 +105,6 @@ pub fn parse(block: &str) -> Result<Intent, String> {
     Ok(Intent { name, args })
 }
 
-/// 把结果拼成下一条用户消息。
 pub fn format_results(results: &[(String, String)]) -> String {
     let total = results.len();
     let mut out = String::from("【工具执行结果】");
@@ -147,7 +123,6 @@ pub fn format_results(results: &[(String, String)]) -> String {
     out
 }
 
-/// 按字符截断（避免从中间切开中文）。
 pub fn truncate(text: &str, limit: usize) -> String {
     if text.chars().count() <= limit {
         return text.to_string();
@@ -169,15 +144,14 @@ mod tests {
                 "清单里漏了 {name} 的参数说明"
             );
         }
-        // 必须写清格式标记，否则模型不知道用哪个围栏
+
         assert!(text.contains("litechat-tool"));
-        // 危险工具要让模型知道会弹窗
+
         assert!(text.contains("需要用户确认"));
     }
 
     #[test]
     fn manifest_excludes_image_only_tools() {
-        // 豆包链路没有图片通道，这两个工具暴露了也没用
         let text = manifest();
         assert!(!text.contains("- read_media_file("));
         assert!(!text.contains("- render_pdf_pages("));

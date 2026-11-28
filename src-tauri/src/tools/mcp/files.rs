@@ -214,7 +214,6 @@ fn read_document(root: &Path, args: &Value) -> Result<String, String> {
     }
 }
 
-
 fn sniff_kind(bytes: &[u8]) -> &'static str {
     const SIGS: [(&[u8], &str); 14] = [
         (b"%PDF", "PDF 文档"),
@@ -521,8 +520,6 @@ fn delete_files(root: &Path, args: &Value) -> Result<String, String> {
         return Err("paths 不能为空".into());
     }
 
-    // 默认递归：用户说「删除这个文件夹」时期望删干净，
-    // 而不是遇到非空目录就报错让人自己再逐个删。
     let recursive = args
         .get("recursive")
         .and_then(Value::as_bool)
@@ -531,7 +528,6 @@ fn delete_files(root: &Path, args: &Value) -> Result<String, String> {
     let mut deleted = Vec::new();
     let mut failed = Vec::new();
     for path in &paths {
-        // 拒绝删除工作目录本身，避免一次误操作清空整个工作区
         if path.trim().is_empty() || path.trim() == "." {
             failed.push(format!("{path}：不能删除工作目录"));
             continue;
@@ -559,7 +555,6 @@ fn delete_files(root: &Path, args: &Value) -> Result<String, String> {
             continue;
         }
 
-        // 目录：先数一下内含文件数，好让用户知道删掉了多少东西
         let mut count = 0usize;
         count_entries(&target, &mut count);
         let outcome = if recursive {
@@ -592,7 +587,6 @@ fn delete_files(root: &Path, args: &Value) -> Result<String, String> {
     Ok(lines.join("\n"))
 }
 
-/// 递归统计目录内的文件数，用于回报「删掉了多少个文件」。
 fn count_entries(dir: &Path, count: &mut usize) {
     if *count > 10_000 {
         return;
@@ -726,7 +720,6 @@ fn search(root: &Path, args: &Value) -> Result<String, String> {
     ))
 }
 
-/// 实现必须 Send + Sync：工具调用是异步的。
 pub trait MediaSink: Send + Sync {
     fn attach_image(&self, path: &str) -> Result<(), String>;
 }

@@ -72,6 +72,7 @@ export function settingsViewHtml() {
               <span class="button-label">检测登录状态</span>
               <span class="button-spinner" aria-hidden="true"></span>
             </button>
+            <button class="plain-button" id="doubao-logout" type="button" hidden>退出登录</button>
           </div>
           <p class="settings-error" id="doubao-error" role="status" hidden></p>
           <p class="settings-note" id="doubao-note" role="status" hidden></p>

@@ -11,9 +11,6 @@
   box-sizing: border-box;
 }
 
-/* hidden 属性自带的是低优先级 display:none，
-   任何显式 display（inline-flex 等）都会把它盖掉。
-   这里统一兜底，避免「该藏的元素仍然显示」。 */
 [hidden] {
   display: none !important;
 }
@@ -167,7 +164,6 @@ button {
   font-size: 9px;
 }
 
-/* 后台仍在生成：时间旁一个呼吸的小圆点 */
 .history-time {
   display: inline-flex;
   align-items: center;
@@ -288,7 +284,6 @@ button {
   border-bottom: 0;
 }
 
-/* 加了内边距的卡片已经自带左右留白，里面的行不要再叠加一次 */
 .settings-card--padded .setting-row {
   padding-right: 0;
   padding-left: 0;
@@ -345,7 +340,6 @@ button {
   border-radius: 50%;
   background: currentColor;
 }
-
 
 .shortcut-key {
   min-width: 112px;
@@ -440,7 +434,6 @@ button {
   padding: 0 10px;
 }
 
-/* 路径类输入用等宽字体，反斜杠和空格才看得清 */
 .key-row input[type="text"] {
   font-family: "Cascadia Code", Consolas, monospace;
   font-size: 10px;
@@ -902,7 +895,6 @@ button {
   line-height: 1.6;
 }
 
-
 .mcp-status {
   color: #999;
   font-size: 9px;
@@ -1059,7 +1051,6 @@ button {
 }
 
 .context-menu-item {
-  /* 滚动容器是 flex，子项必须固定高度否则会被压扁 */
   flex: 0 0 auto;
   padding: 8px 12px;
   border: 0;
@@ -1080,7 +1071,6 @@ button {
   background: #f1f2f4;
 }
 
-/* 当前选中的项：左侧勾 + 加粗 */
 .context-menu-item.is-checked {
   position: relative;
   padding-left: 26px;
@@ -1126,7 +1116,6 @@ button {
   background: #efefef;
 }
 
-/* 带删除按钮的菜单项 */
 .context-menu-row {
   display: flex;
   align-items: center;
@@ -1279,7 +1268,6 @@ button {
   margin-left: 6px;
 }
 
-/* 目录按钮只显示一级目录名，不需要太宽 */
 .workspace-toggle {
   max-width: 130px;
 }

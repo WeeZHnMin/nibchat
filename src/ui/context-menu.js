@@ -73,8 +73,6 @@ export function showContextMenu(x, y, items, { placement = "auto", searchable = 
         void item.action?.();
       });
 
-      // 带删除的条目：主体仍是按钮，右侧挂一个独立的移除控件，
-      // 点删除不会触发这一条的切换动作。
       if (item.onRemove) {
         const row = document.createElement("div");
         row.className = "context-menu-row";
@@ -106,7 +104,6 @@ export function showContextMenu(x, y, items, { placement = "auto", searchable = 
   return element;
 }
 
-/** 按视口余量决定菜单开在点击点下方还是上方。 */
 function position(element, x, y, placement) {
   document.body.append(element);
   const rect = element.getBoundingClientRect();
@@ -116,7 +113,7 @@ function position(element, x, y, placement) {
   let top;
   if (placement === "above") {
     top = y - rect.height;
-    // 上方放不下就翻到下方，再不行就贴边
+
     if (top < margin) {
       const spaceBelow = window.innerHeight - y - margin;
       top = rect.height <= spaceBelow ? y : margin;

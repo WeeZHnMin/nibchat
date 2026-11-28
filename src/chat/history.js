@@ -13,7 +13,7 @@ export class HistoryView extends PanelView {
   #generation = 0;
   #queue = Promise.resolve();
   #scroll;
-  /** 新对话还没落库时，先把选好的协议/档位记在这里；建会话时一起写进去。 */
+
   #draft = { protocol: "openai", mode: null };
 
   constructor(options) {
@@ -37,7 +37,6 @@ export class HistoryView extends PanelView {
     this.#currentId = conversationId;
   }
 
-  /** 某个会话用哪条链路；不传 id 就看当前会话，再退回草稿。 */
   providerOf(conversationId) {
     const id = conversationId ?? this.#currentId;
     if (!id) return { ...this.#draft };
@@ -49,7 +48,6 @@ export class HistoryView extends PanelView {
     };
   }
 
-  /** 只改「下一个新对话」的默认值，不碰数据库。 */
   setDraftProvider(provider) {
     this.#draft = {
       protocol: provider?.protocol === "doubao" ? "doubao" : "openai",
@@ -67,7 +65,6 @@ export class HistoryView extends PanelView {
     const id = conversationId ?? this.#currentId;
     if (!id) return next;
 
-    // 先更新本地缓存再落库：即使写库失败，界面显示与实际发送也保持一致
     const row = this.#conversations.find((item) => item.id === id);
     if (row) {
       row.protocol = next.protocol;
@@ -170,7 +167,6 @@ export class HistoryView extends PanelView {
   }
 
   async #ensureConversation(message, pinnedId) {
-    // 已经明确属于某个会话时直接用，避免切换对话后写错地方
     if (pinnedId) return pinnedId;
     return this.#createConversation(message);
   }
@@ -189,9 +185,6 @@ export class HistoryView extends PanelView {
     return this.#currentId;
   }
 
-  /** 落库属于某个会话的消息。
-   *  `pinnedId` 指定时绑定到该会话，不受后续切换对话影响——
-   *  用于「回复被中断后切走」这类收尾写入。 */
   async record(message, pinnedId = null) {
     return this.#run(async () => {
       const conversationId = await this.#ensureConversation(message, pinnedId);
@@ -213,7 +206,7 @@ export class HistoryView extends PanelView {
       for (const message of messages) {
         this.#appendMessage({ role: message.role, parts: message.parts });
       }
-      // 已有历史渲染完，再把该会话正在跑的流接到末尾
+
       this.onEnter?.(conversationId);
       this.manager.close(this);
       this.#scroll.restore(conversationId);
@@ -257,7 +250,7 @@ export function initHistory(manager, options) {
     toggleButton: document.querySelector("#history-button"),
     initialFocus: document.querySelector("#history-list"),
     ...options,
-    // Esc 返回聊天后直接能继续打字（放在展开之后，避免被 options 覆盖）
+
     returnFocus: document.querySelector("#message-input"),
   });
 }

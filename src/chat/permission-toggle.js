@@ -54,7 +54,6 @@ export function initPermissionToggle() {
       mode = state.mode;
       render();
     } catch {
-      // 浏览器预览环境没有 Tauri
     }
   }
 

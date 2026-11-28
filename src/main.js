@@ -42,13 +42,13 @@ const composer = initComposer({
   onReasoningChange: (effort) => modelSettings?.setReasoningEffort(effort),
   onModelChange: (name) => modelSettings?.setActiveModel(name),
   onListModels: () => invoke("list_saved_models"),
-  // 在输入栏菜单里选豆包 / 选 OpenAI 模型 → 只改这个会话，不影响别的会话
+
   onProviderChange: (provider) => {
     void history
       .setProvider({ ...provider, conversationId: history.currentId })
       .catch((error) => console.error("切换协议失败:", error));
   },
-  // 豆包的上下文存在服务端，允许用户把它扔掉重来
+
   onResetRemote: async () => {
     const id = history.currentId;
     if (!id) return;
@@ -64,7 +64,7 @@ const history = initHistory(manager, {
   appendMessage: renderMessage,
   clearConversation,
   conversationElement: document.querySelector("#conversation"),
-  // runner 在下面创建，这里延迟取用
+
   isRunning: (id) => Boolean(runningQuery(id)),
 });
 const runner = createConversationRunner({
@@ -72,7 +72,7 @@ const runner = createConversationRunner({
   getConversationId: () => history.currentId,
   getContainer: () => document.querySelector("#conversation"),
   onBusyChange: (busy) => composer.setBusy(busy),
-  // 某个会话开始 / 结束后台生成时，刷新历史列表的标记
+
   onRunningChange: () => void history.refresh(),
   onPendingSettled: (entries) => {
     for (const entry of entries) {
@@ -83,7 +83,6 @@ const runner = createConversationRunner({
 
 runningQuery = (id) => runner.isRunning(id);
 
-// 启动时把配置里的默认协议同步到输入栏；它只决定「新对话的初值」
 void invoke("get_model_config")
   .then((view) => {
     const provider = { protocol: view.protocol, mode: view.doubao?.mode ?? "fast" };
@@ -92,15 +91,13 @@ void invoke("get_model_config")
   })
   .catch(() => {});
 
-/** 重新发送一条未送达的消息。 */
 async function sendText(text) {
   if (!text) return;
   const message = { role: "user", parts: [{ type: "text", text }] };
   renderMessage(message);
   await runner.send(message);
 }
-// 切进某个会话：把它正在后台跑的流接到历史记录末尾
-// 切进某个会话：把它正在后台跑的流接到历史记录末尾，并同步输入栏的协议/档位
+
 history.onEnter = (conversationId) => {
   runner.switchTo(conversationId);
   const provider = history.providerOf(conversationId);
@@ -112,8 +109,7 @@ manager.register(history).register(settings);
 manager.setBaseline(
   new ChatView({
     name: "chat",
-    // 聊天界面按 Esc：有内容先清掉，空了才收起到托盘。
-    // 直接收起太容易误触——用户以为 Esc 是取消，结果窗口没了。
+
     onEscape: () => {
       if (composer.hasInput()) {
         composer.reset();
@@ -160,7 +156,7 @@ window.addEventListener("litechat:send", async (event) => {
     void history.record(message);
     return;
   }
-  // 仅在「当前正在看、且它自己还有流在跑」时才走插话
+
   if (runner.hasActiveStream()) {
     const queued = await runner.queueDuringStream(message, rendered);
     if (queued) return;

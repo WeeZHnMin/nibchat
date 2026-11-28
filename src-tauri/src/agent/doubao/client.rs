@@ -1,8 +1,3 @@
-//! 豆包对话客户端：拼 query、签名、发请求、解析 SSE。
-//!
-//! 这一层只做「一轮」：输入一段文本，输出 `Outcome`（正文 + 事件直方图 + 游标）。
-//! 多轮、工具调用、取消都在上层编排，这样协议层好测也好换。
-
 use std::collections::BTreeMap;
 use std::time::Duration;
 
@@ -24,7 +19,6 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const IDLE_TIMEOUT: Duration = Duration::from_secs(120);
 const TOTAL_TIMEOUT: Duration = Duration::from_secs(300);
 
-/// 三个游标。首轮为空，`SSE_ACK` 之后由服务端给出。
 #[derive(Clone, Debug, Default)]
 pub struct Session {
     pub conversation_id: String,
@@ -37,32 +31,61 @@ impl Session {
         self.conversation_id.is_empty()
     }
 
-    /// 切会话 / 重建远端会话时用。
     #[allow(dead_code)]
     pub fn reset(&mut self) {
         *self = Session::default();
     }
 }
 
-/// 一轮的结果。
 pub struct Outcome {
     pub text: String,
+
+    #[allow(dead_code)]
+    pub reasoning: String,
     pub events: BTreeMap<String, usize>,
     pub unknown_events: BTreeMap<String, usize>,
     pub end_type: Option<i64>,
-    /// 是否见到「正文结束」标记（end_type=1）。false 说明回复可能被截断。
+
     pub answer_finished: bool,
 }
 
-/// 流式累积状态。
 #[derive(Default)]
 struct Acc {
     text: String,
+    reasoning: String,
     events: BTreeMap<String, usize>,
     unknown: BTreeMap<String, usize>,
     end_type: Option<i64>,
     answer_finished: bool,
     fallback: Option<String>,
+
+    thinking_ids: Vec<String>,
+
+    current_thinking: bool,
+}
+
+impl Acc {
+    // 判据是 parent_id 而不是 block_type：思考正文也是 10000，只是挂在 10040 下面。
+    fn is_thinking(&mut self, delta: &sse::BlockDelta) -> bool {
+        if delta.block_type == sse::BLOCK_THINKING {
+            if !delta.block_id.is_empty() && !self.thinking_ids.contains(&delta.block_id) {
+                self.thinking_ids.push(delta.block_id.clone());
+            }
+            return true;
+        }
+
+        !delta.parent_id.is_empty() && self.thinking_ids.contains(&delta.parent_id)
+    }
+
+    fn push(&mut self, text: &str, out: &mut Vec<(bool, String)>) {
+        if self.current_thinking {
+            self.reasoning.push_str(text);
+            out.push((true, text.to_string()));
+        } else {
+            self.text.push_str(text);
+            out.push((false, text.to_string()));
+        }
+    }
 }
 
 pub struct Chat {
@@ -108,13 +131,11 @@ impl Chat {
         &self.session
     }
 
-    /// 从库里恢复游标时用。
     #[allow(dead_code)]
     pub fn set_session(&mut self, session: Session) {
         self.session = session;
     }
 
-    /// query 参数：21 个设备字段（顺序固定）+ msToken。
     fn query(&self, ms_token: &str) -> String {
         let mut pairs: Vec<(String, String)> = QUERY_KEYS
             .iter()
@@ -130,43 +151,44 @@ impl Chat {
 
     fn referer(&self) -> String {
         if self.session.is_new() {
-            // 首轮没有会话 id，网页端此时用的就是占位串
             format!("{BASE}/chat/local_placeholder")
         } else {
             format!("{BASE}/chat/{}", self.session.conversation_id)
         }
     }
 
-    /// 发一轮并收集全文（不推流，诊断用）。
+    // 只有「一个字都没收到」才刷新 token 重试，否则会在会话里留下两条消息。
     pub async fn send(&mut self, text: &str, mode: Mode) -> Result<Outcome, String> {
         let mut sink = |_chunk: &str| {};
-        let error = match self.send_once(text, mode, &|| true, &mut sink).await {
+        let mut think = |_chunk: &str| {};
+        let error = match self
+            .send_once(text, mode, &|| true, &mut sink, &mut think)
+            .await
+        {
             Ok(outcome) => return Ok(outcome),
             Err(error) => error,
         };
 
-        // 只在「一个字都没收到」时刷新 msToken 重试一次：
-        // 已经出过正文还重发，会在服务端留下两条消息。
         if !self.refresh_token().await {
             return Err(error);
         }
         let mut sink = |_chunk: &str| {};
-        self.send_once(text, mode, &|| true, &mut sink)
+        let mut think = |_chunk: &str| {};
+        self.send_once(text, mode, &|| true, &mut sink, &mut think)
             .await
             .map_err(|second| format!("{error}；重试后仍失败：{second}"))
     }
 
-    /// 发一轮，边收边回调（聊天界面用）。
-    ///
-    /// **不重试**：内容已经显示给用户了，重发会在会话里留下两条消息。
     pub async fn send_streaming(
         &mut self,
         text: &str,
         mode: Mode,
         should_continue: &(dyn Fn() -> bool + Sync),
         on_delta: &mut (dyn FnMut(&str) + Send),
+        on_reasoning: &mut (dyn FnMut(&str) + Send),
     ) -> Result<Outcome, String> {
-        self.send_once(text, mode, should_continue, on_delta).await
+        self.send_once(text, mode, should_continue, on_delta, on_reasoning)
+            .await
     }
 
     async fn send_once(
@@ -175,11 +197,11 @@ impl Chat {
         mode: Mode,
         should_continue: &(dyn Fn() -> bool + Sync),
         on_delta: &mut (dyn FnMut(&str) + Send),
+        on_reasoning: &mut (dyn FnMut(&str) + Send),
     ) -> Result<Outcome, String> {
         let started = now_ms();
         let ids = TurnIds::fresh();
 
-        // 先把借用到的字段都取成自有值，后面签名要 &mut self
         let bot_id = self.identity.bot_id();
         let conversation_id = self.session.conversation_id.clone();
         let section_id = self.session.section_id.clone();
@@ -249,25 +271,29 @@ impl Chat {
             };
 
             for event in parser.feed(&chunk) {
-                if let Some(delta) = self.consume(&event, &mut acc) {
-                    acc.text.push_str(&delta);
-                    on_delta(&delta);
+                for (is_reasoning, delta) in self.consume(&event, &mut acc) {
+                    if is_reasoning {
+                        on_reasoning(&delta);
+                    } else {
+                        on_delta(&delta);
+                    }
                 }
             }
 
-            // 用户点了停止：保留已经收到的内容，正常收尾
             if !should_continue() {
                 break;
             }
         }
         if let Some(event) = parser.finish() {
-            if let Some(delta) = self.consume(&event, &mut acc) {
-                acc.text.push_str(&delta);
-                on_delta(&delta);
+            for (is_reasoning, delta) in self.consume(&event, &mut acc) {
+                if is_reasoning {
+                    on_reasoning(&delta);
+                } else {
+                    on_delta(&delta);
+                }
             }
         }
 
-        // 分片丢失时用整段消息兜底
         if acc.text.trim().is_empty() {
             if let Some(fallback) = acc.fallback.take() {
                 acc.text = fallback;
@@ -288,6 +314,7 @@ impl Chat {
 
         Ok(Outcome {
             text: acc.text,
+            reasoning: acc.reasoning,
             events: acc.events,
             unknown_events: acc.unknown,
             end_type: acc.end_type,
@@ -295,22 +322,21 @@ impl Chat {
         })
     }
 
-    /// 处理一个事件，返回这次新产生的正文（可能为空）。
-    fn consume(&mut self, event: &sse::Event, acc: &mut Acc) -> Option<String> {
+    fn consume(&mut self, event: &sse::Event, acc: &mut Acc) -> Vec<(bool, String)> {
         *acc.events.entry(event.name.clone()).or_insert(0) += 1;
         if std::env::var("LITECHAT_DOUBAO_DEBUG").is_ok() {
             let sample: String = event.data.chars().take(240).collect();
             eprintln!("[doubao] {} {}", event.name, sample);
         }
+        let mut out: Vec<(bool, String)> = Vec::new();
+
         match event.name.as_str() {
-            // 心跳：只用来维持连接（也算「还活着」），不影响正文
-            "SSE_HEARTBEAT" => None,
-            // 整段消息通知：分片丢失时靠它兜底还原全文
+            "SSE_HEARTBEAT" => {}
+
             "FULL_MSG_NOTIFY" => {
                 if acc.fallback.is_none() {
                     acc.fallback = sse::full_message_text(&event.data);
                 }
-                None
             }
             "SSE_ACK" => {
                 if let Some((conversation, section)) = sse::ack(&event.data) {
@@ -321,51 +347,51 @@ impl Chat {
                         self.session.section_id = section;
                     }
                 }
-                None
             }
-            "STREAM_MSG_NOTIFY" => {
-                if let Some(index) = sse::message_index(&event.data) {
-                    self.session.last_index = Some(index);
+
+            "STREAM_MSG_NOTIFY" | "STREAM_CHUNK" => {
+                if event.name == "STREAM_MSG_NOTIFY" {
+                    if let Some(index) = sse::message_index(&event.data) {
+                        self.session.last_index = Some(index);
+                    }
                 }
-                Self::non_empty(sse::text_of(&event.name, &event.data))
+                for delta in sse::block_deltas(&event.name, &event.data) {
+                    acc.current_thinking = acc.is_thinking(&delta);
+                    if delta.text.is_empty() {
+                        continue;
+                    }
+                    acc.push(&delta.text, &mut out);
+                }
             }
-            "STREAM_CHUNK" | "CHUNK_DELTA" => {
-                Self::non_empty(sse::text_of(&event.name, &event.data))
+
+            "CHUNK_DELTA" => {
+                if let Some(text) = sse::chunk_delta_text(&event.data) {
+                    acc.push(&text, &mut out);
+                }
             }
+            // 会连发三次：1=正文结束、2=推荐问、3=整流关闭，只有 1 表示答复完整。
             "SSE_REPLY_END" => {
-                // 会连发多次：1=正文结束，2=推荐问，3=整流关闭。见到 1 就算正常收完。
                 let kind = sse::end_type(&event.data);
                 if kind.is_some() {
                     acc.end_type = kind;
                 }
                 if kind == Some(1) {
                     acc.answer_finished = true;
-                    // 一个分片都没收到时，用结束事件里的全文兜底
+
                     if acc.text.trim().is_empty() {
                         if let Some(brief) = sse::brief(&event.data) {
-                            return Some(brief);
+                            acc.push(&brief, &mut out);
                         }
                     }
                 }
-                None
             }
             _ => {
                 *acc.unknown.entry(event.name.clone()).or_insert(0) += 1;
-                None
             }
         }
+        out
     }
 
-    /// 空串不算正文（避免为每个元数据事件都推一次空增量）。
-    fn non_empty(text: String) -> Option<String> {
-        if text.is_empty() {
-            None
-        } else {
-            Some(text)
-        }
-    }
-
-    /// 用设备指纹换一个新 msToken。成功返回 true。
     async fn refresh_token(&mut self) -> bool {
         let Some(fingerprint) = self.identity.fingerprint().cloned() else {
             return false;
@@ -383,10 +409,6 @@ impl Chat {
     }
 }
 
-// ---------------------------------------------------------------------------
-// 诊断命令：发一句话，把事件直方图带回来
-// ---------------------------------------------------------------------------
-
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProbeResult {
@@ -395,14 +417,13 @@ pub struct ProbeResult {
     pub section_id: String,
     pub last_message_index: Option<i64>,
     pub end_type: Option<i64>,
-    /// 是否正常收完（见到正文结束标记）
+
     pub answer_finished: bool,
     pub events: BTreeMap<String, usize>,
     pub unknown_events: BTreeMap<String, usize>,
     pub millis: u64,
 }
 
-/// 发一条测试消息，验证登录态 / 签名 / 流式是否都还通。
 #[tauri::command]
 pub async fn doubao_probe(
     app: AppHandle,
@@ -456,10 +477,80 @@ mod tests {
         assert_eq!(super::super::util::uuid4().len(), 36);
     }
 
-    /// 真机探针：用本机登录态聊两轮，验证签名、流式解析与多轮上下文。
-    ///
-    /// 默认不跑（会真实消耗对话额度）：
-    /// `cargo test -- --ignored doubao_live_probe --nocapture`
+    #[test]
+    #[ignore]
+    fn doubao_live_expert() {
+        let path = std::env::var("LITECHAT_DOUBAO_IDENTITY")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|_| {
+                let home = std::env::var("USERPROFILE")
+                    .or_else(|_| std::env::var("HOME"))
+                    .unwrap_or_default();
+                std::path::PathBuf::from(home)
+                    .join("LiteChat")
+                    .join(super::super::identity::FILE_NAME)
+            });
+        let identity = Identity::load(&path).expect("登录态应能读取");
+        let mut chat = Chat::open(identity).expect("客户端初始化失败");
+
+        let outcome = tauri::async_runtime::block_on(chat.send(
+            "一个笼子里有鸡和兔，共 35 个头、94 只脚。各多少只？先想清楚再回答。",
+            Mode::Expert,
+        ))
+        .expect("请求失败");
+
+        println!("--- 正文 ---\n{}", outcome.text);
+        println!("--- 思考（应独立）---\n{}", outcome.reasoning);
+        println!("--- 正常收完 ---\n{}", outcome.answer_finished);
+        println!("--- 事件 ---\n{:#?}", outcome.events);
+        println!("--- 未知事件 ---\n{:#?}", outcome.unknown_events);
+        assert!(!outcome.text.trim().is_empty());
+        assert!(
+            !outcome.reasoning.is_empty(),
+            "专家模式应该有思考内容；如果为空说明思考没被识别"
+        );
+
+        let head: String = outcome.reasoning.chars().take(12).collect();
+        assert!(
+            !outcome.text.contains(&head),
+            "思考内容漏进正文了：{head}"
+        );
+    }
+
+    #[test]
+    fn thinking_never_mixes_into_the_answer() {
+        let mut acc = Acc::default();
+        let mut out = Vec::new();
+
+        let mut step = |acc: &mut Acc, block: Option<(i64, &str, &str)>, text: &str| {
+            if let Some((block_type, block_id, parent)) = block {
+                let delta = sse::BlockDelta {
+                    block_type,
+                    block_id: block_id.into(),
+                    parent_id: parent.into(),
+                    text: String::new(),
+                };
+                acc.current_thinking = acc.is_thinking(&delta);
+            }
+            acc.push(text, &mut out);
+        };
+
+        step(&mut acc, Some((10040, "t1", "")), "");
+        step(&mut acc, None, "先算");
+        step(&mut acc, Some((10000, "t2", "t1")), "脚数");
+        step(&mut acc, Some((10000, "a1", "")), "答案是 23 只鸡");
+
+        assert_eq!(acc.reasoning, "先算脚数");
+        assert_eq!(acc.text, "答案是 23 只鸡");
+
+        assert_eq!(
+            out.iter()
+                .filter(|(reasoning, text)| *reasoning && !text.is_empty())
+                .count(),
+            2
+        );
+    }
+
     #[test]
     #[ignore]
     fn doubao_live_probe() {
@@ -480,7 +571,6 @@ mod tests {
 
         let mut chat = Chat::open(identity).expect("客户端初始化失败");
 
-        // 第一轮：让它记住一个数字
         let first = tauri::async_runtime::block_on(
             chat.send("记住这个数字：42。只回复『好』", Mode::Fast),
         )
@@ -490,16 +580,16 @@ mod tests {
         println!("--- 事件 ---\n{:#?}", first.events);
         println!("--- 会话 ---\n{:#?}", chat.session());
 
-        // 第二轮：同一会话追问，验证服务端上下文确实续上了；
-        // 同时走 send_streaming（界面用的就是这条路径），确认增量是一段段来的
         let mut deltas: Vec<String> = Vec::new();
         {
             let mut on_delta = |chunk: &str| deltas.push(chunk.to_string());
+            let mut on_reasoning = |_chunk: &str| {};
             tauri::async_runtime::block_on(chat.send_streaming(
                 "我刚才让你记住的数字是多少？只回数字",
                 Mode::Fast,
                 &|| true,
                 &mut on_delta,
+                &mut on_reasoning,
             ))
             .expect("第二轮失败");
         }

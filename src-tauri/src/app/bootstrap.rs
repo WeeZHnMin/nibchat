@@ -3,7 +3,7 @@ use tauri::{AppHandle, Manager};
 
 pub fn initialize(app: &AppHandle) -> Result<(), String> {
     let _ = paths::ensure(app);
-    // 默认工作目录在 .litechat/workspace/ 下，首次启动时建出来
+
     let workspace = paths::ensure_workspace(app)?;
     app.manage(storage::Storage::initialize(app)?);
     app.manage(crate::agent::models::ModelSettings::load(app));

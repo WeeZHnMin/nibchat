@@ -11,8 +11,6 @@ const LABELS = {
   remove_mcp_server: { title: "移除 MCP 服务", risk: "会停用该服务的全部工具" },
 };
 
-/** 这些工具不允许「记住选择」，每次都问。只对内置服务生效，
- *  与后端 needs_confirmation_every_time 保持一致。 */
 const ALWAYS_CONFIRM = new Set();
 const BUILTIN_SERVER = "shell";
 
@@ -143,10 +141,10 @@ export function initApprovalDialog() {
     subtitle.textContent = `工具 ${payload.server}__${payload.tool} · 模型请求执行`;
     label.textContent = detail.label;
     body.textContent = detail.value;
-    // ALWAYS_CONFIRM 里的工具不给「不再询问」；目前集合为空，保留机制备用
+
     const locked = payload.server === BUILTIN_SERVER && ALWAYS_CONFIRM.has(payload.tool);
     overlay.querySelector('[data-action="always"]').hidden = locked;
-    // 删除是唯一无法撤销的操作，按钮文案直接说明后果
+
     overlay.querySelector('[data-action="always"]').textContent =
       payload.tool === "delete_files" ? "删除不再询问" : "此工具不再询问";
     overlay.hidden = false;

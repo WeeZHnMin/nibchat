@@ -104,7 +104,7 @@ pub struct ProviderConfig {
     pub base_url: String,
     pub model: String,
     pub api_key: String,
-    /// OpenAI 协议的推理强度：off / low / medium / high。
+
     pub reasoning_effort: String,
 }
 
@@ -280,8 +280,6 @@ impl ToolCallAccumulator {
     }
 }
 
-/// 按 OpenAI 的 chat/completions 协议拼请求体。
-/// 推理强度用标准的 reasoning_effort 字段，off 时不发送。
 fn build_body(
     config: &ProviderConfig,
     messages: Vec<ChatMessage>,
@@ -559,7 +557,7 @@ mod tests {
         for level in ["low", "medium", "high"] {
             let body = request_body(level);
             assert_eq!(body["reasoning_effort"], level, "{level}");
-            // 不能再出现 Anthropic 风格的私有字段
+
             assert!(body.get("thinking").is_none(), "{level} 不应发送 thinking");
         }
     }

@@ -1,4 +1,3 @@
-
 use std::io::Read;
 
 pub const MAX_TEXT_CHARS: usize = 12_000;
@@ -102,7 +101,7 @@ fn looks_like_text(bytes: &[u8]) -> bool {
 
 fn read_plain(name: &str, bytes: &[u8]) -> Result<Extracted, String> {
     let mut result = Extracted::new("文本");
-    // .cmd/.bat 在中文 Windows 上常是 GBK，UTF-8 解不出时退回本地编码
+
     let text = match std::str::from_utf8(bytes) {
         Ok(text) => text.to_string(),
         Err(_) => decode_ansi(bytes)
@@ -120,7 +119,6 @@ fn read_plain(name: &str, bytes: &[u8]) -> Result<Extracted, String> {
 
 #[cfg(windows)]
 fn decode_ansi(bytes: &[u8]) -> Option<String> {
-    // UTF-16LE BOM
     if bytes.starts_with(&[0xFF, 0xFE]) {
         let units: Vec<u16> = bytes[2..]
             .chunks_exact(2)
@@ -202,7 +200,7 @@ fn read_spreadsheet(name: &str, bytes: &[u8]) -> Result<Extracted, String> {
                     Data::DateTimeIso(text) | Data::DurationIso(text) => text.clone(),
                 })
                 .collect();
-            // 整行空白不占位置，但连续 20 行空白就截断，避免表格末尾的空区
+
             if cells.iter().all(|cell: &String| cell.trim().is_empty()) {
                 blank_streak += 1;
                 if blank_streak >= 20 {
@@ -246,7 +244,6 @@ fn read_pdf(name: &str, bytes: &[u8]) -> Result<Extracted, String> {
     let total_chars: usize = pages.iter().map(|page| page.chars().count()).sum();
 
     if pages.is_empty() || total_chars == 0 {
-        // 扫描件：整页是图片，没有文字层。明确告知，而不是返回空内容
         return Ok(Extracted {
             text: String::new(),
             notes: vec![
@@ -280,7 +277,7 @@ fn read_pdf(name: &str, bytes: &[u8]) -> Result<Extracted, String> {
             .notes
             .push(format!("（PDF 内容过长，仅显示前 {MAX_TEXT_CHARS} 个字符）"));
     }
-    // 图文混排：文字拿到了，但图片没拿，要说明白
+
     if contains_image_objects(bytes) {
         result
             .notes
@@ -318,18 +315,12 @@ fn read_docx(name: &str, bytes: &[u8]) -> Result<Extracted, String> {
     Ok(result)
 }
 
-/// 从 WordprocessingML 里抠出可见文字：段落换行，表格单元格用制表符分隔。
-///
-/// 只关心 `<w:t>` 里的文字和几种结构标签，所以不做完整 XML 解析，
-/// 而是按标签边界做简单的扫描——先找到 `<` 再判断标签种类，绝不按固定
-/// 长度跳过，避免把正文吃掉。
 fn xml_to_text(xml: &str) -> String {
     let mut out = String::new();
     let mut rest = xml;
     let mut in_text = false;
 
     while let Some(start) = rest.find('<') {
-        // 标签之前的文字只有在 <w:t> 里才算正文
         if in_text && start > 0 {
             push_unescaped(&mut out, &rest[..start]);
         }
@@ -351,7 +342,6 @@ fn xml_to_text(xml: &str) -> String {
         rest = &tail[end + 1..];
     }
 
-    // 压掉行尾空白和过多空行
     let joined = out
         .lines()
         .map(str::trim_end)
@@ -514,10 +504,9 @@ mod tests {
 
     #[test]
     fn scanned_pdf_reports_missing_text_layer() {
-        // 最小 PDF：没有文字内容
         let pdf = b"%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF";
         let out = extract("scan.pdf", pdf);
-        // 解析器可能报错或返回空，两种情况都要有明确说明
+
         match out {
             Ok(extracted) => {
                 assert!(extracted.text.trim().is_empty());
@@ -532,10 +521,6 @@ mod tests {
 mod real_pdf_tests {
     use super::*;
 
-    /// 真实中文 PDF 的回归测试。用 LITECHAT_PDF_FIXTURE 指向文件后运行。
-    ///
-    /// 这份样本使用 GBK-EUC-H 字体编码，正是旧的 pdf-extract 读不了的类型；
-    /// 换成 PDFium 后应当能正常提取出文字。
     #[test]
     fn chinese_pdf_yields_text() {
         let Ok(path) = std::env::var("LITECHAT_PDF_FIXTURE") else {
@@ -553,4 +538,3 @@ mod real_pdf_tests {
         eprintln!("提取到 {chars} 字符，类型：{}", extracted.kind);
     }
 }
-

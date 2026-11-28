@@ -1,12 +1,5 @@
-//! 请求体构造（纯函数，便于快照测试）。
-//!
-//! 网页端的协议是「一次只发一条新消息」：上下文由服务端按 `conversation_id`
-//! 保存，客户端只负责回传三个游标（会话 id / 分段 id / 消息序号）。
-//! 所以这里没有「拼历史」的逻辑，也不该有。
-
 use serde_json::json;
 
-/// 对话形态的两档：快速 / 专家。专家的差别就是三个字段取值。
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum Mode {
     #[default]
@@ -15,7 +8,6 @@ pub enum Mode {
 }
 
 impl Mode {
-    /// `option.need_deep_think`
     pub fn need_deep_think(self) -> i32 {
         match self {
             Mode::Fast => 0,
@@ -23,7 +15,6 @@ impl Mode {
         }
     }
 
-    /// `model_item_key`（`model_config` / `aggregate_params` / `conversation_init_ext` 三处共用）
     pub fn model_item_key(self) -> &'static str {
         match self {
             Mode::Fast => "0",
@@ -31,7 +22,6 @@ impl Mode {
         }
     }
 
-    /// `ext.use_deep_think`
     pub fn use_deep_think(self) -> &'static str {
         match self {
             Mode::Fast => "0",
@@ -39,7 +29,6 @@ impl Mode {
         }
     }
 
-    /// 界面上要显示档位名，P2 接入时用。
     #[allow(dead_code)]
     pub fn label(self) -> &'static str {
         match self {
@@ -57,7 +46,6 @@ impl Mode {
     }
 }
 
-/// 每条消息要三个新 uuid。测试里可以注入固定值。
 pub struct TurnIds {
     pub local_message_id: String,
     pub block_id: String,
@@ -74,11 +62,10 @@ impl TurnIds {
     }
 }
 
-/// 一轮请求需要的全部输入。
 pub struct Turn<'a> {
     pub bot_id: &'a str,
     pub text: &'a str,
-    /// 空字符串 = 首轮（会要求服务端新建会话）
+
     pub conversation_id: &'a str,
     pub section_id: &'a str,
     pub last_message_index: Option<i64>,
@@ -147,7 +134,6 @@ pub fn build_body(turn: &Turn, ids: &TurnIds) -> String {
         "message_status": 0,
     }]);
 
-    // 首轮与非首轮共同的字段
     let mut option = json!({
         "send_message_scene": "",
         "create_time_ms": turn.now_ms,
@@ -329,7 +315,7 @@ mod tests {
         assert_eq!(value["client_meta"]["conversation_id"], "conv-9");
         assert_eq!(value["client_meta"]["last_section_id"], "sec-9");
         assert_eq!(value["client_meta"]["last_message_index"], 7);
-        // 次轮不再带初始化字段
+
         assert!(value["option"].get("conversation_init_option").is_none());
         assert!(value["option"].get("conversation_init_ext").is_none());
         assert!(value["ext"].get("sub_conv_firstmet_type").is_none());

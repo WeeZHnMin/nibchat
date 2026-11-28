@@ -20,8 +20,6 @@ pub struct QueuedInput(Mutex<std::collections::HashMap<String, Vec<String>>>);
 #[derive(Default)]
 pub struct QueuedImages(Mutex<std::collections::HashMap<String, Vec<String>>>);
 
-/// 流的登记表。除了 OpenAI 链路自己用，豆包链路也复用同一份，
-/// 这样 `cancel_stream` 不需要为它写第二套。
 impl ActiveStreams {
     pub fn register(&self, stream_id: &str) -> Result<(), String> {
         self.0
@@ -263,8 +261,6 @@ async fn run_turn(
         attach_queued_images(&app, &images, &stream_id, &mut messages)?;
         let calls = stream_once(&app, &provider, &messages, &specs, &stream_id).await?;
         if calls.is_empty() {
-            // 模型已给出最终答复。但用户可能是在这一轮进行中才发的消息，
-            // 那样它一直没被读到，补一轮让模型回应。
             answer_late_input(&app, &provider, &mut messages, &stream_id).await?;
             return Ok(());
         }
@@ -373,7 +369,6 @@ pub fn repeats_of(seen: &[String], signature: &str) -> usize {
     seen.iter().filter(|item| item.as_str() == signature).count()
 }
 
-/// 工具结果只能是文本，图片改用一条 user 消息携带。
 fn attach_queued_images(
     app: &AppHandle,
     images: &QueuedImages,

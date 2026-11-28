@@ -28,7 +28,6 @@ export function createScrollMemory(element) {
     try {
       localStorage.setItem(storageKey(conversationId), JSON.stringify(value));
     } catch {
-      // storage may be unavailable or full; losing a scroll position is harmless
     }
   }
 

@@ -30,19 +30,16 @@ pub struct ModelConfig {
     model: String,
     #[serde(default)]
     api_key: String,
-    /// OpenAI 协议的推理强度：off / low / medium / high。
+
     #[serde(default)]
     reasoning_effort: String,
-    /// 旧版本的开关，只在读取老配置时用来迁移，不再写回。
+
     #[serde(default, skip_serializing)]
     thinking: bool,
-    /// 接哪种协议：`openai`（默认）/ `doubao`。
-    ///
-    /// 注意：老配置文件里可能残留 `"protocol": "doubao"` 但没有任何豆包配置，
-    /// 这种组合必须回退到 openai，否则一升级就「旧功能打不开」。
+
     #[serde(default = "default_protocol")]
     protocol: String,
-    /// 豆包专属配置；为 None 表示没启用过豆包。
+
     #[serde(default, skip_serializing_if = "Option::is_none")]
     doubao: Option<DoubaoConfig>,
 }
@@ -51,7 +48,6 @@ fn default_protocol() -> String {
     "openai".into()
 }
 
-/// 用哪种协议发请求。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Protocol {
     OpenAi,
@@ -75,15 +71,13 @@ impl Protocol {
     }
 }
 
-/// 豆包网页版的对话配置（只覆盖对话形态，云电脑不在此范围）。
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct DoubaoConfig {
-    /// `fast` | `expert`
     pub mode: String,
-    /// `0`（快速）| `3`（专家）
+
     pub model_key: String,
-    /// 是否允许模型调用本地工具
+
     pub allow_tools: bool,
 }
 
@@ -98,10 +92,7 @@ impl Default for DoubaoConfig {
 }
 
 impl ModelConfig {
-    /// 实际生效的协议。
-    ///
-    /// 只有「配置写着 doubao」**且**「确实有豆包配置段」才走豆包；
-    /// 否则一律 openai。这条件保证了老配置不会被新字段带偏。
+    // 只有「配置写着 doubao」且「确实有豆包配置段」才算豆包，否则回退 openai。
     pub fn effective_protocol(&self) -> Protocol {
         match Protocol::parse(&self.protocol) {
             Some(Protocol::Doubao) if self.doubao.is_some() => Protocol::Doubao,
@@ -148,7 +139,7 @@ pub struct ModelConfigView {
     reasoning_effort: String,
     has_api_key: bool,
     api_key_hint: String,
-    /// 实际生效的协议（已做过回退判断）
+
     protocol: String,
     doubao: Option<DoubaoConfig>,
 }
@@ -187,7 +178,6 @@ fn config_path(app: &AppHandle) -> Result<PathBuf, String> {
 }
 
 fn validate(config: &ModelConfig) -> Result<(), String> {
-    // 豆包模式不看 base_url / model，那两个字段只属于 OpenAI 兼容协议
     if config.effective_protocol() == Protocol::Doubao {
         return Ok(());
     }
@@ -220,8 +210,7 @@ impl ModelSettings {
             .and_then(|bytes| serde_json::from_slice::<ModelConfig>(&bytes).ok())
             .map(|mut config| {
                 config.reasoning_effort = normalize_effort(&config.reasoning_effort, config.thinking);
-                // 配置里写着 doubao 但没有豆包段（历史上可能残留过）→ 规范回 openai，
-                // 免得一升级就进豆包模式、看起来像「旧功能坏了」。
+
                 if config.effective_protocol() == Protocol::OpenAi
                     && config.protocol != Protocol::OpenAi.as_str()
                 {
@@ -235,7 +224,6 @@ impl ModelSettings {
     }
 }
 
-/// 当前实际生效的协议。命令层用它决定走哪条链路。
 pub fn protocol(app: &AppHandle) -> Protocol {
     app.state::<ModelSettings>()
         .0
@@ -244,7 +232,6 @@ pub fn protocol(app: &AppHandle) -> Protocol {
         .unwrap_or(Protocol::OpenAi)
 }
 
-/// 豆包配置（未启用时返回默认值，前端渲染用）。
 pub fn doubao_config(app: &AppHandle) -> DoubaoConfig {
     app.state::<ModelSettings>()
         .0
@@ -286,7 +273,6 @@ pub fn get_model_config(state: tauri::State<ModelSettings>) -> Result<ModelConfi
         .map_err(|error| error.to_string())
 }
 
-/// 保存表单内容。前端一次提交多个字段，用结构体避免超长参数列表。
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SaveModelInput {
@@ -297,15 +283,14 @@ pub struct SaveModelInput {
     pub reasoning_effort: String,
     #[serde(default)]
     pub api_key: Option<String>,
-    /// 协议：`openai` / `doubao`。缺省表示不改。
+
     #[serde(default)]
     pub protocol: Option<String>,
-    /// 豆包配置段。缺省表示不改。
+
     #[serde(default)]
     pub doubao: Option<DoubaoConfig>,
 }
 
-/// 把豆包的 mode / model_key 收敛成合法组合（只做对话形态的两档）。
 fn normalize_doubao(input: DoubaoConfig) -> DoubaoConfig {
     let expert = matches!(
         input.mode.trim().to_ascii_lowercase().as_str(),
@@ -346,7 +331,7 @@ pub fn save_model_config(
     if let Some(doubao) = input.doubao.clone() {
         next.doubao = Some(normalize_doubao(doubao));
     }
-    // 切到豆包但没带配置段时补一份默认值，否则 effective_protocol 会回退成 openai
+
     if next.protocol == Protocol::Doubao.as_str() && next.doubao.is_none() {
         next.doubao = Some(DoubaoConfig::default());
     }
@@ -394,7 +379,6 @@ fn shorten(text: &str, limit: usize) -> String {
     kept
 }
 
-/// 只切换模型名，其余字段与密钥保持原样。
 #[tauri::command]
 pub fn set_active_model(
     app: AppHandle,
@@ -413,7 +397,6 @@ pub fn set_active_model(
     Ok(ModelConfigView::from(&next))
 }
 
-/// 按已保存的配置拉取模型列表，供输入栏的模型选择器使用。
 #[tauri::command]
 pub async fn list_saved_models(state: tauri::State<'_, ModelSettings>) -> Result<Vec<String>, String> {
     let (base_url, api_key) = {
@@ -447,7 +430,6 @@ pub async fn list_models(
     fetch_models(base, &key).await
 }
 
-/// 请求 `GET /models` 并解析出模型名列表。
 async fn fetch_models(base: &str, key: &str) -> Result<Vec<String>, String> {
     let base = base.trim().trim_end_matches('/');
     if !(base.starts_with("https://") || base.starts_with("http://")) {
@@ -728,11 +710,8 @@ mod tests {
         assert!(validate(&no_model).is_err());
     }
 
-    // ---- 协议选择与回退（新增字段不能影响旧的 OpenAI 行为）----
-
     #[test]
     fn legacy_config_without_protocol_is_openai() {
-        // 老版本写出的文件里没有 protocol 字段
         let raw = r#"{
             "provider": "custom",
             "baseUrl": "http://127.0.0.1:8788/v1",
@@ -748,8 +727,6 @@ mod tests {
 
     #[test]
     fn stray_doubao_protocol_without_block_falls_back_to_openai() {
-        // 现场就出现过这种组合：protocol 写着 doubao，但没有豆包配置段。
-        // 必须回退，否则一升级就进豆包模式、旧功能看起来坏了。
         let raw = r#"{
             "protocol": "doubao",
             "provider": "custom",
@@ -760,7 +737,7 @@ mod tests {
         }"#;
         let config: ModelConfig = serde_json::from_str(raw).unwrap();
         assert_eq!(config.effective_protocol(), Protocol::OpenAi);
-        // 视图里也必须是 openai，前端才不会显示豆包界面
+
         let view = ModelConfigView::from(&config);
         assert_eq!(view.protocol, "openai");
         assert!(view.doubao.is_none());
@@ -774,7 +751,7 @@ mod tests {
             ..ModelConfig::default()
         };
         assert_eq!(config.effective_protocol(), Protocol::Doubao);
-        // 豆包模式不校验 baseUrl / model
+
         assert!(validate(&config).is_ok());
     }
 
@@ -825,4 +802,3 @@ mod tests {
         assert_eq!(value["doubao"]["allowTools"], true);
     }
 }
-

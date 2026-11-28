@@ -1,28 +1,18 @@
-//! a_bogus 请求签名。
-//!
-//! 服务端对 `/chat/completion` 的校验分两层：query 里的 21 个设备参数 + `msToken`
-//! 参与签名，body 也参与。签名算法本身是一串固定的哈希/混淆组合，任何一处
-//! 常量变化都会让整串失效——所以这里的常量与槽位不要「顺手优化」。
-//!
-//! 校验方式：`abogus_full_matches_golden` 用固定的时钟与随机序列复现一条
-//! 已知输出。这个测试就是这条链路的全部信心来源；改这个文件后它必须仍然通过。
-
 use crate::agent::doubao::util::{
     base64_like, js_double_not, js_shr0_u32, now_ms, rc4_like, sm3, SplitMix64,
 };
 
-/// 服务端页面 id。
+// 这几个常量参与签名，服务端一改整串就失效；不要顺手优化。
 pub const PAGE_ID: u32 = 1;
-/// 豆包 web 的 app id。
+
 pub const AID: u32 = 497858;
-/// 客户端版本号，会参与签名。
+
 pub const BDMS_VERSION: &str = "1.0.1.20-alpha.08";
 
 const SALT: &[u8] = b"dhzx";
 const ALPH_S3: &[u8; 64] = b"ckdp1h4ZKsUB80/Mfvw36XIgR25+WQAlEi7NLboqYTOPuzmFjJnryx9HVGDaStCe";
 const ALPH_S4: &[u8; 64] = b"Dkdpgh2ZmsQB80/MfvV36XI1R45-WUAlEixNLwoqYTOPuzKFjJnry79HbGcaStCe";
 
-/// 屏幕信息串：签名里固定带这一段（协议常量，与真实设备无关）。
 const SCREEN: &[u8] = b"1080|1239|1080|1832|1080|1920|1080|1920|MacIntel";
 
 fn m716(rng: &mut dyn FnMut() -> f64) -> u8 {
@@ -34,7 +24,6 @@ fn m716(rng: &mut dyn FnMut() -> f64) -> u8 {
     }
 }
 
-/// 把 2 个字节藏进 4 个字节（半字节掩码）。
 fn m718(pair: [u8; 2], mode: u32, rng: &mut dyn FnMut() -> f64) -> Vec<u8> {
     let v1 = (rng() * 65535.0) as u32;
     let (v2, v3): (u32, u32) = if mode == 2 {
@@ -52,14 +41,12 @@ fn m718(pair: [u8; 2], mode: u32, rng: &mut dyn FnMut() -> f64) -> Vec<u8> {
     ]
 }
 
-/// 把 4 个字节藏进 8 个字节（两段 m718）。
 fn m733(quad: [u8; 4], rng: &mut dyn FnMut() -> f64) -> Vec<u8> {
     let mut out = m718([quad[0], quad[1]], 0, rng);
     out.extend(m718([quad[2], quad[3]], 2, rng));
     out
 }
 
-/// 每 3 字节扩成 4 字节；尾部不足 3 字节时原样带过（0 丢）。
 fn m735(data: &[u8], rng: &mut dyn FnMut() -> f64) -> Vec<u8> {
     let mut out = Vec::with_capacity(data.len() / 3 * 4 + 4);
     let mut i = 0usize;
@@ -85,7 +72,6 @@ fn m735(data: &[u8], rng: &mut dyn FnMut() -> f64) -> Vec<u8> {
     out
 }
 
-/// UA 的指纹摘要：key 由 (page_id, aid) 拆出来，用 RC4 变体加密 UA 再换表 base64。
 fn ua_digest(page_id: u32, aid: u32, ua: &str) -> [u8; 32] {
     let key = [
         ((page_id as i64 / 256) & 255) as u8,
@@ -96,7 +82,6 @@ fn ua_digest(page_id: u32, aid: u32, ua: &str) -> [u8; 32] {
     sm3(base64_like(&masked, ALPH_S3).as_bytes())
 }
 
-/// 签名器。持有 UA、调用计数与实例创建时刻——这三样都是签名输入的一部分。
 pub struct Abogus {
     ua: String,
     calls: u64,
@@ -112,7 +97,6 @@ impl Abogus {
         }
     }
 
-    /// 调用次数分段：越用越「老练」。
     fn bucket(&self) -> u8 {
         if self.calls > 10745 {
             3
@@ -125,14 +109,12 @@ impl Abogus {
         }
     }
 
-    /// 正式签名：真实时钟 + 真随机。
     pub fn sign(&mut self, query: &str, body: &str) -> String {
         let mut rng = SplitMix64::from_entropy();
         let mut next = || rng.next_f64();
         self.sign_with(&now_ms, &mut next, query, body)
     }
 
-    /// 可注入时钟与随机源（测试用）。变量名与协议逐位对应，便于对照。
     pub fn sign_with(
         &mut self,
         clock: &dyn Fn() -> u64,
@@ -148,7 +130,6 @@ impl Abogus {
         let v4: u64 = 14;
         let v2: [u8; 2] = [3, 82];
 
-        // 三路 SM3：query+盐 两遍、body+盐 两遍、UA 摘要一遍
         let mut seed = query.as_bytes().to_vec();
         seed.extend_from_slice(SALT);
         let v5 = sm3(&sm3(&seed));
@@ -161,9 +142,8 @@ impl Abogus {
 
         let v8: u64 = clock();
 
-        // 14 天为周期的滚动值。刻意复刻「时间戳拼字符串再解析」的写法：
-        // 拼接后超出 f64 精度，取整结果才与 JS 一致，换纯整数算会不同。
         let v10_ts: u64 = clock();
+        // 复刻「时间戳拼成字符串再解析」：拼接后超出 f64 精度，结果才与 JS 一致。
         let joined = format!("{v10_ts}1721836800000");
         let as_float: f64 = joined.parse().unwrap_or(0.0);
         let periods = (v10_ts as f64 - as_float) / 1000.0 / 60.0 / 60.0 / 24.0 / 14.0;
@@ -186,7 +166,6 @@ impl Abogus {
         let v19 = ((v3 % 256) & 255) as u8;
         let v20 = ((v3 / 256) & 255) as u8;
 
-        // 设备权限位快照：129 & 2/4/8 都是 0，所以下面三个分支恒不触发
         let nr = [0u8, 0, 0, 0, 129];
         let v21 = nr[4];
         let v22 = ((nr[4] as u32) >> 8) as u8;
@@ -254,13 +233,11 @@ impl Abogus {
         let v61 = (v59len & 0xFF) as u8;
         let v62 = ((v59len >> 8) & 0xFF) as u8;
 
-        // 「(时间戳 + 3) 的低字节 + 逗号」，例如 "123,"
         let v59bytes = format!("{},", ((v1 + 3) & 0xFF)).into_bytes();
         let v63len = v59bytes.len();
         let v64 = (v63len & 0xFF) as u8;
         let v65 = ((v63len >> 8) & 0xFF) as u8;
 
-        // 版本号 → 4 字节 → 藏进 8 字节（"20-alpha" 解析成 0）
         let parts: Vec<i32> = BDMS_VERSION.split('.').map(js_double_not).collect();
         let ver = [
             (parts.first().copied().unwrap_or(0) & 0xFF) as u8,
@@ -270,7 +247,6 @@ impl Abogus {
         ];
         let v63 = m733(ver, rng);
 
-        // XOR 链：每轮交替写 v66 / v67，最后 v66 是终值
         let mut v66 = v63[0] ^ v63[1] ^ v63[2] ^ v63[3] ^ v63[4] ^ v63[5];
         let mut v67 = v66 ^ v63[6] ^ v63[7] ^ 41 ^ v11 ^ v10 ^ v12;
         v66 = v67 ^ v13 ^ v14 ^ v15 ^ v16 ^ v17 ^ v18 ^ v19 ^ v20;
@@ -279,6 +255,7 @@ impl Abogus {
         v67 = v66 ^ v40 ^ v41 ^ v44 ^ v45 ^ v46 ^ v47 ^ v48 ^ v49;
         v66 = v67 ^ v50 ^ v0 ^ v51 ^ v52 ^ v53 ^ v54 ^ v55 ^ v56;
 
+        // 50 个槽位的位置就是协议本身，顺序不能动。
         let mut arr = [0u8; 50];
         arr[0] = v18;
         arr[1] = v27;
@@ -353,8 +330,6 @@ impl Abogus {
 mod tests {
     use super::*;
 
-    /// 固定时钟 + 固定随机序列 → 固定签名。
-    /// 这是整条签名链（SM3 / 槽位表 / 混排 / RC4 变体 / 换表 base64）的端到端断言。
     #[test]
     fn abogus_full_matches_golden() {
         const UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/151.0.0.0 Safari/537.36";
@@ -389,10 +364,10 @@ mod tests {
     fn signature_shape_is_stable() {
         let mut signer = Abogus::new("ua".into());
         let sig = signer.sign("a=1", "{}");
-        // 换表 base64：不含标准表的 '+'，长度约 200
+
         assert!(!sig.contains('+'), "不应出现标准 base64 的 +");
         assert!((180..=210).contains(&sig.len()), "长度异常：{}", sig.len());
-        // 每次签名都必须不同（含随机位）
+
         let again = signer.sign("a=1", "{}");
         assert_ne!(sig, again);
     }

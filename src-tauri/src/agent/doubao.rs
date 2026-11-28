@@ -1,12 +1,3 @@
-//! 豆包网页版集成。
-//!
-//! 两块内容：
-//! - **登录**（本文件）：拉起独立 profile 的浏览器，等用户扫码/手机号登录，
-//!   然后抓取 cookie / localStorage / UA / 设备指纹并落盘。
-//!   复用 `scripts/doubao-login.mjs`（Node + CDP，零 npm 依赖）。
-//! - **对话协议**（子模块）：`identity` / `sign` / `mssdk` / `body` / `sse` / `client`。
-//!   协议细节见各子模块头部注释。
-
 pub mod body;
 pub mod client;
 pub mod filter;
@@ -20,20 +11,19 @@ pub mod util;
 
 use serde::Serialize;
 use std::process::Stdio;
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
 
-/// 登录产出的身份文件，聊天请求需要它。
 pub const IDENTITY_FILE: &str = "doubao_identity.json";
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LoginState {
     pub logged_in: bool,
-    /// 已登录时给出用户标识，用于界面显示。
+
     pub user_id: String,
-    /// 昵称。登录态里没有，需要额外请求页面才能拿到，拿不到就为空。
+
     pub nickname: String,
-    /// 身份文件的绝对路径。
+
     pub identity_path: String,
 }
 
@@ -44,7 +34,6 @@ fn identity_path(app: &AppHandle) -> Result<std::path::PathBuf, String> {
 }
 
 fn script_path() -> Result<std::path::PathBuf, String> {
-    // 开发时脚本在仓库根目录；打包后放在 resources 下。
     let mut candidates: Vec<std::path::PathBuf> = Vec::new();
     if let Ok(exe) = std::env::current_exe() {
         if let Some(dir) = exe.parent() {
@@ -66,7 +55,6 @@ fn script_path() -> Result<std::path::PathBuf, String> {
         .ok_or_else(|| "找不到豆包登录脚本 scripts/doubao-login.mjs".to_string())
 }
 
-/// 读身份文件，只取判断登录态需要的字段。
 fn read_identity(path: &std::path::Path) -> Option<serde_json::Value> {
     let bytes = std::fs::read(path).ok()?;
     serde_json::from_slice::<serde_json::Value>(&bytes).ok()
@@ -82,10 +70,6 @@ fn has_session_cookie(identity: &serde_json::Value) -> bool {
         .unwrap_or(false)
 }
 
-/// 从页面 HTML 里取出 `window._ROUTER_DATA = {...}` 那段 JSON。
-///
-/// 不能简单地找到 `{` 就往下数括号：字符串里也可能出现花括号。
-/// 这里用 serde_json 的流式读取，只解析第一段完整 JSON。
 fn extract_router_data(html: &str) -> Option<serde_json::Value> {
     const MARKER: &str = "window._ROUTER_DATA = ";
     let start = html.find(MARKER)? + MARKER.len();
@@ -101,8 +85,6 @@ fn router_str<'a>(value: &'a serde_json::Value, path: &[&str]) -> Option<&'a str
     node.as_str()
 }
 
-/// 请求 /chat 页面，从 SSR 引导数据里读昵称。
-/// 失败一律返回 None：昵称只是展示用，不该让登录检测因此报错。
 async fn fetch_nickname(identity: &serde_json::Value) -> Option<String> {
     let cookies = identity.get("cookies")?.as_object()?;
     let cookie_header = cookies
@@ -201,7 +183,6 @@ pub fn doubao_login_state(app: AppHandle) -> Result<LoginState, String> {
     })
 }
 
-/// 拉起浏览器等用户登录。阻塞到脚本退出，最长约 15 分钟。
 #[tauri::command]
 pub async fn doubao_login(app: AppHandle) -> Result<LoginState, String> {
     let script = script_path()?;
@@ -246,6 +227,25 @@ pub async fn doubao_login(app: AppHandle) -> Result<LoginState, String> {
     doubao_login_state(app)
 }
 
+// 游标必须一起清：换账号后旧游标指向的是别人的会话。
+#[tauri::command]
+pub fn doubao_logout(app: AppHandle) -> Result<LoginState, String> {
+    let path = identity_path(&app)?;
+    match std::fs::remove_file(&path) {
+        Ok(()) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(format!("删除登录态失败：{error}")),
+    }
+    app.state::<crate::app::storage::Storage>()
+        .clear_provider_sessions("doubao")?;
+    Ok(LoginState {
+        logged_in: false,
+        user_id: String::new(),
+        nickname: String::new(),
+        identity_path: path.display().to_string(),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -287,7 +287,6 @@ mod tests {
 
     #[test]
     fn router_data_survives_braces_inside_strings() {
-        // 正文里出现花括号时，按括号计数会提前截断
         let html = r#"window._ROUTER_DATA = {"a":"含{花括号}的文本","b":{"c":1}};"#;
         let data = extract_router_data(html).expect("应能解析");
         assert_eq!(data["a"], "含{花括号}的文本");

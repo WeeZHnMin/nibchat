@@ -48,8 +48,6 @@ pub(crate) struct Inner {
     pending: Option<Pending>,
 }
 
-/// 待确认的请求由后端自己记录工具名与归属服务，
-/// 不采信前端回传的值——否则渲染层可以谎报工具名解锁另一个工具。
 struct Pending {
     id: String,
     tool: String,
@@ -57,14 +55,10 @@ struct Pending {
     sender: tokio::sync::oneshot::Sender<bool>,
 }
 
-/// 白名单键必须带服务前缀：不同服务可以有同名工具，
-/// 只按裸名字记录会让 A 服务的授权顺带放开 B 服务。
 fn permission_key(server: &str, tool: &str) -> String {
     format!("{server}__{tool}")
 }
 
-/// 旧版只存裸工具名，读出来补上服务前缀；
-/// 否则升级后已有的「不再询问」全部失效。
 fn migrate_key(stored: String) -> String {
     if stored.contains("__") {
         stored
@@ -140,21 +134,12 @@ impl Permissions {
     }
 }
 
-/// 无论哪种审批模式，这些工具都必须逐个确认。
-/// 放这里的是不可撤销的操作——删掉就没了，不能靠「全部允许」跳过。
-///
-/// 目前为空：删除允许用户选择「不再询问」。
-/// 真正的保护在工作目录边界——路径不能越界，工作目录本身删不掉，
-/// 所以放开的只是「同一个目录里反复删」的重复确认，不是删除能力本身。
 pub const ALWAYS_CONFIRM_TOOLS: [&str; 0] = [];
 
 fn needs_confirmation_every_time(tool: &str, server: &str) -> bool {
     server == crate::tools::mcp::BUILTIN_SERVER && ALWAYS_CONFIRM_TOOLS.contains(&tool)
 }
 
-/// 只读工具免确认：内置服务按白名单，其余按命名约定。
-/// 命名约定只看名字不看行为，所以只用来省掉弹窗，
-/// 不会让任何写操作绕过用户选的审批模式。
 fn is_read_only(tool: &str, server: &str) -> bool {
     if server == crate::tools::mcp::BUILTIN_SERVER && READ_ONLY_TOOLS.contains(&tool) {
         return true;
@@ -169,7 +154,6 @@ fn is_read_only(tool: &str, server: &str) -> bool {
 }
 
 pub(crate) fn decide(inner: &Inner, tool: &str, server: &str) -> Decision {
-    // 不可撤销的操作不看模式，也不看白名单
     if needs_confirmation_every_time(tool, server) {
         return Decision::Ask;
     }
@@ -241,9 +225,6 @@ impl Permissions {
         }
     }
 
-    /// 「不再询问」要记进当前模式真正会查的那个集合。
-    /// Ask 模式查 always_allowed、Session 模式查 session_allowed，
-    /// 记错集合会导致按钮点了没反应。
     fn remember_in_current_mode(&self, server: &str, tool: &str) {
         let mode = match self.inner.lock() {
             Ok(inner) => inner.mode,
@@ -326,7 +307,7 @@ pub fn respond_approval(
     remember: Option<String>,
 ) -> Result<(), String> {
     let state = app.state::<Permissions>();
-    // 工具名与归属服务取自后端记录的待确认请求，不用前端传参
+
     let (tool, server) = {
         let mut inner = state.inner.lock().map_err(|error| error.to_string())?;
         let Some(pending) = inner.pending.take() else {
@@ -383,7 +364,7 @@ mod tests {
         assert!(is_read_only("render_pdf_pages", "shell"));
         assert!(is_read_only("read_binary_info", "shell"));
         assert!(is_read_only("read_document", "shell"));
-        // 外部只读服务按命名约定免确认
+
         assert!(is_read_only("read_text_file", "filesystem"));
         assert!(!is_read_only("write_file", "shell"));
         assert!(!is_read_only("run_command", "shell"));
@@ -423,14 +404,14 @@ mod tests {
         let permissions = Permissions::in_memory();
         permissions.allow_always("shell", "write_file");
         assert!(!permissions.needs_approval("write_file", "shell"));
-        // 同名工具挂在别的服务上不继承授权
+
         assert!(permissions.needs_approval("write_file", "filesystem"));
     }
 
     #[test]
     fn legacy_bare_keys_gain_a_server_prefix() {
         assert_eq!(migrate_key("write_file".into()), "shell__write_file");
-        // 已经是带前缀的键原样保留
+
         assert_eq!(
             migrate_key("filesystem__read_text_file".into()),
             "filesystem__read_text_file"
@@ -439,8 +420,6 @@ mod tests {
 
     #[test]
     fn remember_button_works_in_every_mode() {
-        // 「此工具不再询问」发的是 remember=session，
-        // 必须记进当前模式真正会查的集合，否则按钮点了没效果
         for mode in [ApprovalMode::Ask, ApprovalMode::Session] {
             let permissions = Permissions::in_memory();
             permissions.set_mode(mode);
@@ -551,7 +530,6 @@ mod tests {
 
     #[test]
     fn delete_is_never_treated_as_read_only() {
-        // 删除依然要确认，只是可以记住选择；免确认只能来自用户显式授权
         let inner = fresh(ApprovalMode::Ask);
         assert_eq!(decide(&inner, "delete_files", "shell"), Decision::Ask);
     }
@@ -561,16 +539,15 @@ mod tests {
         let permissions = Permissions::in_memory();
         permissions.set_mode(ApprovalMode::Ask);
         assert!(permissions.needs_approval("delete_files", "shell"));
-        // 用户在确认框里点「删除不再询问」
+
         permissions.remember_in_current_mode("shell", "delete_files");
         assert!(!permissions.needs_approval("delete_files", "shell"));
-        // 只放开删除本身，别的写操作照旧要问
+
         assert!(permissions.needs_approval("write_file", "shell"));
     }
 
     #[test]
     fn always_confirm_set_is_empty_but_mechanism_intact() {
-        // 名单空了，机制保留：往里加工具仍会强制每次确认
         assert!(ALWAYS_CONFIRM_TOOLS.is_empty());
         assert!(!needs_confirmation_every_time("delete_files", "shell"));
     }

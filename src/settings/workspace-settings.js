@@ -104,7 +104,6 @@ export function initWorkspaceSettings() {
     window.addEventListener("pointerdown", reset, { once: true });
   }
 
-  /** 点 × 后让用户选：只清历史，还是连磁盘一起删。 */
   async function forget(path) {
     const rect = historyButton.getBoundingClientRect();
     showContextMenu(rect.left, rect.bottom + 4, [
@@ -145,7 +144,6 @@ export function initWorkspaceSettings() {
     }
   }
 
-  /** 统一确认：Tauri 下用系统对话框，浏览器预览退回 confirm。 */
   async function confirm(message, title, okLabel) {
     if (!window.__TAURI_INTERNALS__) return window.confirm(`${title}
 
@@ -158,7 +156,6 @@ ${message}`);
 ${message}`);
     }
   }
-
 
   browse.addEventListener("click", () => void pickDirectory());
   historyButton.addEventListener("click", () => void openHistory());
