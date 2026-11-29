@@ -56,12 +56,23 @@ pub fn manifest() -> String {
 - write_file(path, content)           覆盖写入整个文件（不超过 2MB）
 - edit_file(path, old_text, new_text) 精确替换一段原文，old_text 必须唯一匹配
 - delete_files(paths[], recursive?)   删除文件或目录，不可恢复
-- run_command(command, cwd?)          执行 PowerShell，30 秒超时
-- run_shell(command, cwd?)            执行 cmd，30 秒超时
+- run_command(command, cwd?)          @@RUN_COMMAND@@，30 秒超时
+- run_shell(command, cwd?)            @@RUN_SHELL@@，30 秒超时
 
 如果你已经能直接回答，就不要再调用工具。"#
-        .to_string()
+        .replace("@@RUN_COMMAND@@", RUN_COMMAND_HINT)
+        .replace("@@RUN_SHELL@@", RUN_SHELL_HINT)
 }
+
+#[cfg(windows)]
+const RUN_COMMAND_HINT: &str = "执行 PowerShell";
+#[cfg(windows)]
+const RUN_SHELL_HINT: &str = "执行 cmd";
+
+#[cfg(not(windows))]
+const RUN_COMMAND_HINT: &str = "执行 shell 命令（/bin/sh）";
+#[cfg(not(windows))]
+const RUN_SHELL_HINT: &str = "执行 shell 命令（/bin/sh -c）";
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Intent {

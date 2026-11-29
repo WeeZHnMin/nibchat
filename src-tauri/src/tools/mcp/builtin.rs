@@ -67,8 +67,56 @@ const TOOLS: &str = r#"[
 ]"#;
 
 pub fn tools() -> Value {
-    serde_json::from_str(TOOLS).unwrap_or_else(|_| json!([]))
+    let mut list: Vec<Value> = serde_json::from_str(TOOLS).unwrap_or_default();
+    // 两个 shell 工具的说法和实际执行随平台变，运行时改掉静态文案
+    for tool in &mut list {
+        match tool.get("name").and_then(Value::as_str) {
+            Some("run_command") => {
+                tool["description"] = json!(COMMAND_DESC);
+                tool["inputSchema"]["properties"]["command"]["description"] = json!(COMMAND_LANG);
+            }
+            Some("run_shell") => {
+                tool["description"] = json!(SHELL_DESC);
+                tool["inputSchema"]["properties"]["command"]["description"] = json!(SHELL_LANG);
+            }
+            _ => {}
+        }
+    }
+    Value::Array(list)
 }
+
+#[cfg(windows)]
+const COMMAND_DESC: &str =
+    "在 Windows 上执行一条 PowerShell 命令并返回输出。适合查询系统信息、列目录、查看进程等操作。删除文件请用 delete_files 工具，不要在这里执行 Remove-Item 或 del；格式化磁盘、修改系统配置等破坏性操作也不要在这里做。";
+#[cfg(windows)]
+const COMMAND_LANG: &str = "要执行的 PowerShell 命令";
+#[cfg(windows)]
+const SHELL_DESC: &str =
+    "通过 cmd.exe 执行一条命令并返回输出。用于 PowerShell 无法覆盖的场景。删除文件请用 delete_files，不要在这里执行 del 或 rd。";
+#[cfg(windows)]
+const SHELL_LANG: &str = "要执行的 cmd 命令";
+
+#[cfg(target_os = "macos")]
+const COMMAND_DESC: &str =
+    "在 macOS 上执行一条 shell 命令并返回输出（通过 /bin/sh -lc，会用登录环境的 PATH）。适合查询系统信息、列目录、查看进程等操作。删除文件请用 delete_files 工具，不要在这里执行 rm；格式化磁盘、修改系统配置等破坏性操作也不要在这里做。";
+#[cfg(target_os = "macos")]
+const COMMAND_LANG: &str = "要执行的 shell 命令（bash/zsh 语法）";
+#[cfg(target_os = "macos")]
+const SHELL_DESC: &str =
+    "在 macOS 上通过 /bin/sh -c 执行一条命令并返回输出。用于需要原始 shell 语义的场景。删除文件请用 delete_files，不要在这里执行 rm。";
+#[cfg(target_os = "macos")]
+const SHELL_LANG: &str = "要执行的 shell 命令";
+
+#[cfg(all(unix, not(target_os = "macos")))]
+const COMMAND_DESC: &str =
+    "在 Linux 上执行一条 shell 命令并返回输出（通过 /bin/sh -lc）。适合查询系统信息、列目录、查看进程等操作。删除文件请用 delete_files 工具，不要在这里执行 rm。";
+#[cfg(all(unix, not(target_os = "macos")))]
+const COMMAND_LANG: &str = "要执行的 shell 命令";
+#[cfg(all(unix, not(target_os = "macos")))]
+const SHELL_DESC: &str =
+    "在 Linux 上通过 /bin/sh -c 执行一条命令并返回输出。删除文件请用 delete_files，不要在这里执行 rm。";
+#[cfg(all(unix, not(target_os = "macos")))]
+const SHELL_LANG: &str = "要执行的 shell 命令";
 
 fn strip_clixml(text: &str) -> String {
     if !text.contains("<Objs Version=") {
@@ -217,24 +265,43 @@ pub async fn call(
         .filter(|value| !value.is_empty());
     let cwd = requested_cwd.unwrap_or(&default_cwd);
     match tool {
-        "run_command" => {
-            let script = format!(
-                "$ProgressPreference = 'SilentlyContinue'\n\
-                 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8\n\
-                 $OutputEncoding = [System.Text.Encoding]::UTF8\n\
-                 {command}"
-            );
-            let encoded = encode_powershell(&script);
-            run(
-                "powershell",
-                &["-NoProfile", "-NonInteractive", "-EncodedCommand", &encoded],
-                Some(cwd),
-            )
-            .await
-        }
-        "run_shell" => run("cmd", &["/C", command], Some(cwd)).await,
+        "run_command" => run_command(command, cwd).await,
+        "run_shell" => run_shell(command, cwd).await,
         other => Err(format!("未知工具: {other}")),
     }
+}
+
+#[cfg(windows)]
+async fn run_command(command: &str, cwd: &str) -> Result<String, String> {
+    let script = format!(
+        "$ProgressPreference = 'SilentlyContinue'\n\
+         [Console]::OutputEncoding = [System.Text.Encoding]::UTF8\n\
+         $OutputEncoding = [System.Text.Encoding]::UTF8\n\
+         {command}"
+    );
+    let encoded = encode_powershell(&script);
+    run(
+        "powershell",
+        &["-NoProfile", "-NonInteractive", "-EncodedCommand", &encoded],
+        Some(cwd),
+    )
+    .await
+}
+
+#[cfg(not(windows))]
+async fn run_command(command: &str, cwd: &str) -> Result<String, String> {
+    // -l 让 shell 读登录配置，模型才能用上用户 PATH 里的工具
+    run("/bin/sh", &["-lc", command], Some(cwd)).await
+}
+
+#[cfg(windows)]
+async fn run_shell(command: &str, cwd: &str) -> Result<String, String> {
+    run("cmd", &["/C", command], Some(cwd)).await
+}
+
+#[cfg(not(windows))]
+async fn run_shell(command: &str, cwd: &str) -> Result<String, String> {
+    run("/bin/sh", &["-c", command], Some(cwd)).await
 }
 
 pub fn describe_tools(tools: &[crate::tools::mcp::McpToolInfo]) -> String {

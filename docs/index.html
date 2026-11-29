@@ -566,6 +566,95 @@
         margin-top: 44px;
       }
 
+      /* ---------- 轻量 / 对比 / 贡献 ---------- */
+      .stat-grid {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 14px;
+      }
+
+      .stat {
+        padding: 22px;
+        border: 1px solid var(--line);
+        border-radius: var(--radius);
+        background: linear-gradient(180deg, var(--panel), #101213);
+      }
+
+      .stat b {
+        display: block;
+        font-size: 26px;
+        letter-spacing: -0.6px;
+        background: linear-gradient(100deg, var(--mint), var(--violet));
+        -webkit-background-clip: text;
+        background-clip: text;
+        color: transparent;
+      }
+
+      .stat span {
+        display: block;
+        margin-top: 4px;
+        color: var(--muted);
+        font-size: 12.5px;
+      }
+
+      .compare {
+        display: grid;
+        gap: 10px;
+        margin: 18px 0 0;
+        padding: 0;
+        list-style: none;
+        font-size: 13.2px;
+      }
+
+      .compare li {
+        display: grid;
+        grid-template-columns: 20px 1fr;
+        gap: 8px;
+        color: #c9ced1;
+      }
+
+      .compare svg {
+        width: 15px;
+        height: 15px;
+        margin-top: 4px;
+      }
+
+      .compare .bad {
+        color: #8c9195;
+      }
+
+      .compare .bad svg {
+        color: #7a5a5a;
+      }
+
+      .compare .good svg {
+        color: var(--mint);
+      }
+
+      .contribute {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 22px;
+        padding: 28px;
+        border: 1px solid var(--line);
+        border-radius: var(--radius);
+        background: linear-gradient(120deg, #12191a, #14121a);
+      }
+
+      .contribute h2 {
+        margin: 0 0 6px;
+        font-size: 20px;
+      }
+
+      .contribute p {
+        margin: 0;
+        max-width: 52ch;
+        color: var(--muted);
+        font-size: 13.5px;
+      }
+
       /* ---------- 截图 ---------- */
       .shots {
         display: grid;
@@ -799,6 +888,10 @@
           grid-template-columns: repeat(2, 1fr);
         }
 
+        .stat-grid {
+          grid-template-columns: repeat(2, 1fr);
+        }
+
         .tool-grid {
           grid-template-columns: 1fr;
         }
@@ -842,6 +935,7 @@
         .download,
         .shots,
         .steps,
+        .stat-grid,
         .mini-grid {
           grid-template-columns: 1fr;
         }
@@ -865,6 +959,7 @@
         </a>
         <nav class="nav-links" id="nav-links">
           <a href="#features">特性</a>
+          <a href="#light">轻量</a>
           <a href="#doubao">网页版豆包</a>
           <a href="#shots">截图</a>
           <a href="#start">快速开始</a>
@@ -1020,6 +1115,55 @@
         </div>
       </section>
 
+      <!-- 轻量 -->
+      <section id="light">
+        <div class="wrap">
+          <div class="section-head reveal">
+            <h2>它真的很小</h2>
+            <p>
+              没有 Electron，没有打包浏览器内核，没有前端框架。
+              界面用原生 JavaScript 写成，后端是 Rust，运行时只借系统自带的 WebView。
+            </p>
+          </div>
+
+          <div class="stat-grid">
+            <div class="stat reveal">
+              <b>8.1 MB</b>
+              <span>Windows 安装包（NSIS）</span>
+            </div>
+            <div class="stat reveal">
+              <b>16 MB</b>
+              <span>免安装单文件 exe</span>
+            </div>
+            <div class="stat reveal">
+              <b>0</b>
+              <span>前端框架、运行时 npm 依赖</span>
+            </div>
+            <div class="stat reveal">
+              <b>1.8 万行</b>
+              <span>全部源码，63 个文件</span>
+            </div>
+          </div>
+
+          <div class="mini-grid">
+            <div class="mini reveal">
+              <strong>不做 Electron</strong>
+              <span>用系统自带的 WebView2（Windows）/ WebKit（macOS），
+                不额外打包一个 100 MB 的 Chromium。</span>
+            </div>
+            <div class="mini reveal">
+              <strong>不做前端框架</strong>
+              <span>原生 DOM + 手写组件，没有 React/Vue，也没有几万行的 node_modules 进产物。</span>
+            </div>
+            <div class="mini reveal">
+              <strong>不做重型依赖</strong>
+              <span>SQLite、PDF、图像处理都在 Rust 侧按需编译，
+                安装包里只有一个可执行文件和一份 PDF 引擎。</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
       <!-- 网页版豆包 -->
       <section id="doubao">
         <div class="wrap">
@@ -1030,6 +1174,61 @@
               于是<b>同一个模型可以被本地的文件、命令和 MCP 工具驱动</b>——
               不用 API Key，不用中转服务，扫一次码就能开始。
             </p>
+          </div>
+
+          <div class="split" style="margin-bottom: 52px">
+            <div class="window reveal">
+              <div class="window-bar"><i></i><i></i><i></i><span>登录豆包</span></div>
+              <img
+                src="screenshots/豆包登录功能.png"
+                alt="在 LiteChat 设置页登录网页版豆包"
+                loading="lazy"
+              />
+            </div>
+
+            <div class="reveal">
+              <h3 style="margin: 0 0 14px; font-size: 19px">接入它，不需要 Playwright</h3>
+              <p class="lede" style="margin-bottom: 0">
+                大部分"让 AI 操作电脑"的项目，会往安装包里塞一个无头浏览器去驱动网页：
+                体积立刻上百兆，还得常驻一个浏览器进程，慢、吃内存，也更容易被风控盯上。
+                LiteChat 没那么干。
+              </p>
+              <ul class="compare">
+                <li class="bad">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true">
+                    <path d="M6 6l12 12M18 6L6 18" />
+                  </svg>
+                  <span>不打包 Playwright / Puppeteer，也没有任何浏览器内核进产物</span>
+                </li>
+                <li class="bad">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true">
+                    <path d="M6 6l12 12M18 6L6 18" />
+                  </svg>
+                  <span>不靠模拟点击，不在后台开一个看不见的浏览器</span>
+                </li>
+                <li class="good">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true">
+                    <path d="M4 12l6 6L20 6" />
+                  </svg>
+                  <span><b>登录</b>：借你系统里已有的 Chrome/Edge 打开一个窗口（走 CDP，
+                    登录脚本零 npm 依赖），扫完码就关掉</span>
+                </li>
+                <li class="good">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true">
+                    <path d="M4 12l6 6L20 6" />
+                  </svg>
+                  <span><b>对话</b>：之后每次请求都由 Rust 直接构造并签名，
+                    流式响应自己解析，全程没有任何浏览器参与</span>
+                </li>
+                <li class="good">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true">
+                    <path d="M4 12l6 6L20 6" />
+                  </svg>
+                  <span><b>代价</b>：登录那一步需要本机有 Node.js 和 Chrome/Edge（开发机基本都有）；
+                    聊天本身完全不需要 Node</span>
+                </li>
+              </ul>
+            </div>
           </div>
 
           <ol class="steps">
@@ -1247,6 +1446,30 @@ pnpm tauri build</pre>
           <p style="color: var(--muted); font-size: 13px; margin-top: 18px">
             首次运行可能提示「未知发布者」：Windows 点「更多信息 → 仍要运行」，macOS 右键 →「打开」。
           </p>
+        </div>
+      </section>
+
+      <!-- 参与贡献 -->
+      <section id="contribute">
+        <div class="wrap">
+          <div class="contribute reveal">
+            <div>
+              <h2>欢迎 issue 和 PR</h2>
+              <p>
+                这个项目还在长。用着别扭、想要某个功能、发现某个平台编不过——
+                都直接开 issue；想动手改，提 PR 就行，我会看。
+                提之前建议先搜一下有没有同类 issue，省得重复讨论。
+              </p>
+            </div>
+            <div style="display: flex; flex-wrap: wrap; gap: 12px">
+              <a class="btn btn-primary" href="https://github.com/WeeZHnMin/litechat/issues/new" target="_blank" rel="noreferrer">
+                提一个 issue
+              </a>
+              <a class="btn btn-ghost" href="https://github.com/WeeZHnMin/litechat/pulls" target="_blank" rel="noreferrer">
+                看 PR
+              </a>
+            </div>
+          </div>
         </div>
       </section>
 
