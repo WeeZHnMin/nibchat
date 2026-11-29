@@ -5,6 +5,12 @@ import { showImagePreview } from "../render/media";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { captureWithSnippingTool, pixelsToFile } from "./clipboard-image";
 
+function formatCount(value) {
+  if (value >= 10000) return `${Math.round(value / 1000)}k`;
+  if (value >= 1000) return `${(value / 1000).toFixed(1)}k`;
+  return String(value);
+}
+
 export function initComposer({
   appendMessage,
   onStop,
@@ -13,6 +19,7 @@ export function initComposer({
   onListModels,
   onProviderChange,
   onResetRemote,
+  onCatchUpPreview,
 }) {
   const input = document.querySelector("#message-input");
   const picker = document.querySelector("#attachment-input");
@@ -596,6 +603,16 @@ export function initComposer({
       loadingModels = false;
     }
 
+    // 切到豆包时会把错过的对话补发过去，先算一下有多少
+    let catchUp = null;
+    if (protocol !== "doubao" && onCatchUpPreview) {
+      try {
+        catchUp = await onCatchUpPreview();
+      } catch (error) {
+        console.error("计算补课量失败:", error);
+      }
+    }
+
     const mark = (active) => (active ? "✓ " : "");
     const doubaoItems = [
       {
@@ -606,8 +623,19 @@ export function initComposer({
         label: `${mark(protocol === "doubao" && doubaoMode === "expert")}豆包 · 专家（深度思考）`,
         action: () => void applyProvider("doubao", "expert"),
       },
-      { separator: true },
     ];
+
+    if (catchUp?.messages) {
+      const tail = catchUp.omitted ? "，更早的省略" : "";
+      doubaoItems.push({
+        label: `　将补同步 ${catchUp.messages} 条（约 ${formatCount(catchUp.chars)} 字${tail}）`,
+        title: catchUp.fresh
+          ? "这个会话还没跟豆包同步过，切换后会把上面的历史一次性发过去"
+          : "切到豆包后会把错过的对话补发过去",
+        disabled: true,
+      });
+    }
+    doubaoItems.push({ separator: true });
 
     const reset = () => thinkingToggle.setAttribute("aria-expanded", "false");
 

@@ -54,6 +54,13 @@ function createToolBlock() {
   summary.append(label, state);
   const body = document.createElement("div");
   body.className = "tool-body";
+  const argsEl = document.createElement("div");
+  argsEl.className = "tool-args";
+  argsEl.hidden = true;
+  const resultEl = document.createElement("pre");
+  resultEl.className = "tool-result";
+  resultEl.hidden = true;
+  body.append(argsEl, resultEl);
   wrapper.append(summary, body);
   const record = { server: "", name: "", arguments: "", result: null, error: null };
   return {
@@ -61,19 +68,28 @@ function createToolBlock() {
     record,
     setArguments(text) {
       record.arguments = text || "";
-      body.textContent = `参数：${text || "{}"}`;
+      if (!record.arguments) {
+        argsEl.hidden = true;
+        return;
+      }
+      argsEl.textContent = `参数：${record.arguments}`;
+      argsEl.hidden = false;
+    },
+    // 参数还在流式接收时显示进度（在折叠标题上，不展开也能看见）
+    setProgress(note) {
+      state.textContent = note || "调用中…";
     },
     setResult(text, error) {
       wrapper.classList.add(error ? "is-error" : "is-done");
       state.textContent = error ? "失败" : "完成";
       record.result = text ?? null;
       record.error = error ?? null;
-      if (text) {
-        const result = document.createElement("pre");
-        result.className = "tool-result";
-        result.textContent = text;
-        body.append(result);
+      if (!text) {
+        resultEl.hidden = true;
+        return;
       }
+      resultEl.textContent = text;
+      resultEl.hidden = false;
     },
     describe(server, name) {
       record.server = server || "mcp";
@@ -226,6 +242,9 @@ function timelineToParts(entries) {
           ? { type: "reasoning", text: entry.text, seconds: entry.seconds }
           : null;
       }
+      if (entry.kind === "citations") {
+        return entry.sources.length ? { type: "citations", sources: entry.sources } : null;
+      }
       return { type: "tool", ...entry.record };
     })
     .filter(Boolean);
@@ -243,11 +262,25 @@ export function createAssistantStream({ detached = false, charDelayMs = 0 } = {}
   let { element, content } = appendMessage({ role: "assistant", parts: [] }, { detached });
   element.classList.add("is-streaming");
 
+  // 等第一个字的时候显示「正在思考…」，有正文/思考/工具卡就藏起来
+  const placeholder = document.createElement("div");
+  placeholder.className = "thinking-placeholder";
+  placeholder.textContent = "正在思考…";
+  content.append(placeholder);
+  const showPlaceholder = () => {
+    placeholder.hidden = false;
+  };
+  const hidePlaceholder = () => {
+    placeholder.hidden = true;
+  };
+
   const timeline = [];
   const toolSeq = { value: 0 };
   const toolIndex = new Map();
   let reasoningEntry = null;
   let textEntry = null;
+  // 网页引用：搜索阶段就下发，但挂到气泡末尾要等这条回复结束
+  let pendingCitations = [];
 
   const finishedSegments = [];
 
@@ -319,6 +352,7 @@ export function createAssistantStream({ detached = false, charDelayMs = 0 } = {}
   }
 
   function reasoningChunk(chunk) {
+    hidePlaceholder();
     closeTextEntry();
     if (!reasoningEntry) {
       const block = createReasoningBlock();
@@ -342,6 +376,7 @@ export function createAssistantStream({ detached = false, charDelayMs = 0 } = {}
   }
 
   function textChunk(chunk) {
+    hidePlaceholder();
     closeReasoning();
     reasoningEntry = null;
     if (!textEntry) textEntry = newTextEntry();
@@ -369,7 +404,9 @@ export function createAssistantStream({ detached = false, charDelayMs = 0 } = {}
     const head = typing[0];
     const chars = Array.from(head.text);
     const backlog = typing.reduce((sum, segment) => sum + segment.text.length, 0);
-    const take = Math.max(1, Math.min(20, Math.ceil(backlog / 60)));
+    // 默认一次只吐一个字（20ms → 50 字/秒）。只有积压极多时才加速，
+    // 否则一段 3000 字的回答要吐一分多钟。
+    const take = backlog > 4_000 ? Math.min(8, Math.ceil(backlog / 1_000)) : 1;
     const slice = chars.slice(0, take).join("");
     const rest = chars.slice(take).join("");
     if (rest) head.text = rest;
@@ -407,11 +444,33 @@ export function createAssistantStream({ detached = false, charDelayMs = 0 } = {}
     reasoningEntry.block.finish(reasoningEntry.seconds);
   }
 
+  function rememberCitations(sources) {
+    if (!Array.isArray(sources) || !sources.length) return;
+    for (const source of sources) {
+      if (!source?.url) continue;
+      if (pendingCitations.some((item) => item.url === source.url)) continue;
+      pendingCitations.push(source);
+    }
+  }
+
+  function attachCitations() {
+    if (!pendingCitations.length) return;
+    const section = renderCitationsPart({ type: "citations", sources: pendingCitations });
+    content.append(section);
+    timeline.push({ kind: "citations", element: section, sources: pendingCitations });
+    pendingCitations = [];
+  }
+
   function rememberToolCall(payload) {
     const key = payload.id || `tool_${toolSeq.value++}`;
     const existing = toolIndex.get(key);
     if (existing) {
-      existing.setResult(payload.result, payload.error);
+      if (payload.arguments) existing.setArguments(payload.arguments);
+      if (payload.phase === "done") {
+        existing.setResult(payload.result, payload.error);
+        // 工具跑完了，模型要接着想下一步
+        showPlaceholder();
+      } else if (payload.result) existing.setProgress(payload.result);
       if (!frame) {
         const stick = shouldStickToBottom();
         if (stick) scrollToBottom("auto");
@@ -426,6 +485,8 @@ export function createAssistantStream({ detached = false, charDelayMs = 0 } = {}
     block.describe(payload.server, payload.name);
     block.setArguments(payload.arguments);
     if (payload.phase === "done") block.setResult(payload.result, payload.error);
+    else if (payload.result) block.setProgress(payload.result);
+    hidePlaceholder();
     content.append(block.element);
     timeline.push({ kind: "tool", element: block.element, record: block.record });
     toolIndex.set(key, block);
@@ -517,6 +578,11 @@ export function createAssistantStream({ detached = false, charDelayMs = 0 } = {}
 
       enqueue(true, chunk);
     },
+    pushCitations(sources) {
+      if (finished) return;
+
+      rememberCitations(sources);
+    },
     get isFinished() {
       return finished;
     },
@@ -546,7 +612,9 @@ export function createAssistantStream({ detached = false, charDelayMs = 0 } = {}
     done({ markInterrupted = false } = {}) {
       if (finished) return answerText();
 
+      hidePlaceholder();
       flushTyping();
+      attachCitations();
       finished = true;
       cancelPending();
       closeReasoning();
@@ -561,6 +629,7 @@ export function createAssistantStream({ detached = false, charDelayMs = 0 } = {}
       finished = true;
       typing = [];
       stopTyper();
+      hidePlaceholder();
       cancelPending();
       element.classList.remove("is-streaming");
       element.classList.add("message--error");

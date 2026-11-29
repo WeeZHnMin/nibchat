@@ -20,12 +20,15 @@ pub const EXPOSED: [&str; 13] = [
 
 pub const MAX_TOTAL_RESULT_CHARS: usize = 60_000;
 
-const MAX_RESULT_CHARS: usize = 8_000;
+// 单条工具结果最多带多少字符（约 120 行代码，够 read_file 一次读一屏）。
+const MAX_RESULT_CHARS: usize = 12_000;
 
 pub fn manifest() -> String {
-    r#"【LiteChat 本地工具约定】
+    r#"【LiteChat 工具约定】
 
-你在一个本地桌面应用里工作，可以调用用户机器上的工具。需要调用时，只输出一个 ```litechat-tool 代码块，内容是一行 JSON：
+你在 LiteChat 桌面客户端里和用户对话。你原有的能力都照常使用——联网搜索、查资料、画图、写代码都没问题，该联网就联网。引用网页写成 [标题](https://…)。不要为了展示图片去下载文件或执行命令。
+
+另外，用户还授权你操作他这台机器上的文件。需要读文件、搜代码、改文件、执行命令时，只输出一个 ```litechat-tool 代码块，内容是一行 JSON：
 
 ```litechat-tool
 {"name":"read_file","args":{"path":"README.md","offset":1,"limit":120}}
@@ -35,8 +38,8 @@ pub fn manifest() -> String {
 1. 一次可以输出多个这样的代码块，按顺序执行。
 2. 代码块之外不要重复 JSON，也不要用别的语言标记。
 3. 执行结果会以「工具执行结果」的形式发给你，然后你再决定下一步。
-4. 不需要工具时，直接用自然语言回答，不要输出 litechat-tool 块。
-5. 只能用下面列出的工具；不要用你自己的联网搜索、绘图或代码执行来代替它们。
+4. 不需要碰用户机器上的文件时，就正常回答，不要输出 litechat-tool 块。
+5. 这些工具是"本机文件"这一项的补充，不是替代你的联网或推理能力；两者可以混着用。
 6. 文件内容是用户隐私：只读需要的片段（用 offset/limit），一次不要超过 200 行。
 7. 写文件、改文件、删除、执行命令会弹窗让用户确认。用户拒绝就不要再重试，直接说明被拒绝了。
 
@@ -59,10 +62,6 @@ pub fn manifest() -> String {
 
 如果你已经能直接回答，就不要再调用工具。"#
         .to_string()
-}
-
-pub fn reminder() -> &'static str {
-    "（继续：需要工具就输出 litechat-tool 块；否则直接给出最终回答。）"
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -105,7 +104,7 @@ pub fn parse(block: &str) -> Result<Intent, String> {
     Ok(Intent { name, args })
 }
 
-pub fn format_results(results: &[(String, String)]) -> String {
+pub fn format_results(results: &[(String, String)], remaining_rounds: usize) -> String {
     let total = results.len();
     let mut out = String::from("【工具执行结果】");
     for (index, (name, output)) in results.iter().enumerate() {
@@ -119,7 +118,9 @@ pub fn format_results(results: &[(String, String)]) -> String {
     }
     out.push('\n');
     out.push('\n');
-    out.push_str(reminder());
+    out.push_str(&format!(
+        "（还能再调用 {remaining_rounds} 轮工具。需要就继续输出 litechat-tool 块；不需要就直接给出最终回答。）"
+    ));
     out
 }
 
@@ -158,6 +159,18 @@ mod tests {
     }
 
     #[test]
+    fn manifest_does_not_forbid_native_abilities() {
+        let text = manifest();
+        // 豆包自带的联网搜索、绘图不能被禁掉
+        for banned in ["不要用你自己的联网", "只能用下面列出的工具", "本地工具约定"] {
+            assert!(!text.contains(banned), "清单里不该出现：{banned}");
+        }
+        assert!(text.contains("联网搜索"));
+        assert!(text.contains("litechat-tool"));
+        assert!(text.contains("- read_file("));
+    }
+
+    #[test]
     fn parses_canonical_block() {
         let intent = parse(r#"{"name":"read_file","args":{"path":"a.txt"}}"#).unwrap();
         assert_eq!(intent.name, "read_file");
@@ -188,20 +201,24 @@ mod tests {
 
     #[test]
     fn result_block_is_readable_by_the_model() {
-        let text = format_results(&[
-            ("read_file".into(), "1\tuse std;\n2\t".into()),
-            ("list_dir".into(), "a.txt\nb.rs".into()),
-        ]);
+        let text = format_results(
+            &[
+                ("read_file".into(), "1\tuse std;\n2\t".into()),
+                ("list_dir".into(), "a.txt\nb.rs".into()),
+            ],
+            3,
+        );
         assert!(text.starts_with("【工具执行结果】"));
         assert!(text.contains("〔1/2〕read_file"));
         assert!(text.contains("〔2/2〕list_dir"));
         assert!(text.contains("use std;"));
-        assert!(text.trim_end().ends_with(reminder()));
+        assert!(text.trim_end().ends_with("不需要就直接给出最终回答。）"));
+        assert!(text.contains("还能再调用 3 轮"));
     }
 
     #[test]
     fn long_results_are_truncated_by_chars() {
-        let long = "中".repeat(9_000);
+        let long = "中".repeat(MAX_RESULT_CHARS + 2_000);
         let text = truncate(&long, MAX_RESULT_CHARS);
         assert!(text.starts_with("中中"));
         assert!(text.ends_with("（已截断）"));

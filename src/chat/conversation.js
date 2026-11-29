@@ -72,26 +72,32 @@ export function createConversationRunner({
     }
   }
 
-  async function send(message) {
+  async function send(message, rendered) {
     if (!isTauri()) return;
     const conversationId = getConversationId();
 
     const entry = conversationId ? running.get(conversationId) : null;
     if (entry) {
-      entry.pending.push(message);
+      entry.pending.push({ message, rendered });
       if (conversationId === activeId) onQueuedChange?.(entry.pending.length);
       return;
     }
+    rendered?.markAccepted?.();
     await run(message);
   }
 
-  async function drainQueue(conversationId) {
-    const entry = running.get(conversationId);
-    if (!entry || !entry.pending.length) return;
-    const next = entry.pending.shift();
-    if (conversationId === activeId) onQueuedChange?.(entry.pending.length);
-    running.delete(conversationId);
-    await run(next, conversationId);
+  // entry 必须由调用方传进来：finish/fail 会先把 running 里的条目删掉，
+  // 再从 running 里查就永远查不到，队列也就永远发不出去。
+  async function drainQueue(conversationId, entry) {
+    if (!entry) return;
+    while (entry.pending.length) {
+      const next = entry.pending.shift();
+      if (conversationId === activeId) onQueuedChange?.(entry.pending.length);
+      running.delete(conversationId);
+      // 这条消息现在才真正被模型读到
+      next.rendered?.markAccepted?.();
+      await run(next.message, conversationId);
+    }
   }
 
   async function run(message, pinnedId = null) {
@@ -151,10 +157,10 @@ export function createConversationRunner({
       onPendingSettled?.(interleaved.filter((entry) => !entry.accepted));
       if (parts.length) {
         void persistSplit(stream, parts, interleaved, conversationId).then(() =>
-          drainQueue(conversationId),
+          drainQueue(conversationId, entry),
         );
       } else {
-        void drainQueue(conversationId);
+        void drainQueue(conversationId, entry);
       }
     };
 
@@ -169,13 +175,19 @@ export function createConversationRunner({
       }
       if (!stream.isMounted) stream.dispose?.();
       updateBusy(conversationId);
-      void drainQueue(conversationId);
+      void drainQueue(conversationId, entry);
     };
 
     unlisten.push(
       await listen("chat://reasoning", (event) => {
         if (event.payload?.streamId !== streamId) return;
         stream.pushReasoning(event.payload.text);
+      }),
+    );
+    unlisten.push(
+      await listen("chat://citations", (event) => {
+        if (event.payload?.streamId !== streamId) return;
+        stream.pushCitations(event.payload.sources);
       }),
     );
     unlisten.push(
@@ -284,32 +296,12 @@ export function createConversationRunner({
     onBusyChange?.(false, null);
   }
 
-  async function sendNow(message) {
-    if (!isTauri()) return;
-    const entry = current();
-    if (!entry) {
-      await run(message);
-      return;
-    }
-    entry.pending = [message];
-    onQueuedChange?.(1);
-    entry.stop?.();
-  }
-
-  function clearQueue() {
-    const entry = current();
-    if (entry) entry.pending = [];
-    onQueuedChange?.(0);
-  }
-
   return {
     send,
-    sendNow,
     queueDuringStream,
     stop,
     leave,
     switchTo,
-    clearQueue,
 
     get isBusy() {
       return Boolean(current());
@@ -318,9 +310,6 @@ export function createConversationRunner({
     hasActiveStream() {
       const entry = current();
       return Boolean(entry?.streamId && !entry.stream?.isFinished);
-    },
-    get queuedCount() {
-      return current()?.pending.length ?? 0;
     },
 
     isRunning(conversationId) {

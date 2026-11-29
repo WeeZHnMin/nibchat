@@ -77,6 +77,46 @@ function enhanceLinks(container) {
   }
 }
 
+const IMAGE_EXT = /\.(png|jpe?g|gif|webp|avif|bmp|svg)$/i;
+const IMAGE_HOSTS = new Set([
+  "images.unsplash.com",
+  "i.imgur.com",
+  "cdn.pixabay.com",
+  "images.pexels.com",
+  "picsum.photos",
+]);
+
+function looksLikeImage(url) {
+  try {
+    const parsed = new URL(url);
+    return IMAGE_EXT.test(parsed.pathname) || IMAGE_HOSTS.has(parsed.hostname);
+  } catch {
+    return false;
+  }
+}
+
+// 模型常把图片网址直接写进正文，这里渲染成图片。原来的链接原样保留：
+// 用户可以看图，也可以点开或复制那个地址。
+function upgradeImageLinks(container) {
+  for (const paragraph of container.querySelectorAll("p")) {
+    const link = paragraph.querySelector("a");
+    if (!link || paragraph.childElementCount !== 1) continue;
+    if (paragraph.textContent.trim() !== link.textContent.trim()) continue;
+    const url = link.getAttribute("href");
+    if (!url || !looksLikeImage(url)) continue;
+    const figure = document.createElement("figure");
+    figure.className = "web-image";
+    const image = document.createElement("img");
+    image.setAttribute("src", url);
+    image.alt = "引用的图片";
+    const caption = document.createElement("figcaption");
+    caption.className = "web-image-url";
+    caption.append(link);
+    figure.append(image, caption);
+    paragraph.replaceWith(figure);
+  }
+}
+
 function enhanceImages(container) {
   for (const image of container.querySelectorAll("img")) {
     const url = safeResourceUrl(image.getAttribute("src"), true);
@@ -115,6 +155,7 @@ export function renderMarkdown(text = "", { enhance = true } = {}) {
   });
   enhanceLinks(container);
   if (enhance) {
+    upgradeImageLinks(container);
     enhanceImages(container);
     enhanceCodeBlocks(container);
   }

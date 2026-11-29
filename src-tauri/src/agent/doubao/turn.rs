@@ -4,6 +4,7 @@ use super::body::Mode;
 use super::client::{Chat, Outcome, Session};
 use super::filter::{Chunk, ToolFilter};
 use super::identity::Identity;
+use super::sse;
 use super::tools::{self, Intent};
 use crate::agent::chat::ActiveStreams;
 use crate::agent::{models, permissions, projection};
@@ -12,15 +13,23 @@ use crate::tools::mcp::McpManager;
 
 const PROVIDER: &str = "doubao";
 
-// 每轮都是一次真实请求，上限比 OpenAI 链路保守得多。
-const MAX_ROUNDS: usize = 8;
+// 真正决定什么时候收工的是模型：不再输出工具块就结束，这只是兜底上限。
+const MAX_ROUNDS: usize = 20;
 
-const MIN_INTERVAL_MS: u64 = 1_500;
+// 轮间停顿，避免同账号连打触发风控。
+const MIN_INTERVAL_MS: u64 = 500;
 
 const MAX_CATCH_UP_MESSAGES: usize = 30;
 const MAX_CATCH_UP_CHARS: usize = 12_000;
 
 const MAX_CATCH_UP_MESSAGE_CHARS: usize = 1_500;
+
+// 豆包把上下文存在服务端，旧会话里的系统提示改不掉；每轮补一句最靠近用户消息的
+// 提醒，靠"就近优先"盖过它。
+const CAPABILITY_NOTE: &str = "（提醒：你自带的联网搜索、查资料、画图都正常可用，需要就直接用，不要因为 LiteChat 有工具就放弃它们。引用网页要写成 [标题](https://…)。不要为了给用户看图去下载文件或执行命令。litechat-tool 只是操作本机文件的补充，不是替代品。）";
+
+#[cfg(test)]
+pub const CAPABILITY_NOTE_FOR_TEST: &str = CAPABILITY_NOTE;
 
 #[derive(Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -47,6 +56,13 @@ struct ErrorPayload {
 struct ReasoningPayload {
     stream_id: String,
     text: String,
+}
+
+#[derive(Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CitationsPayload {
+    stream_id: String,
+    sources: Vec<sse::Citation>,
 }
 
 #[derive(Clone, serde::Serialize)]
@@ -186,6 +202,10 @@ async fn run(
     if fresh_remote && config.allow_tools {
         prompt.push_str(&tools::manifest());
         prompt.push_str("\n\n");
+    } else {
+        // 老会话里还留着从前的系统提示（比如"不许联网"），每轮补一句把它压下去
+        prompt.push_str(CAPABILITY_NOTE);
+        prompt.push_str("\n\n");
     }
     if let Some(block) = catch_up_block(&app, &conversation_id, &user_id, synced.as_deref())? {
         prompt.push_str(&block);
@@ -194,6 +214,7 @@ async fn run(
     prompt.push_str(&user_text);
 
     let mut sent_chars = 0usize;
+    let mut seen: Vec<String> = Vec::new();
 
     for round in 0..MAX_ROUNDS {
         if round > 0 {
@@ -203,7 +224,7 @@ async fn run(
             return Ok(());
         }
 
-        let blocks = stream_round(&app, &mut chat, &prompt, mode, &stream_id).await?;
+        let blocks = stream_round(&app, &mut chat, &prompt, mode, &stream_id, round).await?;
         if blocks.is_empty() {
             save_session(&app, &conversation_id, chat.session(), &user_id)?;
             return Ok(());
@@ -211,8 +232,9 @@ async fn run(
 
         let mut results: Vec<(String, String)> = Vec::new();
         let mut parse_errors: Vec<String> = Vec::new();
+        let mut executed = 0usize;
 
-        for (index, block) in blocks.iter().enumerate() {
+        for (call_id, block) in blocks.iter() {
             let intent = match tools::parse(block) {
                 Ok(intent) => intent,
                 Err(error) => {
@@ -233,8 +255,27 @@ async fn run(
                 continue;
             }
 
-            let call_id = format!("tp_{round}_{index}");
-            emit_tool(&app, &stream_id, &call_id, &intent, "running", None, None);
+            // 同一组「工具 + 参数」重复调用没有意义，直接回提示，不再执行
+            let signature = format!("{}({})", intent.name, intent.args);
+            if seen.contains(&signature) {
+                results.push((
+                    intent.name.clone(),
+                    "这次调用与之前完全相同，结果见上文。请换参数，或者直接给出回答。".into(),
+                ));
+                continue;
+            }
+            seen.push(signature);
+
+            let call_id = call_id.clone();
+            emit_tool(
+                &app,
+                &stream_id,
+                &call_id,
+                &intent,
+                "running",
+                Some("执行中…".to_string()),
+                None,
+            );
             let (output, error) = execute(&app, &intent).await;
             emit_tool(
                 &app,
@@ -246,6 +287,7 @@ async fn run(
                 error,
             );
             results.push((intent.name.clone(), output));
+            executed += 1;
         }
 
         if results.is_empty() && !parse_errors.is_empty() {
@@ -256,7 +298,18 @@ async fn run(
             continue;
         }
 
-        prompt = tools::format_results(&results);
+        // 整轮都在重复同样的调用：说明模型卡住了，收工比继续烧额度好
+        if executed == 0 {
+            emit_delta(
+                &app,
+                &stream_id,
+                "\n\n（模型在重复同样的工具调用，先停在这里。可以换个说法让我继续。）",
+            );
+            save_session(&app, &conversation_id, chat.session(), &user_id)?;
+            return Ok(());
+        }
+
+        prompt = tools::format_results(&results, MAX_ROUNDS - round - 1);
 
         save_session(&app, &conversation_id, chat.session(), &user_id)?;
         sent_chars += prompt.chars().count();
@@ -286,16 +339,57 @@ async fn stream_round(
     prompt: &str,
     mode: Mode,
     stream_id: &str,
-) -> Result<Vec<String>, String> {
+    round: usize,
+) -> Result<Vec<(String, String)>, String> {
     let mut filter = ToolFilter::new();
-    let mut blocks: Vec<String> = Vec::new();
+    let mut blocks: Vec<(String, String)> = Vec::new();
+    // 当前正在接收的工具块：id + 是否已经建过卡片 + 上次报告的字符数
+    let mut open: Option<(String, bool, usize)> = None;
+    let mut seq = 0usize;
 
     let outcome: Outcome = {
         let mut on_delta = |chunk: &str| {
             for item in filter.push(chunk) {
                 match item {
                     Chunk::Text(text) => emit_delta(app, stream_id, &text),
-                    Chunk::Block(block) => blocks.push(block),
+                    Chunk::Opened => {
+                        let id = format!("tp_{round}_{seq}");
+                        seq += 1;
+                        open = Some((id, false, 0));
+                    }
+                    Chunk::Progress(chars) => {
+                        // 让卡片尽早在界面上出现，并显示参数接收进度
+                        if let Some((id, created, reported)) = open.as_mut() {
+                            let name = peek_tool_name(filter.buffered()).unwrap_or_default();
+                            if !*created && !name.is_empty() {
+                                *created = true;
+                                *reported = chars;
+                                emit_tool_pending(
+                                    app,
+                                    stream_id,
+                                    id,
+                                    &name,
+                                    "正在接收工具参数…",
+                                );
+                            } else if *created && chars >= *reported + 200 {
+                                *reported = chars;
+                                emit_tool_pending(
+                                    app,
+                                    stream_id,
+                                    id,
+                                    &name,
+                                    &format!("正在接收工具参数：{chars} 字…"),
+                                );
+                            }
+                        }
+                    }
+                    Chunk::Block(block) => {
+                        let id = open
+                            .take()
+                            .map(|(id, _, _)| id)
+                            .unwrap_or_else(|| format!("tp_{round}_{seq}"));
+                        blocks.push((id, block));
+                    }
                 }
             }
         };
@@ -314,12 +408,27 @@ async fn stream_round(
         let check_app = app.clone();
         let check_id = stream_id.to_string();
         let should_continue = move || check_app.state::<ActiveStreams>().is_active(&check_id);
+
+        // 服务端下发的网页引用（搜索结果卡片），结束时一次性给前端
+        let cite_app = app.clone();
+        let cite_id = stream_id.to_string();
+        let mut on_citations = move |list: &[sse::Citation]| {
+            let _ = cite_app.emit(
+                "chat://citations",
+                CitationsPayload {
+                    stream_id: cite_id.clone(),
+                    sources: list.to_vec(),
+                },
+            );
+        };
+
         chat.send_streaming(
             prompt,
             mode,
             &should_continue,
             &mut on_delta,
             &mut on_reasoning,
+            &mut on_citations,
         )
         .await?
     };
@@ -327,7 +436,14 @@ async fn stream_round(
     for item in filter.finish() {
         match item {
             Chunk::Text(text) => emit_delta(app, stream_id, &text),
-            Chunk::Block(block) => blocks.push(block),
+            Chunk::Block(block) => {
+                let id = open
+                    .take()
+                    .map(|(id, _, _)| id)
+                    .unwrap_or_else(|| format!("tp_{round}_{seq}"));
+                blocks.push((id, block));
+            }
+            _ => {}
         }
     }
 
@@ -356,8 +472,41 @@ async fn execute(app: &AppHandle, intent: &Intent) -> (String, Option<String>) {
     }
 }
 
-fn emit_delta(app: &AppHandle, stream_id: &str, text: &str) {
-    if text.is_empty() {
+/// 从还没收完的工具块里先看出工具名，好让卡片尽早在界面上出现。
+fn peek_tool_name(buffer: &str) -> Option<String> {
+    let start = buffer.find("\"name\"")? + "\"name\"".len();
+    let rest = &buffer[start..];
+    let colon = rest.find(':')?;
+    let after = rest[colon + 1..].trim_start();
+    let quote = after.find('"')?;
+    let tail = &after[quote + 1..];
+    let end = tail.find('"')?;
+    let name = &tail[..end];
+    if name.is_empty() {
+        None
+    } else {
+        Some(name.to_string())
+    }
+}
+
+/// 工具参数还在流式接收时，先建一张卡片并显示进度。
+fn emit_tool_pending(app: &AppHandle, stream_id: &str, id: &str, name: &str, note: &str) {
+    let _ = app.emit(
+        "chat://tool-call",
+        ToolCallPayload {
+            stream_id: stream_id.to_string(),
+            id: id.to_string(),
+            name: name.to_string(),
+            server: tools::SERVER.to_string(),
+            arguments: String::new(),
+            phase: "preparing".into(),
+            result: Some(note.to_string()),
+            error: None,
+        },
+    );
+}
+
+fn emit_delta(app: &AppHandle, stream_id: &str, text: &str) {    if text.is_empty() {
         return;
     }
     let _ = app.emit(
@@ -429,7 +578,7 @@ fn user_text_of(message: &StoredMessage) -> Result<String, String> {
 fn unread_messages<'a>(
     stored: &'a [StoredMessage],
     synced_id: Option<&str>,
-    current_id: &str,
+    current_id: Option<&str>,
 ) -> Vec<&'a StoredMessage> {
     let position = synced_id.and_then(|id| stored.iter().position(|item| item.id == id));
     let (start, drop_own_reply) = match position {
@@ -441,7 +590,9 @@ fn unread_messages<'a>(
     if drop_own_reply && items.first().map(|item| item.role.as_str()) == Some("assistant") {
         items.remove(0);
     }
-    items.retain(|item| item.id != current_id);
+    if let Some(current) = current_id {
+        items.retain(|item| item.id != current);
+    }
     items
 }
 
@@ -494,8 +645,67 @@ fn catch_up_block(
     synced_id: Option<&str>,
 ) -> Result<Option<String>, String> {
     let stored = app.state::<Storage>().messages(conversation_id)?;
-    let items = unread_messages(&stored, synced_id, current_id);
+    let items = unread_messages(&stored, synced_id, Some(current_id));
     Ok(format_catch_up(&items))
+}
+
+/// 切换前给用户看的预估：切到豆包会补发多少。
+#[derive(Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CatchUpPreview {
+    pub messages: usize,
+    pub chars: usize,
+    pub omitted: bool,
+    pub fresh: bool,
+}
+
+fn preview_stats(stored: &[StoredMessage], synced_id: Option<&str>) -> CatchUpPreview {
+    let texts: Vec<String> = unread_messages(stored, synced_id, None)
+        .iter()
+        .map(|item| projection::message_text(&item.parts).trim().to_string())
+        .filter(|text| !text.is_empty())
+        .collect();
+    let total = texts.len();
+
+    let mut kept = 0usize;
+    let mut chars = 0usize;
+    for text in texts.iter().rev() {
+        let len = text.chars().count().min(MAX_CATCH_UP_MESSAGE_CHARS);
+        if kept > 0 && (kept >= MAX_CATCH_UP_MESSAGES || chars + len > MAX_CATCH_UP_CHARS) {
+            break;
+        }
+        kept += 1;
+        chars += len;
+    }
+
+    CatchUpPreview {
+        messages: kept,
+        chars,
+        omitted: kept < total,
+        fresh: synced_id.is_none(),
+    }
+}
+
+#[tauri::command]
+pub fn doubao_catch_up_preview(
+    app: AppHandle,
+    conversation_id: Option<String>,
+) -> Result<CatchUpPreview, String> {
+    let Some(id) = conversation_id else {
+        return Ok(CatchUpPreview {
+            messages: 0,
+            chars: 0,
+            omitted: false,
+            fresh: true,
+        });
+    };
+    let storage = app.state::<Storage>();
+    let stored = storage.messages(&id)?;
+    let synced = storage
+        .remote_session(&id)?
+        .filter(|session| session.provider == PROVIDER)
+        .and_then(|session| session.synced_message_id);
+    Ok(preview_stats(&stored, synced.as_deref()))
 }
 
 fn count_attachments(parts: &serde_json::Value) -> usize {
@@ -576,7 +786,7 @@ mod tests {
             msg("a2", "assistant", "二回复"),
             msg("u3", "user", "三"),
         ];
-        let items = unread_messages(&stored, Some("u1"), "u3");
+        let items = unread_messages(&stored, Some("u1"), Some("u3"));
         let ids: Vec<&str> = items.iter().map(|item| item.id.as_str()).collect();
         assert_eq!(ids, vec!["u2", "a2"], "自己的回复要被跳过，当前消息也不进补课包");
 
@@ -589,13 +799,53 @@ mod tests {
     }
 
     #[test]
+    fn preview_counts_what_would_be_sent() {
+        let stored = vec![
+            msg("u1", "user", "一"),
+            msg("a1", "assistant", "一回复"),
+            msg("u2", "user", "二"),
+            msg("a2", "assistant", "二回复"),
+        ];
+
+        // 还没同步过：全部都要补（fresh）
+        let fresh = preview_stats(&stored, None);
+        assert_eq!(fresh.messages, 4);
+        assert!(fresh.fresh);
+        assert!(!fresh.omitted);
+        assert_eq!(fresh.chars, 1 + 3 + 1 + 3);
+
+        // 同步到 u1：跳过紧跟的 a1（那是豆包自己说的）
+        let after_u1 = preview_stats(&stored, Some("u1"));
+        assert_eq!(after_u1.messages, 2);
+        assert!(!after_u1.fresh);
+
+        // 同步到 a2：什么都不欠
+        let caught_up = preview_stats(&stored, Some("a2"));
+        assert_eq!(caught_up.messages, 0);
+        assert_eq!(caught_up.chars, 0);
+    }
+
+    #[test]
+    fn preview_reports_truncation() {
+        let stored: Vec<StoredMessage> = (0..40)
+            .map(|index| {
+                let role = if index % 2 == 0 { "user" } else { "assistant" };
+                msg(&format!("m{index}"), role, &format!("第{index}条"))
+            })
+            .collect();
+        let preview = preview_stats(&stored, None);
+        assert_eq!(preview.messages, MAX_CATCH_UP_MESSAGES);
+        assert!(preview.omitted);
+    }
+
+    #[test]
     fn nothing_to_catch_up_when_nothing_happened_meanwhile() {
         let stored = vec![
             msg("u1", "user", "一"),
             msg("a1", "assistant", "一回复"),
             msg("u2", "user", "二"),
         ];
-        assert!(unread_messages(&stored, Some("u1"), "u2").is_empty());
+        assert!(unread_messages(&stored, Some("u1"), Some("u2")).is_empty());
     }
 
     #[test]
@@ -605,7 +855,7 @@ mod tests {
             msg("a1", "assistant", "一回复"),
             msg("u2", "user", "二"),
         ];
-        let items = unread_messages(&stored, None, "u2");
+        let items = unread_messages(&stored, None, Some("u2"));
         let ids: Vec<&str> = items.iter().map(|item| item.id.as_str()).collect();
         assert_eq!(ids, vec!["u1", "a1"]);
     }
@@ -659,6 +909,31 @@ mod tests {
     }
 
     #[test]
+    fn capability_note_keeps_native_abilities_alive() {
+        assert!(CAPABILITY_NOTE.contains("联网搜索"));
+        assert!(CAPABILITY_NOTE.contains("[标题](https://"));
+        assert!(!CAPABILITY_NOTE.contains("不要用你自己的联网"));
+    }
+
+    #[test]
+    fn peeks_tool_name_before_the_block_closes() {
+        assert_eq!(
+            peek_tool_name(r#"{"name":"write_file","args":{"path":"a""#),
+            Some("write_file".into())
+        );
+        // 带空格、name 不在首位也能认
+        assert_eq!(
+            peek_tool_name("{\n  \"args\": {},\n  \"name\" : \"read_file\"\n"),
+            Some("read_file".into())
+        );
+        // 还没收全时返回 None，等下一次
+        assert_eq!(peek_tool_name(r#"{"na"#), None);
+        assert_eq!(peek_tool_name(r#"{"name":"#), None);
+        assert_eq!(peek_tool_name(r#"{"name":"""#), None);
+        assert_eq!(peek_tool_name(""), None);
+    }
+
+    #[test]
     fn counts_only_attachment_parts() {
         let parts = serde_json::json!([
             {"type": "text", "text": "看下这个"},
@@ -703,7 +978,7 @@ mod tests {
             .into_iter()
             .filter_map(|chunk| match chunk {
                 Chunk::Block(block) => Some(block),
-                Chunk::Text(_) => None,
+                _ => None,
             })
             .collect();
         assert!(
@@ -720,7 +995,10 @@ mod tests {
             intent.name
         );
 
-        let follow = tools::format_results(&[(intent.name.clone(), "1\t# LiteChat".to_string())]);
+        let follow = tools::format_results(
+            &[(intent.name.clone(), "1\t# LiteChat".to_string())],
+            5,
+        );
         let second = tauri::async_runtime::block_on(chat.send(&follow, Mode::Fast))
             .expect("第二轮失败");
         println!("--- 第二轮原文 ---\n{}", second.text);

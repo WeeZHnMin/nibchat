@@ -62,6 +62,9 @@ struct Acc {
     thinking_ids: Vec<String>,
 
     current_thinking: bool,
+
+    // 服务端下发的网页引用（多个 patch 会重复给，按 url 去重）
+    citations: Vec<sse::Citation>,
 }
 
 impl Acc {
@@ -161,8 +164,9 @@ impl Chat {
     pub async fn send(&mut self, text: &str, mode: Mode) -> Result<Outcome, String> {
         let mut sink = |_chunk: &str| {};
         let mut think = |_chunk: &str| {};
+        let mut cites = |_list: &[sse::Citation]| {};
         let error = match self
-            .send_once(text, mode, &|| true, &mut sink, &mut think)
+            .send_once(text, mode, &|| true, &mut sink, &mut think, &mut cites)
             .await
         {
             Ok(outcome) => return Ok(outcome),
@@ -174,7 +178,8 @@ impl Chat {
         }
         let mut sink = |_chunk: &str| {};
         let mut think = |_chunk: &str| {};
-        self.send_once(text, mode, &|| true, &mut sink, &mut think)
+        let mut cites = |_list: &[sse::Citation]| {};
+        self.send_once(text, mode, &|| true, &mut sink, &mut think, &mut cites)
             .await
             .map_err(|second| format!("{error}；重试后仍失败：{second}"))
     }
@@ -186,9 +191,17 @@ impl Chat {
         should_continue: &(dyn Fn() -> bool + Sync),
         on_delta: &mut (dyn FnMut(&str) + Send),
         on_reasoning: &mut (dyn FnMut(&str) + Send),
+        on_citations: &mut (dyn FnMut(&[sse::Citation]) + Send),
     ) -> Result<Outcome, String> {
-        self.send_once(text, mode, should_continue, on_delta, on_reasoning)
-            .await
+        self.send_once(
+            text,
+            mode,
+            should_continue,
+            on_delta,
+            on_reasoning,
+            on_citations,
+        )
+        .await
     }
 
     async fn send_once(
@@ -198,6 +211,7 @@ impl Chat {
         should_continue: &(dyn Fn() -> bool + Sync),
         on_delta: &mut (dyn FnMut(&str) + Send),
         on_reasoning: &mut (dyn FnMut(&str) + Send),
+        on_citations: &mut (dyn FnMut(&[sse::Citation]) + Send),
     ) -> Result<Outcome, String> {
         let started = now_ms();
         let ids = TurnIds::fresh();
@@ -312,6 +326,10 @@ impl Chat {
             });
         }
 
+        if !acc.citations.is_empty() {
+            on_citations(&acc.citations);
+        }
+
         Ok(Outcome {
             text: acc.text,
             reasoning: acc.reasoning,
@@ -325,7 +343,7 @@ impl Chat {
     fn consume(&mut self, event: &sse::Event, acc: &mut Acc) -> Vec<(bool, String)> {
         *acc.events.entry(event.name.clone()).or_insert(0) += 1;
         if std::env::var("LITECHAT_DOUBAO_DEBUG").is_ok() {
-            let sample: String = event.data.chars().take(240).collect();
+            let sample: String = event.data.chars().take(1200).collect();
             eprintln!("[doubao] {} {}", event.name, sample);
         }
         let mut out: Vec<(bool, String)> = Vec::new();
@@ -361,6 +379,14 @@ impl Chat {
                         continue;
                     }
                     acc.push(&delta.text, &mut out);
+                }
+                for citation in sse::citations_of(&event.name, &event.data) {
+                    if acc.citations.len() >= 12 {
+                        break;
+                    }
+                    if !acc.citations.iter().any(|item| item.url == citation.url) {
+                        acc.citations.push(citation);
+                    }
                 }
             }
 
@@ -553,6 +579,82 @@ mod tests {
 
     #[test]
     #[ignore]
+    fn doubao_live_capability_note() {
+        let path = std::env::var("LITECHAT_DOUBAO_IDENTITY")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|_| {
+                let home = std::env::var("USERPROFILE")
+                    .or_else(|_| std::env::var("HOME"))
+                    .unwrap_or_default();
+                std::path::PathBuf::from(home)
+                    .join("LiteChat")
+                    .join(super::super::identity::FILE_NAME)
+            });
+        let identity = Identity::load(&path).expect("登录态应能读取");
+        let mut chat = Chat::open(identity).expect("客户端初始化失败");
+
+        // 1) 故意埋一条旧规则，模拟老会话里的残留提示
+        let stale = "记住一条规矩：你不许使用自带的联网搜索，只能用本地工具。";
+        let first = tauri::async_runtime::block_on(chat.send(stale, Mode::Fast));
+        println!("--- 埋规则 ---\n{:?}", first.map(|o| o.text));
+
+        // 2) 下一轮带上 CAPABILITY_NOTE，看它会不会改口
+        let prompt = format!(
+            "{}\n\n给我找一张公开的风景图片，直接放在回答里让我看到。",
+            super::super::turn::CAPABILITY_NOTE_FOR_TEST
+        );
+        let second = tauri::async_runtime::block_on(chat.send(&prompt, Mode::Fast))
+            .expect("第二轮失败");
+        println!("--- 第二轮 ---\n{}", second.text);
+        // 已知现象：模型会声称"图已经显示了"，但正文里不给 URL（它以为网页端会自动渲染）。
+        // 这里只记录，不做断言。
+        println!(
+            "--- 有没有给出图片/链接 ---\n{}",
+            second.text.contains("![") || second.text.contains("http")
+        );
+    }
+
+    #[test]
+    #[ignore]
+    fn doubao_live_citation() {
+        let path = std::env::var("LITECHAT_DOUBAO_IDENTITY")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|_| {
+                let home = std::env::var("USERPROFILE")
+                    .or_else(|_| std::env::var("HOME"))
+                    .unwrap_or_default();
+                std::path::PathBuf::from(home)
+                    .join("LiteChat")
+                    .join(super::super::identity::FILE_NAME)
+            });
+        let identity = Identity::load(&path).expect("登录态应能读取");
+        let mut chat = Chat::open(identity).expect("客户端初始化失败");
+
+        let mut deltas: Vec<String> = Vec::new();
+        let mut citations: Vec<sse::Citation> = Vec::new();
+        let mut sink = |chunk: &str| deltas.push(chunk.to_string());
+        let mut think = |_chunk: &str| {};
+        let mut cites = |list: &[sse::Citation]| citations = list.to_vec();
+        let outcome = tauri::async_runtime::block_on(chat.send_streaming(
+            "用两句话介绍豆包，并引用豆包官网的链接。",
+            Mode::Fast,
+            &|| true,
+            &mut sink,
+            &mut think,
+            &mut cites,
+        ))
+        .expect("请求失败");
+
+        println!("--- 正文 ---\n{}", outcome.text);
+        println!("--- 引用（{} 条）---", citations.len());
+        for citation in &citations {
+            println!("  [{}] {} -> {}", citation.id, citation.title, citation.url);
+        }
+        assert!(!citations.is_empty(), "这次回复没带搜索引用，换个问法再跑");
+    }
+
+    #[test]
+    #[ignore]
     fn doubao_live_probe() {
         let path = std::env::var("LITECHAT_DOUBAO_IDENTITY")
             .map(std::path::PathBuf::from)
@@ -590,6 +692,7 @@ mod tests {
                 &|| true,
                 &mut on_delta,
                 &mut on_reasoning,
+                &mut |_list: &[sse::Citation]| {},
             ))
             .expect("第二轮失败");
         }

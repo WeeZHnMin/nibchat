@@ -2,6 +2,12 @@
 pub enum Chunk {
     Text(String),
 
+    // 工具块刚开始，界面上应该立刻出现一张「正在接收参数」的卡片
+    Opened,
+
+    // 块内已经收到的字符数（用于显示进度）
+    Progress(usize),
+
     Block(String),
 }
 
@@ -20,6 +26,15 @@ impl ToolFilter {
         Self::default()
     }
 
+    /// 当前工具块已经收到的内容（不在块内时为空）。
+    pub fn buffered(&self) -> &str {
+        if self.in_block {
+            &self.pending
+        } else {
+            ""
+        }
+    }
+
     pub fn push(&mut self, chunk: &str) -> Vec<Chunk> {
         self.pending.push_str(chunk);
         let mut out = Vec::new();
@@ -27,6 +42,7 @@ impl ToolFilter {
         loop {
             if self.in_block {
                 let Some(content_end) = find_closing_fence(&self.pending) else {
+                    out.push(Chunk::Progress(self.pending.trim().chars().count()));
                     break;
                 };
                 let fence_start = if self.pending[content_end..].starts_with('\n') {
@@ -35,6 +51,7 @@ impl ToolFilter {
                     content_end
                 };
                 let Some(rel) = self.pending[fence_start..].find('\n') else {
+                    out.push(Chunk::Progress(self.pending.trim().chars().count()));
                     break;
                 };
                 let content = self.pending[..content_end].trim().to_string();
@@ -73,6 +90,7 @@ impl ToolFilter {
                 }
                 self.pending.drain(..line_end + 1);
                 self.in_block = true;
+                out.push(Chunk::Opened);
             } else {
                 out.push(Chunk::Text(self.pending[..=line_end].to_string()));
                 self.pending.drain(..=line_end);
@@ -154,7 +172,7 @@ mod tests {
             .iter()
             .filter_map(|chunk| match chunk {
                 Chunk::Text(text) => Some(text.as_str()),
-                Chunk::Block(_) => None,
+                _ => None,
             })
             .collect::<Vec<_>>()
             .join("")
@@ -165,7 +183,7 @@ mod tests {
             .iter()
             .filter_map(|chunk| match chunk {
                 Chunk::Block(block) => Some(block.clone()),
-                Chunk::Text(_) => None,
+                _ => None,
             })
             .collect()
     }

@@ -58,6 +58,12 @@ const composer = initComposer({
       console.error("重置豆包上下文失败:", error);
     }
   },
+
+  onCatchUpPreview: async () => {
+    const id = history.currentId;
+    if (!id) return null;
+    return invoke("doubao_catch_up_preview", { conversationId: id });
+  },
 });
 let runningQuery = () => false;
 const history = initHistory(manager, {
@@ -161,7 +167,7 @@ window.addEventListener("litechat:send", async (event) => {
     const queued = await runner.queueDuringStream(message, rendered);
     if (queued) return;
   }
-  void runner.send(message);
+  void runner.send(message, rendered);
 });
 
 window.liteChat = {

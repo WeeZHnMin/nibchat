@@ -69,6 +69,7 @@ fn main() {
             app::clipboard::read_clipboard_image,
             app::clipboard::capture_with_snipping_tool,
             app::clipboard::copy_image_to_clipboard,
+            app::open::open_external,
             agent::doubao::doubao_login,
             agent::doubao::doubao_login_state,
             agent::doubao::doubao_account,
@@ -77,6 +78,7 @@ fn main() {
             agent::doubao::turn::doubao_send_chat,
             agent::doubao::turn::doubao_reset_remote,
             agent::doubao::turn::doubao_status,
+            agent::doubao::turn::doubao_catch_up_preview,
         ])
         .run(tauri::generate_context!())
         .expect("error while running LiteChat");

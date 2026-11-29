@@ -170,6 +170,67 @@ pub fn chunk_delta_text(data: &str) -> Option<String> {
     }
 }
 
+/// 一条网页引用（来自服务端的 `search_query_result_block`）。
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Citation {
+    pub id: i64,
+    pub title: String,
+    pub url: String,
+}
+
+/// 从事件里捞出这次搜索的引用列表。多个 patch 会重复下发，调用方去重。
+pub fn citations_of(name: &str, data: &str) -> Vec<Citation> {
+    let Some(value) = parse(data) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    let mut scan = |blocks: &Vec<Value>| {
+        for block in blocks {
+            let Some(cards) = block["content"]["search_query_result_block"]["results"].as_array()
+            else {
+                continue;
+            };
+            for (index, card) in cards.iter().enumerate() {
+                let node = &card["text_card"];
+                let url = node["url"].as_str().unwrap_or("");
+                if !url.starts_with("http") {
+                    continue;
+                }
+                out.push(Citation {
+                    id: node["index"].as_i64().unwrap_or(index as i64 + 1),
+                    title: node["title"].as_str().unwrap_or("").to_string(),
+                    url: url.to_string(),
+                });
+            }
+        }
+    };
+
+    match name {
+        "STREAM_MSG_NOTIFY" => {
+            if let Some(blocks) = value["content"]["content_block"].as_array() {
+                scan(blocks);
+            }
+        }
+        "STREAM_CHUNK" => {
+            if let Some(ops) = value["patch_op"].as_array() {
+                for op in ops {
+                    if op["patch_object"].as_i64() != Some(1)
+                        || op["patch_type"].as_i64() != Some(1)
+                    {
+                        continue;
+                    }
+                    if let Some(blocks) = op["patch_value"]["content_block"].as_array() {
+                        scan(blocks);
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+    out
+}
+
 pub fn end_type(data: &str) -> Option<i64> {
     parse(data)?.get("end_type")?.as_i64()
 }
@@ -310,6 +371,29 @@ mod tests {
             .find_map(|line| line.strip_prefix("data: "))
             .unwrap();
         assert_eq!(ack(data), Some(("conv-1".into(), "sec-1".into())));
+    }
+
+    #[test]
+    fn parses_search_citations() {
+        let data = r#"{"patch_op":[{"patch_object":1,"patch_type":1,"patch_value":{"content_block":[{"block_type":10101,"content":{"search_query_result_block":{"summary":"参考 2 篇资料","queries":["豆包"],"results":[{"text_card":{"id":1,"title":"豆包官网","url":"https://www.doubao.com/","index":1}},{"text_card":{"id":2,"title":"下载页","url":"https://www.doubao.com/download/pc","index":2}},{"text_card":{"title":"没链接","index":3}}]}}}]}}]}"#;
+        assert_eq!(
+            citations_of("STREAM_CHUNK", data),
+            vec![
+                Citation {
+                    id: 1,
+                    title: "豆包官网".into(),
+                    url: "https://www.doubao.com/".into()
+                },
+                Citation {
+                    id: 2,
+                    title: "下载页".into(),
+                    url: "https://www.doubao.com/download/pc".into()
+                },
+            ]
+        );
+        // 普通文本事件里没有引用
+        assert!(citations_of("STREAM_CHUNK", r#"{"patch_op":[]}"#).is_empty());
+        assert!(citations_of("CHUNK_DELTA", r#"{"text":"x"}"#).is_empty());
     }
 
     #[test]

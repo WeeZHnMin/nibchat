@@ -25,15 +25,30 @@ export async function openResource(value) {
     return;
   }
   if (!["http:", "https:"].includes(protocol)) return;
+  if (!window.__TAURI_INTERNALS__) {
+    const opened = window.open(url, "_blank", "noopener,noreferrer");
+    if (opened) opened.opener = null;
+    return;
+  }
+
+  // 先走后端：插件的 JS 调用失败时错误会被吞掉，界面只会"点了没反应"
   try {
-    if (window.__TAURI_INTERNALS__) {
-      await openUrl(url);
-    } else {
-      const opened = window.open(url, "_blank", "noopener,noreferrer");
-      if (opened) opened.opener = null;
-    }
+    await invoke("open_external", { url });
+    return;
   } catch (error) {
-    console.error("Unable to open resource:", error);
+    console.error("open_external 失败：", error);
+  }
+  try {
+    await openUrl(url);
+    return;
+  } catch (error) {
+    console.error("openUrl 也失败：", error);
+  }
+  try {
+    await navigator.clipboard.writeText(url);
+    console.warn("两条路都不通，已把链接复制到剪贴板：", url);
+  } catch (error) {
+    console.error(error);
   }
 }
 
