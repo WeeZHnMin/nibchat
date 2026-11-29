@@ -76,7 +76,6 @@ fn main() {
             agent::doubao::doubao_logout,
             agent::doubao::client::doubao_probe,
             agent::doubao::turn::doubao_send_chat,
-            agent::doubao::turn::doubao_reset_remote,
             agent::doubao::turn::doubao_status,
             agent::doubao::turn::doubao_catch_up_preview,
         ])

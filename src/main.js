@@ -49,16 +49,6 @@ const composer = initComposer({
       .catch((error) => console.error("切换协议失败:", error));
   },
 
-  onResetRemote: async () => {
-    const id = history.currentId;
-    if (!id) return;
-    try {
-      await invoke("doubao_reset_remote", { conversationId: id });
-    } catch (error) {
-      console.error("重置豆包上下文失败:", error);
-    }
-  },
-
   onCatchUpPreview: async () => {
     const id = history.currentId;
     if (!id) return null;

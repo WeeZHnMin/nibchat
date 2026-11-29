@@ -423,18 +423,6 @@ impl Storage {
             .map_err(|error| error.to_string())?;
         Ok(())
     }
-
-    pub fn clear_remote_session(&self, conversation_id: &str) -> Result<(), String> {
-        self.connection
-            .lock()
-            .map_err(|error| error.to_string())?
-            .execute(
-                "DELETE FROM provider_sessions WHERE conversation_id = ?1",
-                [conversation_id],
-            )
-            .map_err(|error| error.to_string())?;
-        Ok(())
-    }
 }
 
 #[cfg(test)]
@@ -552,9 +540,6 @@ mod tests {
         let reloaded = storage.remote_session(&conversation).unwrap().unwrap();
         assert_eq!(reloaded.last_index, Some(5));
         assert_eq!(reloaded.synced_message_id.as_deref(), Some("m-9"));
-
-        storage.clear_remote_session(&conversation).unwrap();
-        assert!(storage.remote_session(&conversation).unwrap().is_none());
     }
 
     #[test]

@@ -18,7 +18,6 @@ export function initComposer({
   onModelChange,
   onListModels,
   onProviderChange,
-  onResetRemote,
   onCatchUpPreview,
 }) {
   const input = document.querySelector("#message-input");
@@ -638,19 +637,6 @@ export function initComposer({
 
     const reset = () => thinkingToggle.setAttribute("aria-expanded", "false");
 
-    if (protocol === "doubao" && onResetRemote) {
-      doubaoItems.push(
-        { separator: true },
-        {
-          label: "重新开始豆包上下文",
-          title: "丢掉服务端记住的这段对话，从这条消息重新开始",
-          action: () => {
-            reset();
-            void onResetRemote();
-          },
-        },
-      );
-    }
     const modelItems = names.map((name) => ({
       label: name,
       checked: protocol === "openai" && name === modelName,

@@ -17,10 +17,12 @@ const MAX_ROUNDS: usize = 20;
 
 const MIN_INTERVAL_MS: u64 = 500;
 
-const MAX_CATCH_UP_MESSAGES: usize = 30;
-const MAX_CATCH_UP_CHARS: usize = 12_000;
+// 切到豆包时最多补发多少历史。豆包窗口 256k token，放宽到能装下很长一段对话；
+// 真的超了会在补课块里写明"更早的内容已省略"，菜单里也会提示。
+const MAX_CATCH_UP_MESSAGES: usize = 200;
+const MAX_CATCH_UP_CHARS: usize = 60_000;
 
-const MAX_CATCH_UP_MESSAGE_CHARS: usize = 1_500;
+const MAX_CATCH_UP_MESSAGE_CHARS: usize = 4_000;
 
 // 豆包把上下文存在服务端，旧会话里的系统提示改不掉；每轮补一句最靠近用户消息的
 // 提醒，靠"就近优先"盖过它。
@@ -132,11 +134,6 @@ pub async fn doubao_send_chat(app: AppHandle, conversation_id: String) -> Result
     });
 
     Ok(stream_id)
-}
-
-#[tauri::command]
-pub fn doubao_reset_remote(app: AppHandle, conversation_id: String) -> Result<(), String> {
-    app.state::<Storage>().clear_remote_session(&conversation_id)
 }
 
 #[tauri::command]
@@ -816,7 +813,8 @@ mod tests {
 
     #[test]
     fn preview_reports_truncation() {
-        let stored: Vec<StoredMessage> = (0..40)
+        let count = MAX_CATCH_UP_MESSAGES + 20;
+        let stored: Vec<StoredMessage> = (0..count)
             .map(|index| {
                 let role = if index % 2 == 0 { "user" } else { "assistant" };
                 msg(&format!("m{index}"), role, &format!("第{index}条"))
@@ -851,7 +849,8 @@ mod tests {
 
     #[test]
     fn catch_up_keeps_only_the_most_recent_messages() {
-        let stored: Vec<StoredMessage> = (0..40)
+        let count = MAX_CATCH_UP_MESSAGES + 20;
+        let stored: Vec<StoredMessage> = (0..count)
             .map(|index| {
                 let role = if index % 2 == 0 { "user" } else { "assistant" };
                 msg(&format!("m{index}"), role, &format!("第{index}条"))
@@ -860,8 +859,23 @@ mod tests {
         let items: Vec<&StoredMessage> = stored.iter().collect();
         let block = format_catch_up(&items).unwrap();
         assert!(block.contains("更早的内容已省略"));
-        assert!(block.contains("第39条"), "最近的必须在");
+        assert!(block.contains(&format!("第{}条", count - 1)), "最近的必须在");
         assert!(!block.contains("第0条"), "最早的该被丢掉");
+    }
+
+    #[test]
+    fn a_long_conversation_is_carried_over_whole() {
+        // 200 条以内的对话应该原样带过去，不能被截
+        let stored: Vec<StoredMessage> = (0..120)
+            .map(|index| {
+                let role = if index % 2 == 0 { "user" } else { "assistant" };
+                msg(&format!("m{index}"), role, "短消息")
+            })
+            .collect();
+        let items: Vec<&StoredMessage> = stored.iter().collect();
+        let block = format_catch_up(&items).unwrap();
+        assert!(!block.contains("更早的内容已省略"));
+        assert!(block.contains("第0条") || block.contains("用户：短消息"));
     }
 
     #[test]
