@@ -13,12 +13,18 @@ fn encode_base64(bytes: &[u8]) -> String {
     base64::engine::general_purpose::STANDARD.encode(bytes)
 }
 
+#[cfg(windows)]
 fn launch_snipping_tool() -> Result<(), String> {
     std::process::Command::new("cmd")
         .args(["/C", "start", "", "ms-screenclip:"])
         .spawn()
         .map_err(|error| format!("无法打开系统截图工具: {error}"))?;
     Ok(())
+}
+
+#[cfg(not(windows))]
+fn launch_snipping_tool() -> Result<(), String> {
+    Err("当前平台还不支持截图，请把图片拖进窗口或粘贴".into())
 }
 
 #[tauri::command]
@@ -166,9 +172,13 @@ pub async fn capture_with_snipping_tool() -> Result<ClipboardImage, String> {
     Err("截图超时（45 秒）".into())
 }
 
+#[cfg(not(windows))]
+fn write_clipboard(_image: &image::RgbaImage) -> Result<(), String> {
+    Err("当前平台还不支持把图片写入剪贴板".into())
+}
+
 #[cfg(windows)]
-fn overlay_present() -> bool {
-    use windows_sys::core::BOOL;
+fn overlay_present() -> bool {    use windows_sys::core::BOOL;
     use windows_sys::Win32::Foundation::{HWND, LPARAM, TRUE};
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         EnumWindows, GetWindowTextLengthW, GetWindowTextW, IsWindowVisible,
