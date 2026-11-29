@@ -1,0 +1,112 @@
+name: Release
+
+# 手动触发：填一个版本号，就会打 tag、构建 Windows 与 macOS 的安装包和便携版，
+# 然后挂到一个 GitHub Release 上（默认存成草稿，确认无误再点发布）。
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "版本号，例如 0.2.0（会打 v0.2.0 的 tag）"
+        required: true
+      draft:
+        description: "先存成草稿，检查完再手动发布"
+        type: boolean
+        default: true
+      prerelease:
+        description: "标记为预发布（beta）"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ inputs.version }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  windows:
+    name: Windows（安装包 + 便携版）
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+
+      - name: 写入版本号
+        shell: bash
+        run: node scripts/bump-version.mjs "${{ inputs.version }}"
+
+      - name: 安装前端依赖
+        run: pnpm install --frozen-lockfile
+
+      - name: 构建（msi + nsis，前端由 beforeBuildCommand 自动构建）
+        run: pnpm tauri build
+
+      - name: 打包便携版
+        shell: pwsh
+        run: |
+          $version = "${{ inputs.version }}"
+          New-Item -ItemType Directory -Force -Path out | Out-Null
+          Copy-Item "src-tauri/target/release/nibchat.exe" "out/NibChat.exe"
+          # 便携版里也要带 PDF 引擎，否则解析 PDF 会报找不到
+          Copy-Item "src-tauri/libs/pdfium.dll" "out/pdfium.dll"
+          $note = @"
+          NibChat $version 便携版
+
+          用法：双击 NibChat.exe，不需要安装。
+          系统要求：Windows 10/11，且已安装 Microsoft Edge WebView2 运行时
+          （Win11 和打过更新的 Win10 一般已自带）。
+
+          配置文件、数据库、豆包登录态都写在 %USERPROFILE%\NibChat 下，
+          换机器时把这整个目录拷走即可。
+
+          需要 PDF 解析时，pdfium.dll 必须和 NibChat.exe 放在同一目录。
+          "@
+          Set-Content -Path "out/使用说明.txt" -Value $note -Encoding UTF8
+          Compress-Archive -Path "out/*" -DestinationPath "NibChat_${version}_windows_x64_portable.zip" -Force
+
+      - name: 上传到 Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ inputs.version }}
+          name: NibChat v${{ inputs.version }}
+          draft: ${{ inputs.draft }}
+          prerelease: ${{ inputs.prerelease }}
+          fail_on_unmatched_files: false
+          body: |
+            ## 下载哪个
+
+            | 文件 | 说明 |
+            | --- | --- |
+            | `NibChat_*_x64-setup.exe` | 安装引导版（推荐），会建开始菜单和桌面快捷方式 |
+            | `NibChat_*_x64_en-US.msi` | MSI 安装包，适合批量部署 |
+            | `NibChat_*_portable.zip` | 便携版，解压即用，不写注册表 |
+
+            macOS 见同页的 `.dmg`（Apple Silicon 与 Intel 通用）。
+
+            ## 注意
+
+            - 安装包未做代码签名：Windows 首次运行可能提示"未知发布者"，点"更多信息 → 仍要运行"
+            - macOS 首次打开需要右键 → 打开，或在"系统设置 → 隐私与安全性"里允许
+          files: |
+            src-tauri/target/release/bundle/nsis/*.exe
+            src-tauri/target/release/bundle/msi/*.msi
+            NibChat_*_portable.zip
+
