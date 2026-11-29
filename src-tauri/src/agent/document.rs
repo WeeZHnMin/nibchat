@@ -523,8 +523,8 @@ mod real_pdf_tests {
 
     #[test]
     fn chinese_pdf_yields_text() {
-        let Ok(path) = std::env::var("LITECHAT_PDF_FIXTURE") else {
-            eprintln!("跳过：未设置 LITECHAT_PDF_FIXTURE");
+        let Ok(path) = std::env::var("NIBCHAT_PDF_FIXTURE") else {
+            eprintln!("跳过：未设置 NIBCHAT_PDF_FIXTURE");
             return;
         };
         if !std::path::Path::new(&path).is_file() {

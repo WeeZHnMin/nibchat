@@ -135,7 +135,7 @@ pub fn register(app: &AppHandle) -> Result<(), String> {
     let (_, failures) = register_all(app, &config);
     for failure in &failures {
         eprintln!(
-            "LiteChat: 快捷键 {} ({}) 注册失败: {}",
+            "NibChat: 快捷键 {} ({}) 注册失败: {}",
             failure.action, failure.accelerator, failure.reason
         );
     }

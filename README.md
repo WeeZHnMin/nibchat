@@ -1,4 +1,4 @@
-# LiteChat
+# NibChat
 
 一个轻量的桌面 AI 助手：Tauri 2 + 原生 JavaScript，常驻托盘，接入任意 OpenAI 兼容接口，并自带一套本地文件与命令行工具。
 
@@ -69,7 +69,7 @@ pnpm tauri build    # 打包
 | `read_document` | 解析 PDF / Excel / Word / 文本 |
 | `read_binary_info` | 查看文件的真实类型和编码 |
 
-**工作目录**：所有相对路径都基于设置里的工作目录，默认是 `.litechat/workspace/`。工具无法访问该目录之外的文件。
+**工作目录**：所有相对路径都基于设置里的工作目录，默认是 `.nibchat/workspace/`。工具无法访问该目录之外的文件。
 
 ### 命令工具
 
@@ -134,14 +134,14 @@ pnpm tauri build    # 打包
 
 | 文件 | 内容 |
 | --- | --- |
-| `.litechat/history.db` | 会话和消息 |
-| `.litechat/models.json` | 模型配置（含密钥） |
-| `.litechat/permissions.json` | 工具授权偏好 |
-| `.litechat/shortcuts.json` | 快捷键 |
-| `.litechat/workspace/` | 文件工具的默认工作目录 |
-| `.litechat/workspace/uploads/` | 上传的附件 |
+| `.nibchat/history.db` | 会话和消息 |
+| `.nibchat/models.json` | 模型配置（含密钥） |
+| `.nibchat/permissions.json` | 工具授权偏好 |
+| `.nibchat/shortcuts.json` | 快捷键 |
+| `.nibchat/workspace/` | 文件工具的默认工作目录 |
+| `.nibchat/workspace/uploads/` | 上传的附件 |
 
-用 `LITECHAT_CONFIG_DIR` 环境变量可覆盖整个配置目录。
+用 `NIBCHAT_CONFIG_DIR` 环境变量可覆盖整个配置目录。
 
 ## 项目结构
 
@@ -178,7 +178,7 @@ src-tauri/               后端
 
 ## 许可
 
-LiteChat 采用 **PolyForm Noncommercial License 1.0.0**（[原文](https://polyformproject.org/licenses/noncommercial/1.0.0)，本地副本见 [LICENSE](LICENSE)）。
+NibChat 采用 **PolyForm Noncommercial License 1.0.0**（[原文](https://polyformproject.org/licenses/noncommercial/1.0.0)，本地副本见 [LICENSE](LICENSE)）。
 
 - ✅ 允许：个人学习、研究、实验、修改、非商业组织（教育/科研/公益/政府）内部使用
 - ❌ 禁止：任何商业用途（含公司生产环境、对外收费服务、集入商业产品）

@@ -3,7 +3,7 @@ const SETTLE_DELAYS = [60, 200, 600];
 const SETTLE_WINDOW = 800;
 
 function storageKey(conversationId) {
-  return `litechat:scroll:${conversationId}`;
+  return `nibchat:scroll:${conversationId}`;
 }
 
 export function createScrollMemory(element) {

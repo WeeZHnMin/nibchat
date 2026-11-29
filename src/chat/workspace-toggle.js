@@ -39,7 +39,7 @@ export function initWorkspaceToggle() {
     const resolved = await invoke("set_workspace", { path });
     current = resolved;
     render();
-    window.dispatchEvent(new CustomEvent("litechat:workspace-changed", { detail: resolved }));
+    window.dispatchEvent(new CustomEvent("nibchat:workspace-changed", { detail: resolved }));
     return resolved;
   }
 
@@ -172,7 +172,7 @@ export function initWorkspaceToggle() {
     render();
   }
 
-  window.addEventListener("litechat:workspace-changed", (event) => {
+  window.addEventListener("nibchat:workspace-changed", (event) => {
     if (typeof event.detail === "string" && event.detail !== current) {
       current = event.detail;
       render();

@@ -9,7 +9,7 @@ export default defineConfig({
     watch: {
       // uploads 是运行时写入的用户附件，监听它会在文件被占用时报 EBUSY
       // 并拖垮整个 dev server
-      ignored: ["**/src-tauri/**", "**/uploads/**", "**/.litechat/**"],
+      ignored: ["**/src-tauri/**", "**/uploads/**", "**/.nibchat/**"],
     },
   },
 });

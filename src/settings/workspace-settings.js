@@ -35,7 +35,7 @@ export function initWorkspaceSettings() {
     try {
       const resolved = await invoke("set_workspace", { path: input.value.trim() });
       apply(resolved);
-      window.dispatchEvent(new CustomEvent("litechat:workspace-changed", { detail: resolved }));
+      window.dispatchEvent(new CustomEvent("nibchat:workspace-changed", { detail: resolved }));
       setHint("已保存", false);
       window.setTimeout(() => setHint("所有相对路径都基于此目录", false), 1800);
     } catch (error) {

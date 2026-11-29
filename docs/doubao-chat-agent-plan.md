@@ -3,7 +3,7 @@
 > 范围：**只做对话形态**（`agent_mode=2`）。云电脑 / 看图 / 附件上传全部不做（见 §8）。
 > 硬约束：**旧 OpenAI 协议路径的行为必须可证明地不变**（§1）。
 > 协议事实来源：[项目全景](PROJECT-OVERVIEW.md)、[豆包协议设计](doubao-web-agent-design.md)。
-> 许可证：LiteChat 已切换为 PolyForm-Noncommercial-1.0.0（§7）。
+> 许可证：NibChat 已切换为 PolyForm-Noncommercial-1.0.0（§7）。
 
 ---
 
@@ -19,7 +19,7 @@
 | **P2 修正：协议按会话** | ✅ 完成 | 之前做成了全局开关（选豆包就不能用 OpenAI，反之亦然），这是设计错误。现在 `conversations` 表有 `protocol` / `doubao_mode` 两列（迁移 v2），输入栏菜单里「豆包 · 快速 / 专家」与 OpenAI 模型列表并列，选谁只影响当前会话；发送时按会话自己的协议分派；设置页不再有协议开关，只保留登录状态提示 |
 | P3 会话与模式 | 部分完成 | 档位切换、重启续聊、补课都已做；剩用量显示 |
 | **P4 只读工具 agent** | ✅ 完成 | `doubao/{filter,tools}.rs` + `turn.rs` 改成循环：清单注入 → 流式过滤工具块 → 解析 → 审批 → 执行 → 结果当新消息回灌 → 再判断。只读四件套免审批；8 轮上限、1.5s 间隔、格式错给一次改正机会 |
-| **P4 真机验证** | ✅ 通过 | 真机测试 `doubao_live_tool_protocol`：模型按要求只输出一个 `litechat-tool` 块（还自己加了 `limit:1`）→ 解析出 `read_file` → 回灌假结果 → 模型直接收尾「README.md 的第一行内容是 `# LiteChat`」且不再要工具 |
+| **P4 真机验证** | ✅ 通过 | 真机测试 `doubao_live_tool_protocol`：模型按要求只输出一个 `nibchat-tool` 块（还自己加了 `limit:1`）→ 解析出 `read_file` → 回灌假结果 → 模型直接收尾「README.md 的第一行内容是 `# NibChat`」且不再要工具 |
 | **P5 写操作 agent** | ✅ 完成 | `tools::EXPOSED` 扩到 13 个：只读 8（read_file / list_dir / search / workspace_info / read_binary_info / read_document / extract_pdf_images / list_tools）+ 需确认 5（write_file / edit_file / delete_files / run_command / run_shell）。审批沿用现有弹窗，拒绝后不再重试；清单里写明哪些会弹窗。新增「累计回灌 60k 字符」上限。刻意不暴露 `read_media_file` / `render_pdf_pages`（图片通道豆包没有）与增删 MCP 服务 |
 | **思考内容（专家模式）** | ✅ 完成 | 服务端确实下发，判据不是 `block_type`（见下）。识别后走 `chat://reasoning`，前端复用已有折叠块；正文不再混入思考 |
 | **退出登录** | ✅ 完成 | 设置页豆包卡片加「退出登录」，二次确认后删登录态文件 + 清豆包远端游标（换账号后旧游标会指向别人的会话） |
@@ -57,7 +57,7 @@
 
 两个 id，各管各的，靠 `provider_sessions` 一张表连起来：
 
-| | LiteChat 本地 | 豆包服务端 |
+| | NibChat 本地 | 豆包服务端 |
 |---|---|---|
 | id | `conversations.id`（uuid4，本地生成） | `provider_sessions.remote_id`（服务端在 `SSE_ACK` 里下发） |
 | 存在哪 | `history.db` 的 `conversations` 表 | 同一个库的 `provider_sessions` 表 |
@@ -109,7 +109,7 @@ U3 → A3
 
 1. **不动旧代码，只加新代码。** 用一个**新命令** `doubao_send_chat` 承载豆包链路；前端只在唯一的调用点加 3 行分支。
 2. **复用旧机制，不复制旧逻辑。** 事件（`chat://delta` / `chat://tool-call` / `chat://done` / `chat://error`）、审批（`permissions::ensure_allowed`）、工具执行（`McpManager::call_with_media`）、取消（`ActiveStreams`）、插话（`QueuedInput`）全部**调用现成的**，所以前端渲染、落库、审批弹窗一行不用改。
-3. **agent 能力靠"文本协议"补，而不是等平台给 `tools`。** 网页协议没有 tool_calls（已确认），所以把工具清单注入用户轮，让模型输出 ` ```litechat-tool ` 代码块，后端在流里剥出来、当成和 OpenAI 一样形状的 `ToolCall` 执行。**协议差异被关在一个 filter 里，外面全是现成的。**
+3. **agent 能力靠"文本协议"补，而不是等平台给 `tools`。** 网页协议没有 tool_calls（已确认），所以把工具清单注入用户轮，让模型输出 ` ```nibchat-tool ` 代码块，后端在流里剥出来、当成和 OpenAI 一样形状的 `ToolCall` 执行。**协议差异被关在一个 filter 里，外面全是现成的。**
 
 一句话概括架构：
 
@@ -241,7 +241,7 @@ POST /chat/completion（签名：a_bogus + msToken + 19 个设备参数）
 SSE：SSE_ACK(拿 conv/section) → STREAM_CHUNK/CHUNK_DELTA(文本) → SSE_REPLY_END
   ↓
 文本增量 → ToolBlockFilter ─┬─ 普通文本 → chat://delta（前端照常渲染）
-                            └─ litechat-tool 块 → ToolCall{name,args}
+                            └─ nibchat-tool 块 → ToolCall{name,args}
   ↓
 有 ToolCall？
   ├─ 有 → 审批(ensure_allowed) → 执行(call_with_media) → chat://tool-call(running/done)
@@ -256,7 +256,7 @@ SSE：SSE_ACK(拿 conv/section) → STREAM_CHUNK/CHUNK_DELTA(文本) → SSE_REP
 模型输出格式（清单里会写明，并在每个远端会话首轮注入一次）：
 
 ````
-```litechat-tool
+```nibchat-tool
 {"name":"read_file","args":{"path":"README.md","offset":1,"limit":120}}
 ```
 ````
@@ -270,7 +270,7 @@ SSE：SSE_ACK(拿 conv/section) → STREAM_CHUNK/CHUNK_DELTA(文本) → SSE_REP
   </tool_result>
   ```
   多条结果按顺序拼接；单条 ≤ 8k 字符，单轮合计 ≤ 24k 字符（防上下文爆炸 + 防外发过量）。
-- **修复**：JSON 不合法 → 追加一次 repair 提示（"上一个工具块不是合法 JSON：{err}，请只输出一个合法的 litechat-tool 块"）；再失败 → 该块按普通文本展示，继续对话，不中断。
+- **修复**：JSON 不合法 → 追加一次 repair 提示（"上一个工具块不是合法 JSON：{err}，请只输出一个合法的 nibchat-tool 块"）；再失败 → 该块按普通文本展示，继续对话，不中断。
 
 ### 2.3 工具分批（这是控制风险的关键）
 
@@ -321,7 +321,7 @@ v1 只做只读，能验证"协议、循环、解析、降级"全部正确，且
 ```
 src-tauri/src/agent/doubao/          ← 全部新增
 ├── mod.rs          入口 + 命令（doubao_send_chat / doubao_cancel / doubao_probe / doubao_usage）
-├── identity.rs     读登录态（复用 LiteChat 现有 doubao_identity.json，字段已核对兼容）
+├── identity.rs     读登录态（复用 NibChat 现有 doubao_identity.json，字段已核对兼容）
 ├── sign.rs         a_bogus + msToken 刷新 + SM3/RC4/base64
 ├── body.rs         请求体构造（chat 形态，首轮/次轮）
 ├── sse.rs          事件分帧 + 5 个已知事件 + 未知事件采样
@@ -387,12 +387,12 @@ src/settings/{model-settings,layout}.js、src/chat/composer.js ← 见 §2.6
 
 ## 7. 许可证与第三方边界
 
-**已完成**：LiteChat 切换为 `PolyForm-Noncommercial-1.0.0`（LICENSE 全文 + README + `package.json` + `Cargo.toml`）。这把"商业集成"的冲突解掉了。
+**已完成**：NibChat 切换为 `PolyForm-Noncommercial-1.0.0`（LICENSE 全文 + README + `package.json` + `Cargo.toml`）。这把"商业集成"的冲突解掉了。
 
 **仍需处理的一条**：研究项目（`风控研究/rust`）声明「保留所有权利、禁止再分发」。PolyForm-NC 解决了"商业"，没解决"再分发"。三个选项，按推荐顺序：
 
-1. **实现放独立 crate，LiteChat 仓库只留 trait + stub**（推荐）
-   `litechat-doubao` 放在仓库外，`Cargo.toml` 用 `path` 引用并加进 `.gitignore`；仓库里只有 `doubao::mod` 的接口与"未安装"返回。这样 LiteChat 本身可公开，协议实现留在本地。
+1. **实现放独立 crate，NibChat 仓库只留 trait + stub**（推荐）
+   `nibchat-doubao` 放在仓库外，`Cargo.toml` 用 `path` 引用并加进 `.gitignore`；仓库里只有 `doubao::mod` 的接口与"未安装"返回。这样 NibChat 本身可公开，协议实现留在本地。
 2. **干净重写**（只把协议事实当规格，不复制源码）。发布前必须走这条；工期 +1~2 周。
 3. 联系作者取得书面许可。
 

@@ -177,8 +177,8 @@ mod tests {
 
     #[test]
     fn chinese_pdf_text_is_extracted() {
-        let Ok(path) = std::env::var("LITECHAT_PDF_FIXTURE") else {
-            eprintln!("跳过：未设置 LITECHAT_PDF_FIXTURE");
+        let Ok(path) = std::env::var("NIBCHAT_PDF_FIXTURE") else {
+            eprintln!("跳过：未设置 NIBCHAT_PDF_FIXTURE");
             return;
         };
         let bytes = match std::fs::read(&path) {

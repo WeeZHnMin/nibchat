@@ -113,7 +113,7 @@ impl Permissions {
                 session_allowed: HashSet::new(),
                 pending: None,
             }),
-            path: std::env::temp_dir().join("litechat-permissions-test.json"),
+            path: std::env::temp_dir().join("nibchat-permissions-test.json"),
         }
     }
 

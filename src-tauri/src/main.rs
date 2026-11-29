@@ -80,5 +80,5 @@ fn main() {
             agent::doubao::turn::doubao_catch_up_preview,
         ])
         .run(tauri::generate_context!())
-        .expect("error while running LiteChat");
+        .expect("error while running NibChat");
 }

@@ -26,7 +26,7 @@ const MAX_CATCH_UP_MESSAGE_CHARS: usize = 4_000;
 
 // 豆包把上下文存在服务端，旧会话里的系统提示改不掉；每轮补一句最靠近用户消息的
 // 提醒，靠"就近优先"盖过它。
-const CAPABILITY_NOTE: &str = "（提醒：你自带的联网搜索、查资料、画图都正常可用，需要就直接用，不要因为 LiteChat 有工具就放弃它们。引用网页要写成 [标题](https://…)。不要为了给用户看图去下载文件或执行命令。litechat-tool 只是操作本机文件的补充，不是替代品。）";
+const CAPABILITY_NOTE: &str = "（提醒：你自带的联网搜索、查资料、画图都正常可用，需要就直接用，不要因为 NibChat 有工具就放弃它们。引用网页要写成 [标题](https://…)。不要为了给用户看图去下载文件或执行命令。nibchat-tool 只是操作本机文件的补充，不是替代品。）";
 
 #[cfg(test)]
 pub const CAPABILITY_NOTE_FOR_TEST: &str = CAPABILITY_NOTE;
@@ -285,7 +285,7 @@ async fn run(
 
         if results.is_empty() && !parse_errors.is_empty() {
             prompt = format!(
-                "【格式错误】\n{}\n\n请只输出一个合法的 litechat-tool 块，内容是一行 JSON，例如：\n\n```litechat-tool\n{{\"name\":\"read_file\",\"args\":{{\"path\":\"README.md\"}}}}\n```",
+                "【格式错误】\n{}\n\n请只输出一个合法的 nibchat-tool 块，内容是一行 JSON，例如：\n\n```nibchat-tool\n{{\"name\":\"read_file\",\"args\":{{\"path\":\"README.md\"}}}}\n```",
                 parse_errors.join("\n")
             );
             continue;
@@ -951,14 +951,14 @@ mod tests {
     #[test]
     #[ignore]
     fn doubao_live_tool_protocol() {
-        let path = std::env::var("LITECHAT_DOUBAO_IDENTITY")
+        let path = std::env::var("NIBCHAT_DOUBAO_IDENTITY")
             .map(std::path::PathBuf::from)
             .unwrap_or_else(|_| {
                 let home = std::env::var("USERPROFILE")
                     .or_else(|_| std::env::var("HOME"))
                     .unwrap_or_default();
                 std::path::PathBuf::from(home)
-                    .join("LiteChat")
+                    .join("NibChat")
                     .join(super::super::identity::FILE_NAME)
             });
         let identity = Identity::load(&path).expect("登录态应能读取");
@@ -997,7 +997,7 @@ mod tests {
         );
 
         let follow = tools::format_results(
-            &[(intent.name.clone(), "1\t# LiteChat".to_string())],
+            &[(intent.name.clone(), "1\t# NibChat".to_string())],
             5,
         );
         let second = tauri::async_runtime::block_on(chat.send(&follow, Mode::Fast))

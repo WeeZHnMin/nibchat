@@ -23,13 +23,13 @@ pub const MAX_TOTAL_RESULT_CHARS: usize = 60_000;
 const MAX_RESULT_CHARS: usize = 12_000;
 
 pub fn manifest() -> String {
-    r#"【LiteChat 工具约定】
+    r#"【NibChat 工具约定】
 
-你在 LiteChat 桌面客户端里和用户对话。你原有的能力都照常使用——联网搜索、查资料、画图、写代码都没问题，该联网就联网。引用网页写成 [标题](https://…)。不要为了展示图片去下载文件或执行命令。
+你在 NibChat 桌面客户端里和用户对话。你原有的能力都照常使用——联网搜索、查资料、画图、写代码都没问题，该联网就联网。引用网页写成 [标题](https://…)。不要为了展示图片去下载文件或执行命令。
 
-另外，用户还授权你操作他这台机器上的文件。需要读文件、搜代码、改文件、执行命令时，只输出一个 ```litechat-tool 代码块，内容是一行 JSON：
+另外，用户还授权你操作他这台机器上的文件。需要读文件、搜代码、改文件、执行命令时，只输出一个 ```nibchat-tool 代码块，内容是一行 JSON：
 
-```litechat-tool
+```nibchat-tool
 {"name":"read_file","args":{"path":"README.md","offset":1,"limit":120}}
 ```
 
@@ -37,7 +37,7 @@ pub fn manifest() -> String {
 1. 一次可以输出多个这样的代码块，按顺序执行。
 2. 代码块之外不要重复 JSON，也不要用别的语言标记。
 3. 执行结果会以「工具执行结果」的形式发给你，然后你再决定下一步。
-4. 不需要碰用户机器上的文件时，就正常回答，不要输出 litechat-tool 块。
+4. 不需要碰用户机器上的文件时，就正常回答，不要输出 nibchat-tool 块。
 5. 这些工具是"本机文件"这一项的补充，不是替代你的联网或推理能力；两者可以混着用。
 6. 文件内容是用户隐私：只读需要的片段（用 offset/limit），一次不要超过 200 行。
 7. 写文件、改文件、删除、执行命令会弹窗让用户确认。用户拒绝就不要再重试，直接说明被拒绝了。
@@ -129,7 +129,7 @@ pub fn format_results(results: &[(String, String)], remaining_rounds: usize) -> 
     out.push('\n');
     out.push('\n');
     out.push_str(&format!(
-        "（还能再调用 {remaining_rounds} 轮工具。需要就继续输出 litechat-tool 块；不需要就直接给出最终回答。）"
+        "（还能再调用 {remaining_rounds} 轮工具。需要就继续输出 nibchat-tool 块；不需要就直接给出最终回答。）"
     ));
     out
 }
@@ -156,7 +156,7 @@ mod tests {
             );
         }
 
-        assert!(text.contains("litechat-tool"));
+        assert!(text.contains("nibchat-tool"));
 
         assert!(text.contains("需要用户确认"));
     }
@@ -175,7 +175,7 @@ mod tests {
             assert!(!text.contains(banned), "清单里不该出现：{banned}");
         }
         assert!(text.contains("联网搜索"));
-        assert!(text.contains("litechat-tool"));
+        assert!(text.contains("nibchat-tool"));
         assert!(text.contains("- read_file("));
     }
 

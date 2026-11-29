@@ -266,7 +266,7 @@ mod tests {
 
     #[test]
     fn missing_identity_reads_as_logged_out() {
-        let path = std::env::temp_dir().join("litechat-no-such-identity.json");
+        let path = std::env::temp_dir().join("nibchat-no-such-identity.json");
         let _ = std::fs::remove_file(&path);
         assert!(read_identity(&path).is_none());
     }

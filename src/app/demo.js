@@ -1,4 +1,4 @@
-export function loadDemo(appendMessage = window.liteChat.appendMessage) {
+export function loadDemo(appendMessage = window.nibChat.appendMessage) {
   appendMessage({
     role: "user",
     content: "展示 Markdown、数学公式、代码、图片、文件和参考来源。",
@@ -48,7 +48,7 @@ export const ready: boolean = true;
         type: "image",
         url: "/demo-image.svg",
         name: "generated-diagram.svg",
-        alt: "LiteChat 生成图片演示",
+        alt: "NibChat 生成图片演示",
       },
       {
         type: "file",

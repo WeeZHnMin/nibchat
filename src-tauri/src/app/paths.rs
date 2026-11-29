@@ -2,7 +2,10 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Manager};
 
-const APP_DIR: &str = "LiteChat";
+const APP_DIR: &str = "NibChat";
+
+// 改名之前叫 LiteChat，老用户的数据在这个目录里，启动时搬一次
+const LEGACY_APP_DIR: &str = "LiteChat";
 
 fn home_dir() -> Option<PathBuf> {
     std::env::var_os("USERPROFILE")
@@ -10,8 +13,27 @@ fn home_dir() -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
+/// 老目录存在、新目录不存在时搬过去。
+///
+/// 搬不动（比如旧版本还在运行占着文件）就继续用老目录，
+/// 绝不能因为改名让用户觉得历史记录丢了。
+fn migrate_legacy_dir(home: &Path) -> PathBuf {
+    let target = home.join(APP_DIR);
+    if target.exists() {
+        return target;
+    }
+    let legacy = home.join(LEGACY_APP_DIR);
+    if !legacy.is_dir() {
+        return target;
+    }
+    if fs::rename(&legacy, &target).is_ok() {
+        return target;
+    }
+    legacy
+}
+
 fn overridden_dir() -> Option<PathBuf> {
-    let value = std::env::var("LITECHAT_CONFIG_DIR").ok()?;
+    let value = std::env::var("NIBCHAT_CONFIG_DIR").ok()?;
     let trimmed = value.trim();
     if trimmed.is_empty() {
         None
@@ -25,7 +47,7 @@ pub fn config_dir(app: &AppHandle) -> Result<PathBuf, String> {
         return Ok(dir);
     }
     if let Some(home) = home_dir() {
-        return Ok(home.join(APP_DIR));
+        return Ok(migrate_legacy_dir(&home));
     }
     app.path()
         .app_config_dir()
@@ -245,7 +267,7 @@ fn migrate_legacy(app: &AppHandle, target: &Path) {
             .skip(1)
             .find(|dir| dir.join("src-tauri").join("tauri.conf.json").is_file())
         {
-            sources.push(root.join(".litechat"));
+            sources.push(root.join(".nibchat"));
         }
     }
     if let Ok(legacy) = app.path().app_config_dir() {
@@ -340,7 +362,7 @@ mod tests {
 
     #[test]
     fn copy_dir_merges_into_existing_directory() {
-        let base = std::env::temp_dir().join(format!("litechat-migrate-{}", std::process::id()));
+        let base = std::env::temp_dir().join(format!("nibchat-migrate-{}", std::process::id()));
         let _ = fs::remove_dir_all(&base);
         let source = base.join("source");
         let target = base.join("target");
@@ -436,5 +458,29 @@ mod tests {
     #[test]
     fn app_dir_name_is_not_hidden() {
         assert!(!APP_DIR.starts_with('.'));
+    }
+
+    #[test]
+    fn legacy_dir_is_migrated_once() {
+        let root = std::env::temp_dir().join(format!("nibchat-legacy-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join(LEGACY_APP_DIR)).unwrap();
+        std::fs::write(root.join(LEGACY_APP_DIR).join("history.db"), b"x").unwrap();
+
+        // 老目录被搬到新目录
+        let moved = migrate_legacy_dir(&root);
+        assert_eq!(moved, root.join(APP_DIR));
+        assert!(moved.join("history.db").exists());
+        assert!(!root.join(LEGACY_APP_DIR).exists());
+
+        // 已经搬过就原地不动
+        assert_eq!(migrate_legacy_dir(&root), root.join(APP_DIR));
+
+        // 什么都没有时返回新目录（首次启动）
+        let fresh = root.join("empty");
+        std::fs::create_dir_all(&fresh).unwrap();
+        assert_eq!(migrate_legacy_dir(&fresh), fresh.join(APP_DIR));
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

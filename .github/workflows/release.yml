@@ -64,29 +64,29 @@ jobs:
         run: |
           $version = "${{ inputs.version }}"
           New-Item -ItemType Directory -Force -Path out | Out-Null
-          Copy-Item "src-tauri/target/release/litechat.exe" "out/LiteChat.exe"
+          Copy-Item "src-tauri/target/release/nibchat.exe" "out/NibChat.exe"
           # 便携版里也要带 PDF 引擎，否则解析 PDF 会报找不到
           Copy-Item "src-tauri/libs/pdfium.dll" "out/pdfium.dll"
           $note = @"
-          LiteChat $version 便携版
+          NibChat $version 便携版
 
-          用法：双击 LiteChat.exe，不需要安装。
+          用法：双击 NibChat.exe，不需要安装。
           系统要求：Windows 10/11，且已安装 Microsoft Edge WebView2 运行时
           （Win11 和打过更新的 Win10 一般已自带）。
 
-          配置文件、数据库、豆包登录态都写在 %USERPROFILE%\LiteChat 下，
+          配置文件、数据库、豆包登录态都写在 %USERPROFILE%\NibChat 下，
           换机器时把这整个目录拷走即可。
 
-          需要 PDF 解析时，pdfium.dll 必须和 LiteChat.exe 放在同一目录。
+          需要 PDF 解析时，pdfium.dll 必须和 NibChat.exe 放在同一目录。
           "@
           Set-Content -Path "out/使用说明.txt" -Value $note -Encoding UTF8
-          Compress-Archive -Path "out/*" -DestinationPath "LiteChat_${version}_windows_x64_portable.zip" -Force
+          Compress-Archive -Path "out/*" -DestinationPath "NibChat_${version}_windows_x64_portable.zip" -Force
 
       - name: 上传到 Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ inputs.version }}
-          name: LiteChat v${{ inputs.version }}
+          name: NibChat v${{ inputs.version }}
           draft: ${{ inputs.draft }}
           prerelease: ${{ inputs.prerelease }}
           fail_on_unmatched_files: false
@@ -95,9 +95,9 @@ jobs:
 
             | 文件 | 说明 |
             | --- | --- |
-            | `LiteChat_*_x64-setup.exe` | 安装引导版（推荐），会建开始菜单和桌面快捷方式 |
-            | `LiteChat_*_x64_en-US.msi` | MSI 安装包，适合批量部署 |
-            | `LiteChat_*_portable.zip` | 便携版，解压即用，不写注册表 |
+            | `NibChat_*_x64-setup.exe` | 安装引导版（推荐），会建开始菜单和桌面快捷方式 |
+            | `NibChat_*_x64_en-US.msi` | MSI 安装包，适合批量部署 |
+            | `NibChat_*_portable.zip` | 便携版，解压即用，不写注册表 |
 
             macOS 见同页的 `.dmg`（Apple Silicon 与 Intel 通用）。
 
@@ -108,7 +108,7 @@ jobs:
           files: |
             src-tauri/target/release/bundle/nsis/*.exe
             src-tauri/target/release/bundle/msi/*.msi
-            LiteChat_*_portable.zip
+            NibChat_*_portable.zip
 
   macos:
     name: macOS（通用 dmg）
@@ -150,7 +150,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ inputs.version }}
-          name: LiteChat v${{ inputs.version }}
+          name: NibChat v${{ inputs.version }}
           draft: ${{ inputs.draft }}
           prerelease: ${{ inputs.prerelease }}
           fail_on_unmatched_files: false

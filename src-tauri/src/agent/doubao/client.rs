@@ -341,7 +341,7 @@ impl Chat {
 
     fn consume(&mut self, event: &sse::Event, acc: &mut Acc) -> Vec<(bool, String)> {
         *acc.events.entry(event.name.clone()).or_insert(0) += 1;
-        if std::env::var("LITECHAT_DOUBAO_DEBUG").is_ok() {
+        if std::env::var("NIBCHAT_DOUBAO_DEBUG").is_ok() {
             let sample: String = event.data.chars().take(1200).collect();
             eprintln!("[doubao] {} {}", event.name, sample);
         }
@@ -505,14 +505,14 @@ mod tests {
     #[test]
     #[ignore]
     fn doubao_live_expert() {
-        let path = std::env::var("LITECHAT_DOUBAO_IDENTITY")
+        let path = std::env::var("NIBCHAT_DOUBAO_IDENTITY")
             .map(std::path::PathBuf::from)
             .unwrap_or_else(|_| {
                 let home = std::env::var("USERPROFILE")
                     .or_else(|_| std::env::var("HOME"))
                     .unwrap_or_default();
                 std::path::PathBuf::from(home)
-                    .join("LiteChat")
+                    .join("NibChat")
                     .join(super::super::identity::FILE_NAME)
             });
         let identity = Identity::load(&path).expect("登录态应能读取");
@@ -579,14 +579,14 @@ mod tests {
     #[test]
     #[ignore]
     fn doubao_live_capability_note() {
-        let path = std::env::var("LITECHAT_DOUBAO_IDENTITY")
+        let path = std::env::var("NIBCHAT_DOUBAO_IDENTITY")
             .map(std::path::PathBuf::from)
             .unwrap_or_else(|_| {
                 let home = std::env::var("USERPROFILE")
                     .or_else(|_| std::env::var("HOME"))
                     .unwrap_or_default();
                 std::path::PathBuf::from(home)
-                    .join("LiteChat")
+                    .join("NibChat")
                     .join(super::super::identity::FILE_NAME)
             });
         let identity = Identity::load(&path).expect("登录态应能读取");
@@ -612,14 +612,14 @@ mod tests {
     #[test]
     #[ignore]
     fn doubao_live_citation() {
-        let path = std::env::var("LITECHAT_DOUBAO_IDENTITY")
+        let path = std::env::var("NIBCHAT_DOUBAO_IDENTITY")
             .map(std::path::PathBuf::from)
             .unwrap_or_else(|_| {
                 let home = std::env::var("USERPROFILE")
                     .or_else(|_| std::env::var("HOME"))
                     .unwrap_or_default();
                 std::path::PathBuf::from(home)
-                    .join("LiteChat")
+                    .join("NibChat")
                     .join(super::super::identity::FILE_NAME)
             });
         let identity = Identity::load(&path).expect("登录态应能读取");
@@ -651,14 +651,14 @@ mod tests {
     #[test]
     #[ignore]
     fn doubao_live_probe() {
-        let path = std::env::var("LITECHAT_DOUBAO_IDENTITY")
+        let path = std::env::var("NIBCHAT_DOUBAO_IDENTITY")
             .map(std::path::PathBuf::from)
             .unwrap_or_else(|_| {
                 let home = std::env::var("USERPROFILE")
                     .or_else(|_| std::env::var("HOME"))
                     .unwrap_or_default();
                 std::path::PathBuf::from(home)
-                    .join("LiteChat")
+                    .join("NibChat")
                     .join(super::super::identity::FILE_NAME)
             });
 

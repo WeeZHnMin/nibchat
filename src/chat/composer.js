@@ -307,7 +307,7 @@ export function initComposer({
     const busy = composer.classList.contains("is-busy");
     const rendered = appendMessage(message, { pending: busy });
     window.dispatchEvent(
-      new CustomEvent("litechat:send", { detail: { text, files, message, rendered } }),
+      new CustomEvent("nibchat:send", { detail: { text, files, message, rendered } }),
     );
     input.focus();
     return rendered;

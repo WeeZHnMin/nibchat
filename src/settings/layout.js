@@ -44,7 +44,7 @@ export function settingsViewHtml() {
       <section class="settings-section">
         <div class="settings-section-head">
           <h2>全局快捷键</h2>
-          <p>LiteChat 在后台或托盘时同样有效。</p>
+          <p>NibChat 在后台或托盘时同样有效。</p>
         </div>
         <div class="settings-card">${shortcutRows}</div>
         <p class="settings-error" id="shortcut-error" role="status" hidden></p>
@@ -174,7 +174,7 @@ export function settingsViewHtml() {
                 <span class="mcp-step-num">1</span>
                 <div>
                   <p><strong>先理解一件事</strong></p>
-                  <p>MCP 服务不是「普通的命令行程序」。普通程序跑完就退出；MCP 服务要一直挂着，通过标准输入输出跟 LiteChat 收发消息。</p>
+                  <p>MCP 服务不是「普通的命令行程序」。普通程序跑完就退出；MCP 服务要一直挂着，通过标准输入输出跟 NibChat 收发消息。</p>
                   <p class="mcp-compare">
                     <code>my_exam.exe -upload a.txt</code> <span>← 普通程序，跑完退出，不能直接填</span><br />
                     <code>my_exam-mcp.exe</code> <span>← MCP 服务，一直等待指令，可以填</span>

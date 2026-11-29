@@ -19,6 +19,6 @@
     <ellipse cx="480" cy="270" rx="190" ry="70" transform="rotate(45 480 270)"/>
   </g>
   <circle cx="480" cy="270" r="30" fill="#fff"/>
-  <text x="480" y="455" fill="#fff" font-family="Segoe UI, sans-serif" font-size="46" text-anchor="middle">LiteChat</text>
+  <text x="480" y="455" fill="#fff" font-family="Segoe UI, sans-serif" font-size="46" text-anchor="middle">NibChat</text>
   <text x="480" y="502" fill="#fff" fill-opacity=".75" font-family="Segoe UI, sans-serif" font-size="20" text-anchor="middle" letter-spacing="5">RICH MESSAGE PREVIEW</text>
 </svg>

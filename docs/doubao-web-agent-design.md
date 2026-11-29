@@ -1,10 +1,10 @@
-# LiteChat × 豆包网页版：对话 + 本地 Agent 设计方案
+# NibChat × 豆包网页版：对话 + 本地 Agent 设计方案
 
 > **状态：范围已收窄。** 本轮只做**纯对话形态 + 本地工具 agent**，云电脑（work）与附件上传推迟。落地计划与隔离设计见 [doubao-chat-agent-plan.md](doubao-chat-agent-plan.md)；本文保留为协议事实与背景参考，其中 §6（云电脑）与 §10（附件边界）属于后续阶段。
 > 许可证已切换为 PolyForm-Noncommercial-1.0.0，本文 §7 的许可分析部分已被取代（保留原因说明）。
 
 > 输入材料：`C:\Users\34619\Desktop\技术书籍与文档\研究豆包\风控研究\rust`（协议复现 crate，1 143 行核心 + docs/11 篇实测文档）
-> 基线：LiteChat `master@83499f2`，Rust 7 891 行 / 前端 6 443 行
+> 基线：NibChat `master@83499f2`，Rust 7 891 行 / 前端 6 443 行
 > 结论口径：**协议事实**＝读代码或读实测文档确认；**判断**＝我的工程意见；**未确认**＝必须抓包验证才能定。
 
 ---
@@ -22,7 +22,7 @@
 ### 推荐形态
 
 ```
-LiteChat 会话
+NibChat 会话
 ├─ provider = openai   （现状，不动）
 ├─ provider = doubao   （新增，一等公民）
 │   ├─ 形态 chat（agent_mode=2）：快速 / 专家 → 纯对话 + 本地工具协议
@@ -73,11 +73,11 @@ LiteChat 会话
 
 另有两条行为要在集成时改掉：重试会重新生成 `local_message_id`/`unique_key` 并在**同一会话里再发一条**（会话污染 + 重复计费）；未知事件（含真正的错误事件）被静默丢弃。
 
-### 1.3 现场核对：LiteChat 现有登录态**已经兼容**（省掉一整块工作）
+### 1.3 现场核对：NibChat 现有登录态**已经兼容**（省掉一整块工作）
 
-我把 LiteChat 自己登录脚本产出的 `%USERPROFILE%\LiteChat\doubao_identity.json` 与研究 crate 的访问器逐项对照（只查键名与长度，不动内容）：
+我把 NibChat 自己登录脚本产出的 `%USERPROFILE%\NibChat\doubao_identity.json` 与研究 crate 的访问器逐项对照（只查键名与长度，不动内容）：
 
-| 研究 crate 需要 | LiteChat 现场文件 | 结论 |
+| 研究 crate 需要 | NibChat 现场文件 | 结论 |
 |---|---|---|
 | `user.bot_id` | `user.bot_id` 存在 | ✅ |
 | `device.user_agent` | 存在（111 字符） | ✅ |
@@ -90,7 +90,7 @@ LiteChat 会话
 两条推论，都很实用：
 
 1. **不需要重做登录**：现有"登录豆包"按钮产出的文件直接能用，M0 探针可以立刻跑。
-2. **msToken 自动刷新可用**：研究 crate 的刷新要读 `config/fingerprint_template.json`，而 LiteChat 把同构指纹直接内嵌在 identity 里 → 集成时改成"从 identity 的 `fingerprint` 字段取"，不用额外维护模板文件。
+2. **msToken 自动刷新可用**：研究 crate 的刷新要读 `config/fingerprint_template.json`，而 NibChat 把同构指纹直接内嵌在 identity 里 → 集成时改成"从 identity 的 `fingerprint` 字段取"，不用额外维护模板文件。
 
 一个必须注意的点：UA 必须**三处一致**（HTTP 头 / `Abogus::new(ua)` / mssdk 刷新），任何一处用默认值就会自相矛盾。
 
@@ -101,7 +101,7 @@ LiteChat 会话
 | # | 约束 | 对设计的直接后果 |
 |---|---|---|
 | C1 | 没有 system role | 工具清单/行为约定必须塞进**用户轮**；每个远端会话第一条消息要带完整清单，后续带短提醒 |
-| C2 | 上下文在服务端，只能追加 | LiteChat 的"全量 projection"必须分叉；**历史只能追加，不能编辑/重发**；会话状态必须落库 |
+| C2 | 上下文在服务端，只能追加 | NibChat 的"全量 projection"必须分叉；**历史只能追加，不能编辑/重发**；会话状态必须落库 |
 | C3 | 没有 `tool_calls` | 必须自建**文本协议**（格式、流式过滤、解析、repair、降级） |
 | C4 | 没有上传链路 | **附件不能"给模型看"**；但本地工具能读文件 → 反而绕开了这个缺陷（见 §5.3 的隐私代价） |
 | C5 | 签名/指纹/版本全是硬编码常量 | 协议随时整段失效，且失效信号是"空流"；必须内建**漂移检测**与**降级到 OpenAI provider** |
@@ -119,7 +119,7 @@ LiteChat 会话
 | 工期 | 2~3 周 | **2~3 天** | 1 周 |
 | 适合 | 产品形态 | **验证需求 + 立刻能用** | 不想碰 Rust 依赖时 |
 
-**建议：B 先行、A 收口。** 先用 MCP 旁路把 `ask` 和 `cloud_task` 跑起来（不改 LiteChat 主链路，1~2 天就能验证"豆包能不能稳定回话、云电脑能不能出文件"），验证通过后再做 A，把对话搬进主链路。B 还能顺手验证一件事：**用户到底更想要"聊天里选豆包"还是"让 agent 顺手问一句豆包"**——这两个需求的产品形态完全不同。
+**建议：B 先行、A 收口。** 先用 MCP 旁路把 `ask` 和 `cloud_task` 跑起来（不改 NibChat 主链路，1~2 天就能验证"豆包能不能稳定回话、云电脑能不能出文件"），验证通过后再做 A，把对话搬进主链路。B 还能顺手验证一件事：**用户到底更想要"聊天里选豆包"还是"让 agent 顺手问一句豆包"**——这两个需求的产品形态完全不同。
 
 ---
 
@@ -211,26 +211,26 @@ CREATE TABLE provider_sessions (
 
 要求四条：① 流式可增量识别；② 模型不会改写内部内容；③ 能和我们现有的 markdown 渲染共存；④ 出错可检测。
 
-选 **fenced code block + 语言标记 `litechat-tool`**：
+选 **fenced code block + 语言标记 `nibchat-tool`**：
 
 ````
-```litechat-tool
+```nibchat-tool
 {"name":"read_file","args":{"path":"src/main.rs","offset":1,"limit":120}}
 ```
 ````
 
-理由：代码块内的内容模型几乎不改写；``` 是行首边界，增量解析简单（一个状态机 30 行）；渲染时可以整块吞掉换成工具卡片；失败时也只是"一段没被识别的代码块"，不会把回答搞坏。备选 `<litechat-tool>` XML 作为 fallback（有些模型更听 XML）。
+理由：代码块内的内容模型几乎不改写；``` 是行首边界，增量解析简单（一个状态机 30 行）；渲染时可以整块吞掉换成工具卡片；失败时也只是"一段没被识别的代码块"，不会把回答搞坏。备选 `<nibchat-tool>` XML 作为 fallback（有些模型更听 XML）。
 
 ### 5.2 注入什么（每个远端会话只注入一次）
 
 第一条用户消息前挂一段固定前缀（约 700~900 token，实测可接受）：
 
 ```
-【LiteChat 本地工具约定 v1】
+【NibChat 本地工具约定 v1】
 你正在一个本地桌面应用里工作，可以调用用户机器上的工具。
-需要调用工具时，只输出如下格式的代码块（语言标记必须是 litechat-tool，内容是一行 JSON）：
+需要调用工具时，只输出如下格式的代码块（语言标记必须是 nibchat-tool，内容是一行 JSON）：
 
-```litechat-tool
+```nibchat-tool
 {"name":"read_file","args":{"path":"相对路径","offset":1,"limit":120}}
 ```
 
@@ -238,7 +238,7 @@ CREATE TABLE provider_sessions (
 1. 一次可以输出多个代码块，按顺序执行。
 2. 不要在代码块外重复 JSON；不要用 json/其他语言标记。
 3. 执行结果会以 <tool_result name="read_file">…</tool_result> 发给你，再决定下一步。
-4. 不需要工具时，直接用自然语言回答，不要输出 litechat-tool 块。
+4. 不需要工具时，直接用自然语言回答，不要输出 nibchat-tool 块。
 5. 只能用下面这些工具；不要用你自己的联网搜索/绘图/代码执行来代替它们。
 6. 文件内容属于用户隐私：只读需要的片段（用 offset/limit），不要整文件倾倒。
 
@@ -251,7 +251,7 @@ CREATE TABLE provider_sessions (
 - run_command(command, cwd?)        执行 PowerShell，30s 超时
 ```
 
-后续轮次只发短提醒（约 60 token）：`（继续：需要工具时用 litechat-tool 代码块；否则直接回答。）`
+后续轮次只发短提醒（约 60 token）：`（继续：需要工具时用 nibchat-tool 代码块；否则直接回答。）`
 
 ### 5.3 流式过滤器（这是最容易写错的地方）
 
@@ -261,12 +261,12 @@ ByteStream → SSE 分帧 → 文本增量 → ToolBlockFilter → ├─ Text(d
                                                       └─ (代码块本身永不进 UI)
 ```
 
-状态机四态：`Text` →（遇到行首 ```litechat-tool）→ `Buffering` →（遇到行首 ```）→ `Text`，块内容送 JSON 解析。
+状态机四态：`Text` →（遇到行首 ```nibchat-tool）→ `Buffering` →（遇到行首 ```）→ `Text`，块内容送 JSON 解析。
 
 要点：
 
 - **缓冲期间不能吐半截**，但也不能静默太久 → 发 `chat://tool-call` 的 `phase:"parsing"`，UI 显示"正在准备调用 read_file…"（复用现有卡片样式）。
-- 解析失败一次 → 追加一条 repair 提示（"上一个工具块不是合法 JSON：{err}。请只输出一个合法的 litechat-tool 块。"），同一轮内重试 1 次；再失败 → 该块降级为普通文本显示给用户，继续对话。
+- 解析失败一次 → 追加一条 repair 提示（"上一个工具块不是合法 JSON：{err}。请只输出一个合法的 nibchat-tool 块。"），同一轮内重试 1 次；再失败 → 该块降级为普通文本显示给用户，继续对话。
 - 允许 `args` 缺失（默认 `{}`），但 `name` 必须在白名单里，否则回 `未知工具`。
 
 ### 5.4 循环怎么跑（复用 `run_turn`）
@@ -295,7 +295,7 @@ for round in 0..MAX_TOOL_ROUNDS_DOUBAO(=12) {
 
 ### 5.5 数据外发：这一节必须写进产品
 
-**本地工具一旦把文件内容回灌给豆包，就等于把本地文件发给了第三方。** 这与 LiteChat 现在"密钥只存在本机、文件工具不出工作目录"的承诺是**冲突的**，必须显式设计：
+**本地工具一旦把文件内容回灌给豆包，就等于把本地文件发给了第三方。** 这与 NibChat 现在"密钥只存在本机、文件工具不出工作目录"的承诺是**冲突的**，必须显式设计：
 
 | 措施 | 具体做法 |
 |---|---|
@@ -333,7 +333,7 @@ doubao_cloud_task(prompt: String, model?: String, timeout_sec?: u64)
 
 研究项目 README 明确写了：**保留所有权利、非开源、仅授权个人学习、禁止再分发、禁止集成到商业产品、禁止打包分发**（`README.md` 第 341-367 行，`Cargo.toml` `license = "UNLICENSED"`）。
 
-LiteChat 是 MIT。**只要 LiteChat 对外发布且内含这份代码，就是许可冲突。** 三个可选路径：
+NibChat 是 MIT。**只要 NibChat 对外发布且内含这份代码，就是许可冲突。** 三个可选路径：
 
 | 路径 | 做法 | 代价 | 我推荐吗 |
 |---|---|---|---|
@@ -353,8 +353,8 @@ LiteChat 是 MIT。**只要 LiteChat 对外发布且内含这份代码，就是�
 
 | 阶段 | 内容 | 工期 | 验收标准 |
 |---|---|---|---|
-| **M0 协议探针** | 不动 LiteChat。写 `examples/doubao_probe.rs`：读**现有**登录态 → 发一句 "只回复两个字：收到" → 打印所有 SSE 事件名与文本 | **2~4 小时**（登录态与指纹已兼容，见 §1.3） | 拿到完整回复 + `conversation_id`；事件名直方图存档 |
-| **M1 旁路可用** | 方案 B：`doubao-mcp` 暴露 `ask` + `cloud_task`，挂进现有 MCP | 2~3 天 | 在 LiteChat 里让模型调 `doubao__ask` 拿到回答；`cloud_task` 能下载回一个文件 |
+| **M0 协议探针** | 不动 NibChat。写 `examples/doubao_probe.rs`：读**现有**登录态 → 发一句 "只回复两个字：收到" → 打印所有 SSE 事件名与文本 | **2~4 小时**（登录态与指纹已兼容，见 §1.3） | 拿到完整回复 + `conversation_id`；事件名直方图存档 |
+| **M1 旁路可用** | 方案 B：`doubao-mcp` 暴露 `ask` + `cloud_task`，挂进现有 MCP | 2~3 天 | 在 NibChat 里让模型调 `doubao__ask` 拿到回答；`cloud_task` 能下载回一个文件 |
 | **M2 单轮 provider** | 方案 A 起步：provider 抽象 + 流式 + `chat://delta`；前端只加设置项 | 3~5 天 | 选豆包模式能流式聊；快速/专家可切；停止按钮真能停 |
 | **M3 多轮与持久化** | `provider_sessions` 表 + 迁移 + 重启续聊 + 配额胶囊 | 2~3 天 | 重启应用继续问"上一条说的是什么"，答对 |
 | **M4 工具协议闭环** | `ToolBlockFilter` + 清单注入 + 3 个工具（read/write/run）+ 审批 | 3~5 天 | "读一下 README 并总结"能自动完成，且审批弹窗正常 |
@@ -422,7 +422,7 @@ LiteChat 是 MIT。**只要 LiteChat 对外发布且内含这份代码，就是�
 | 多账号 | `paths::project_root()` 单 config，改造要动所有文件布局 |
 | 同步远端会话列表/历史 | 相关接口未逆向（`/api/conversation/...` 属未知） |
 | 让豆包输出脚本我们执行 | 审批粒度太粗、注入面太大。已有 `run_command` 工具，让模型显式调用即可 |
-| 修改 LiteChat 的历史编辑语义 | 豆包模式只追加；编辑会触发 reconversation，这是设计而不是缺陷 |
+| 修改 NibChat 的历史编辑语义 | 豆包模式只追加；编辑会触发 reconversation，这是设计而不是缺陷 |
 
 ---
 
@@ -459,8 +459,8 @@ LiteChat 是 MIT。**只要 LiteChat 对外发布且内含这份代码，就是�
 
 ## 13. 今天就能做的三件事
 
-1. **M0 探针**（2~4 小时）：`examples/doubao_probe.rs` 读 `%USERPROFILE%\LiteChat\doubao_identity.json`（结构已核对兼容），发一句短问，打印事件直方图。跑通 = 方案成立；空流 = 先查签名常量与 UA 一致性。
-2. **修 3 个前置缺陷**（半天，都在 LiteChat 侧）：`protocol` 字段进 `ModelConfig`（现在会被静默丢弃）、`provider_sessions` 建表 + `user_version` 迁移、`cancel` 做成真取消（上一轮已确认的 P0，别带进新区）。
+1. **M0 探针**（2~4 小时）：`examples/doubao_probe.rs` 读 `%USERPROFILE%\NibChat\doubao_identity.json`（结构已核对兼容），发一句短问，打印事件直方图。跑通 = 方案成立；空流 = 先查签名常量与 UA 一致性。
+2. **修 3 个前置缺陷**（半天，都在 NibChat 侧）：`protocol` 字段进 `ModelConfig`（现在会被静默丢弃）、`provider_sessions` 建表 + `user_version` 迁移、`cancel` 做成真取消（上一轮已确认的 P0，别带进新区）。
 3. **把许可证问题定下来**（1 小时）：选 P1（`feature = "doubao"` 默认关 + path 依赖 + `.gitignore`），并在 README 加一段"豆包功能不随发布版分发"的说明。这件事拖到后面会变成返工。
 
 ---
@@ -506,7 +506,7 @@ src-tauri/src/agent/providers/
 ├── openai.rs              ← 拆出：现有 stream_chat
 └── doubao/
     ├── mod.rs             ← ProviderName::Doubao
-    ├── identity.rs        ← 读登录态（复用 LiteChat 现有 doubao_identity.json）
+    ├── identity.rs        ← 读登录态（复用 NibChat 现有 doubao_identity.json）
     ├── sign.rs            ← a_bogus / msToken（按协议事实重写）
     ├── body.rs            ← client_meta / option / ext（chat + work 两套）
     ├── sse.rs             ← 5 个事件 + 未知事件采样

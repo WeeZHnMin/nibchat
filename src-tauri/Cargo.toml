@@ -1,8 +1,8 @@
 [package]
-name = "litechat"
+name = "nibchat"
 version = "0.1.0"
 description = "A lightweight chat shell"
-authors = ["LiteChat"]
+authors = ["NibChat"]
 edition = "2021"
 license = "PolyForm-Noncommercial-1.0.0"
 

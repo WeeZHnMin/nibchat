@@ -1,4 +1,4 @@
-# LiteChat 项目全景梳理
+# NibChat 项目全景梳理
 
 > 生成时间：2026-11-29 · 基线：`master@83499f2`（工作区干净，39 个提交）
 > 方法：入口与关键路径逐行阅读 + 全量模块分工梳理 + `cargo test` / `pnpm build` 实跑。
@@ -15,7 +15,7 @@
 | 规模 | 约 1.43 万行源码；前端最大单文件 `chat/composer.js`（618 行）、后端最大 `tools/mcp/files.rs`（1 183 行） |
 | 质量基线 | `cargo test` 166 通过 / 0 失败（1.5 s）**【已核实】**；`pnpm build` 成功但主 chunk 604 KB 有体积告警 **【已核实】**；**无前端测试、无 lint 配置、无 CI** |
 | 发布形态 | 本机只有 `target/debug` 产物，**从未在本机打过 release 包** **【已核实】** |
-| 数据现状 | 活跃数据在 `%USERPROFILE%\LiteChat\`（history.db 6.3 MB + WAL 1.5 MB）；仓库内 `.litechat/` 是迁移前的旧数据（已被 gitignore） **【已核实】** |
+| 数据现状 | 活跃数据在 `%USERPROFILE%\NibChat\`（history.db 6.3 MB + WAL 1.5 MB）；仓库内 `.nibchat/` 是迁移前的旧数据（已被 gitignore） **【已核实】** |
 | 一句话评价 | 架构分层清楚、注释质量高、单测密度罕见地好；**但"最后 5% 的接线"存在多处断点**，且有 3 个必现的用户可见缺陷 |
 
 **三条最重要的结论**
@@ -45,8 +45,8 @@
 │   app/     路径 · SQLite · 快捷键 · 托盘 · 剪贴板    │
 └───────────────┬───────────────────────────────────┘
                 │
-   %USERPROFILE%\LiteChat\  ← history.db / models.json / permissions.json
-        ↑ 可用 LITECHAT_CONFIG_DIR 覆盖
+   %USERPROFILE%\NibChat\  ← history.db / models.json / permissions.json
+        ↑ 可用 NIBCHAT_CONFIG_DIR 覆盖
 ```
 
 - **窗口**：540×666，`decorations:false` + `transparent:true` + `shadow:false`，标题栏全自绘（圆角/阴影 CSS 模拟）。关闭按钮被改写为"隐藏到托盘"，**没有真正的退出按钮**（只能托盘右键退出）。
@@ -108,7 +108,7 @@
 ```
 ① 输入 Enter                composer.js:428  快照 text/files → 清空 UI → 本地先渲染用户气泡
 ② 组装 parts                composer.js:212  text / image(base64) / file(先 save_attachment 拿路径) / folder(import_folder)
-③ 广播 litechat:send        composer.js:300 → main.js:126
+③ 广播 nibchat:send        composer.js:300 → main.js:126
 ④ 判定插话还是新请求        main.js:133     runner.hasActiveStream() ? queue_user_input : runner.send
 ⑤ 先落库再请求              conversation.js:99  history.record → append_message（后端从 DB 读，不接受 messages 参数）
 ⑥ 挂 6 个监听               conversation.js:168  reasoning / tool-call / input-accepted / delta / done / error
@@ -205,7 +205,7 @@
 
 ### 6.1 落盘位置（`paths.rs:23-33`）
 
-优先级：`LITECHAT_CONFIG_DIR` → `%USERPROFILE%\LiteChat` → Tauri `app_config_dir`。
+优先级：`NIBCHAT_CONFIG_DIR` → `%USERPROFILE%\NibChat` → Tauri `app_config_dir`。
 
 | 文件 | 内容 | 敏感度 |
 |---|---|---|
@@ -231,10 +231,10 @@ INDEX messages_conversation_index(conversation_id, created_at)
 
 ### 6.3 现场数据（本机实测）**【已核实】**
 
-- 活跃库：`%USERPROFILE%\LiteChat\history.db` 6 344 704 B，WAL 1 545 032 B（说明 WAL 从未 checkpoint 到 0）。
+- 活跃库：`%USERPROFILE%\NibChat\history.db` 6 344 704 B，WAL 1 545 032 B（说明 WAL 从未 checkpoint 到 0）。
 - `models.json` 里多出一个当前代码**不认识的字段** `"protocol": "doubao"`（`ModelConfig` 结构体没有这个字段，serde 默认忽略，下次保存即消失）——这是"豆包协议"方向的遗留标记。
 - `permissions.json`：`mode: "ask"`，`alwaysAllowed: ["shell__delete_files"]`（用户曾勾过"删除不再询问"）。
-- 仓库内 `.litechat/` 是旧数据（含一份 6 MB 历史库、两个 PDF、以及一份**带明文的旧 apiKey**）。已被 gitignore，可安全删除。
+- 仓库内 `.nibchat/` 是旧数据（含一份 6 MB 历史库、两个 PDF、以及一份**带明文的旧 apiKey**）。已被 gitignore，可安全删除。
 
 ---
 
@@ -303,7 +303,7 @@ INDEX messages_conversation_index(conversation_id, created_at)
 
 | # | 内容 |
 |---|---|
-| P2-1 | **README 已漂移**：仍写数据在 `.litechat/`（实际已迁到 `%USERPROFILE%\LiteChat`）；工具表只列 9/17 个；**完全没提豆包登录**（今天刚上的功能） |
+| P2-1 | **README 已漂移**：仍写数据在 `.nibchat/`（实际已迁到 `%USERPROFILE%\NibChat`）；工具表只列 9/17 个；**完全没提豆包登录**（今天刚上的功能） |
 | P2-2 | 样式零令牌：全项目只有 1 处 `var(--…)`；暗色模式靠 `@media (prefers-color-scheme: dark)` 里 142 行"逐选择器重写"；字号 9–19 px 混用、圆角 15 种值 |
 | P2-3 | 无 lint / 无前端测试 / 无 CI；`cargo test` 166 个但**没有任何前端测试**覆盖那两个 P0 |
 | P2-4 | 复杂度热点：`chat.js` 的 `createAssistantStream`（283 行闭包管 6 种状态）、`chat.rs::run_turn`（144 行 5 个关注点）、`files.rs`（1 183 行）、`layout.js`（HTML + 60 行业务教程 + 两份重复常量） |

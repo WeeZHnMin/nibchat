@@ -191,7 +191,7 @@ export function createConversationRunner({
         stream.showToolCall(event.payload);
         const name = event.payload?.name;
         if (name === "add_mcp_server" || name === "remove_mcp_server") {
-          window.dispatchEvent(new CustomEvent("litechat:mcp-changed"));
+          window.dispatchEvent(new CustomEvent("nibchat:mcp-changed"));
         }
       }),
     );

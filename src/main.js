@@ -146,7 +146,7 @@ function startNewChat() {
   composer.focus();
 }
 
-window.addEventListener("litechat:send", async (event) => {
+window.addEventListener("nibchat:send", async (event) => {
   const { message, rendered } = event.detail;
   if (!window.__TAURI_INTERNALS__) {
     void history.record(message);
@@ -160,7 +160,7 @@ window.addEventListener("litechat:send", async (event) => {
   void runner.send(message, rendered);
 });
 
-window.liteChat = {
+window.nibChat = {
   appendMessage(message) {
     const rendered = renderMessage(message);
     void history.record(message);

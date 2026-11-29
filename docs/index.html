@@ -3,26 +3,26 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>LiteChat — 轻量桌面 AI 助手</title>
+    <title>NibChat — 轻量桌面 AI 助手</title>
     <meta
       name="description"
-      content="LiteChat 是一个常驻托盘的桌面 AI 助手：接入任意 OpenAI 兼容接口，也能直接聊网页版豆包；自带本地文件与命令行工具，支持 MCP，数据全部留在本机。"
+      content="NibChat 是一个常驻托盘的桌面 AI 助手：接入任意 OpenAI 兼容接口，也能直接聊网页版豆包；自带本地文件与命令行工具，支持 MCP，数据全部留在本机。"
     />
     <meta name="theme-color" content="#0b0c0d" />
     <meta name="robots" content="index,follow" />
-    <link rel="canonical" href="https://weezhnmin.github.io/litechat/" />
+    <link rel="canonical" href="https://weezhnmin.github.io/nibchat/" />
     <link
       rel="icon"
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%230b0c0d'/%3E%3Cpath d='M20 18h6v22h18v6H20z' fill='%237ee0b8'/%3E%3C/svg%3E"
     />
-    <meta property="og:title" content="LiteChat — 轻量桌面 AI 助手" />
+    <meta property="og:title" content="NibChat — 轻量桌面 AI 助手" />
     <meta
       property="og:description"
       content="Tauri 2 + 原生 JavaScript。接入任意 OpenAI 兼容接口与网页版豆包，自带本地工具、MCP、附件解析。"
     />
     <meta property="og:image" content="screenshots/chat.png" />
     <meta property="og:type" content="website" />
-    <meta property="og:url" content="https://weezhnmin.github.io/litechat/" />
+    <meta property="og:url" content="https://weezhnmin.github.io/nibchat/" />
     <script>
       // 只有脚本确实跑起来了，才让 .reveal 元素初始隐藏
       document.documentElement.classList.add("js");
@@ -955,7 +955,7 @@
             <rect width="64" height="64" rx="16" fill="#131516" stroke="#24282a" />
             <path d="M20 18h6v22h18v6H20z" fill="#7ee0b8" />
           </svg>
-          LiteChat
+          NibChat
         </a>
         <nav class="nav-links" id="nav-links">
           <a href="#features">特性</a>
@@ -966,7 +966,7 @@
           <a href="#download">下载</a>
         </nav>
         <button class="menu-btn" id="menu-btn" aria-label="展开菜单" aria-expanded="false">☰</button>
-        <a class="nav-cta" href="https://github.com/WeeZHnMin/litechat" target="_blank" rel="noreferrer">
+        <a class="nav-cta" href="https://github.com/WeeZHnMin/nibchat" target="_blank" rel="noreferrer">
           <svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
             <path
               d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.4 7.4 0 0 1 2-.27c.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"
@@ -997,7 +997,7 @@
                   <path d="M2 13h12v2H2z" />
                 </svg>
               </a>
-              <a class="btn btn-ghost" href="https://github.com/WeeZHnMin/litechat" target="_blank" rel="noreferrer">
+              <a class="btn btn-ghost" href="https://github.com/WeeZHnMin/nibchat" target="_blank" rel="noreferrer">
                 查看源码
               </a>
             </div>
@@ -1011,8 +1011,8 @@
           </div>
 
           <div class="window">
-            <div class="window-bar"><i></i><i></i><i></i><span>LiteChat</span></div>
-            <img src="screenshots/chat.png" alt="LiteChat 聊天界面" width="540" height="666" />
+            <div class="window-bar"><i></i><i></i><i></i><span>NibChat</span></div>
+            <img src="screenshots/chat.png" alt="NibChat 聊天界面" width="540" height="666" />
           </div>
         </div>
       </div>
@@ -1098,7 +1098,7 @@
                 </svg>
                 本地历史
               </h3>
-              <p>SQLite 保存全部会话，重启接着聊。数据库就在 <code>%USERPROFILE%\LiteChat</code> 下。</p>
+              <p>SQLite 保存全部会话，重启接着聊。数据库就在 <code>%USERPROFILE%\NibChat</code> 下。</p>
             </article>
 
             <article class="card reveal">
@@ -1170,7 +1170,7 @@
           <div class="section-head reveal">
             <h2>把网页版豆包，变成你电脑上的智能体</h2>
             <p>
-              豆包平时只能在浏览器里回答问题。LiteChat 自己实现了豆包网页端的签名与流式协议，
+              豆包平时只能在浏览器里回答问题。NibChat 自己实现了豆包网页端的签名与流式协议，
               于是<b>同一个模型可以被本地的文件、命令和 MCP 工具驱动</b>——
               不用 API Key，不用中转服务，扫一次码就能开始。
             </p>
@@ -1181,7 +1181,7 @@
               <div class="window-bar"><i></i><i></i><i></i><span>登录豆包</span></div>
               <img
                 src="screenshots/豆包登录功能.png"
-                alt="在 LiteChat 设置页登录网页版豆包"
+                alt="在 NibChat 设置页登录网页版豆包"
                 loading="lazy"
               />
             </div>
@@ -1191,7 +1191,7 @@
               <p class="lede" style="margin-bottom: 0">
                 大部分"让 AI 操作电脑"的项目，会往安装包里塞一个无头浏览器去驱动网页：
                 体积立刻上百兆，还得常驻一个浏览器进程，慢、吃内存，也更容易被风控盯上。
-                LiteChat 没那么干。
+                NibChat 没那么干。
               </p>
               <ul class="compare">
                 <li class="bad">
@@ -1236,7 +1236,7 @@
               <h4>扫码登录一次</h4>
               <p>
                 设置页点「登录豆包」，在弹出的浏览器里扫码。登录态只写在本机
-                <code>%USERPROFILE%\LiteChat</code> 下，随时可以退出。
+                <code>%USERPROFILE%\NibChat</code> 下，随时可以退出。
               </p>
             </li>
             <li class="step reveal">
@@ -1250,13 +1250,13 @@
               <h4>它申请用工具</h4>
               <p>
                 需要读你的文件时，豆包不再空口回答，而是输出一个
-                <code>litechat-tool</code> 代码块，写明工具名和参数。
+                <code>nibchat-tool</code> 代码块，写明工具名和参数。
               </p>
             </li>
             <li class="step reveal">
               <h4>本地执行并回传</h4>
               <p>
-                LiteChat 在你这台机器上执行，把结果回灌给它，豆包接着推理。
+                NibChat 在你这台机器上执行，把结果回灌给它，豆包接着推理。
                 一轮对话最多 20 次往返，中途随时可以停。
               </p>
             </li>
@@ -1298,8 +1298,8 @@
             <div class="window reveal">
               <div class="window-bar"><i></i><i></i><i></i><span>网页版豆包 · 专家模式</span></div>
               <img
-                src="screenshots/网页版豆包集成到LiteChat.png"
-                alt="在 LiteChat 里使用网页版豆包，显示思考过程与参考来源"
+                src="screenshots/网页版豆包集成到NibChat.png"
+                alt="在 NibChat 里使用网页版豆包，显示思考过程与参考来源"
               />
             </div>
           </div>
@@ -1430,15 +1430,15 @@ pnpm tauri build</pre>
             <p>发布包由 GitHub Actions 自动构建，全部为未签名构建。</p>
           </div>
           <div class="download">
-            <a class="dl reveal" href="https://github.com/WeeZHnMin/litechat/releases" target="_blank" rel="noreferrer">
+            <a class="dl reveal" href="https://github.com/WeeZHnMin/nibchat/releases" target="_blank" rel="noreferrer">
               <strong>Windows · 安装版</strong>
               <span>setup.exe，建快捷方式、可卸载</span>
             </a>
-            <a class="dl reveal" href="https://github.com/WeeZHnMin/litechat/releases" target="_blank" rel="noreferrer">
+            <a class="dl reveal" href="https://github.com/WeeZHnMin/nibchat/releases" target="_blank" rel="noreferrer">
               <strong>Windows · 便携版</strong>
               <span>解压即用，不写注册表</span>
             </a>
-            <a class="dl reveal" href="https://github.com/WeeZHnMin/litechat/releases" target="_blank" rel="noreferrer">
+            <a class="dl reveal" href="https://github.com/WeeZHnMin/nibchat/releases" target="_blank" rel="noreferrer">
               <strong>macOS · 通用 dmg</strong>
               <span>Apple Silicon 与 Intel 通用</span>
             </a>
@@ -1462,10 +1462,10 @@ pnpm tauri build</pre>
               </p>
             </div>
             <div style="display: flex; flex-wrap: wrap; gap: 12px">
-              <a class="btn btn-primary" href="https://github.com/WeeZHnMin/litechat/issues/new" target="_blank" rel="noreferrer">
+              <a class="btn btn-primary" href="https://github.com/WeeZHnMin/nibchat/issues/new" target="_blank" rel="noreferrer">
                 提一个 issue
               </a>
-              <a class="btn btn-ghost" href="https://github.com/WeeZHnMin/litechat/pulls" target="_blank" rel="noreferrer">
+              <a class="btn btn-ghost" href="https://github.com/WeeZHnMin/nibchat/pulls" target="_blank" rel="noreferrer">
                 看 PR
               </a>
             </div>
@@ -1484,7 +1484,7 @@ pnpm tauri build</pre>
                 包括内部商业流程、付费产品或服务。
               </p>
             </div>
-            <a class="btn btn-ghost" href="https://github.com/WeeZHnMin/litechat/blob/master/LICENSE" target="_blank" rel="noreferrer">
+            <a class="btn btn-ghost" href="https://github.com/WeeZHnMin/nibchat/blob/master/LICENSE" target="_blank" rel="noreferrer">
               阅读许可
             </a>
           </div>
@@ -1494,13 +1494,13 @@ pnpm tauri build</pre>
 
     <footer>
       <div class="wrap foot">
-        <span>© <span id="year">2026</span> LiteChat · 用 Tauri 2 与原生 JavaScript 写成</span>
+        <span>© <span id="year">2026</span> NibChat · 用 Tauri 2 与原生 JavaScript 写成</span>
         <span>
-          <a href="https://github.com/WeeZHnMin/litechat" target="_blank" rel="noreferrer">源码</a>
+          <a href="https://github.com/WeeZHnMin/nibchat" target="_blank" rel="noreferrer">源码</a>
           ·
-          <a href="https://github.com/WeeZHnMin/litechat/releases" target="_blank" rel="noreferrer">发布记录</a>
+          <a href="https://github.com/WeeZHnMin/nibchat/releases" target="_blank" rel="noreferrer">发布记录</a>
           ·
-          <a href="https://github.com/WeeZHnMin/litechat/issues" target="_blank" rel="noreferrer">反馈</a>
+          <a href="https://github.com/WeeZHnMin/nibchat/issues" target="_blank" rel="noreferrer">反馈</a>
         </span>
       </div>
     </footer>

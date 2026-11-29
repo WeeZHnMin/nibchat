@@ -265,7 +265,7 @@ export function initMcpSettings() {
     if (!view.hidden) void load();
   }).observe(view, { attributes: true, attributeFilter: ["hidden"] });
 
-  window.addEventListener("litechat:mcp-changed", () => void load());
+  window.addEventListener("nibchat:mcp-changed", () => void load());
 
   void load();
 

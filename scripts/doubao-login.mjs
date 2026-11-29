@@ -416,7 +416,7 @@ async function main() {
       captured: {
         a_bogus: '',
         msToken: xmst,
-        note: '由 LiteChat 登录脚本生成',
+        note: '由 NibChat 登录脚本生成',
         at: new Date().toISOString(),
       },
     };

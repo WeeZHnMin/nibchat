@@ -10,7 +10,7 @@ pub enum Chunk {
 }
 
 const FENCE: &str = "```";
-const TAG: &str = "litechat-tool";
+const TAG: &str = "nibchat-tool";
 
 #[derive(Default)]
 pub struct ToolFilter {
@@ -196,7 +196,7 @@ mod tests {
     fn extracts_one_tool_block_and_keeps_surrounding_text() {
         let out = run(&[
             "我先看下文件。\n",
-            "```litechat-tool\n{\"name\":\"read_file\",\"args\":{\"path\":\"a\"}}\n```\n",
+            "```nibchat-tool\n{\"name\":\"read_file\",\"args\":{\"path\":\"a\"}}\n```\n",
             "看完了。",
         ]);
         assert_eq!(texts(&out), "我先看下文件。\n看完了。");
@@ -217,9 +217,9 @@ mod tests {
     #[test]
     fn two_blocks_in_one_reply() {
         let out = run(&[
-            "```litechat-tool\n{\"name\":\"a\"}\n```\n",
+            "```nibchat-tool\n{\"name\":\"a\"}\n```\n",
             "中间",
-            "\n```litechat-tool\n{\"name\":\"b\"}\n```",
+            "\n```nibchat-tool\n{\"name\":\"b\"}\n```",
         ]);
         assert_eq!(blocks(&out), vec!["{\"name\":\"a\"}", "{\"name\":\"b\"}"]);
         assert_eq!(texts(&out), "中间\n");
@@ -227,7 +227,7 @@ mod tests {
 
     #[test]
     fn survives_byte_by_byte_streaming() {
-        let stream = "开头\n```litechat-tool\n{\"name\":\"read_file\"}\n```\n结尾";
+        let stream = "开头\n```nibchat-tool\n{\"name\":\"read_file\"}\n```\n结尾";
         let whole = run(&[stream]);
 
         let mut filter = ToolFilter::new();
@@ -244,7 +244,7 @@ mod tests {
 
     #[test]
     fn unfinished_block_is_returned_as_text() {
-        let out = run(&["看这里：\n```litechat-tool\n{\"name\":\"read_file\""]);
+        let out = run(&["看这里：\n```nibchat-tool\n{\"name\":\"read_file\""]);
         assert!(blocks(&out).is_empty());
         let text = texts(&out);
         assert!(text.contains("未") || text.contains("read_file"), "不能吞掉内容：{text}");
@@ -262,14 +262,14 @@ mod tests {
 
     #[test]
     fn block_at_very_start() {
-        let out = run(&["```litechat-tool\n{\"name\":\"x\"}\n```"]);
+        let out = run(&["```nibchat-tool\n{\"name\":\"x\"}\n```"]);
         assert_eq!(texts(&out), "");
         assert_eq!(blocks(&out), vec!["{\"name\":\"x\"}"]);
     }
 
     #[test]
     fn empty_block_is_reported_as_empty_string() {
-        let out = run(&["```litechat-tool\n```\n"]);
+        let out = run(&["```nibchat-tool\n```\n"]);
         assert_eq!(blocks(&out), vec![String::new()]);
     }
 }

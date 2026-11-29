@@ -4,13 +4,13 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}
 use tauri::App;
 
 pub fn setup(app: &App) -> Result<(), tauri::Error> {
-    let show = MenuItem::with_id(app, "show", "显示 LiteChat", true, None::<&str>)?;
+    let show = MenuItem::with_id(app, "show", "显示 NibChat", true, None::<&str>)?;
     let hide = MenuItem::with_id(app, "hide", "隐藏到托盘", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&show, &hide, &quit])?;
     TrayIconBuilder::new()
         .icon(app.default_window_icon().expect("window icon").clone())
-        .tooltip("LiteChat")
+        .tooltip("NibChat")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id.as_ref() {
