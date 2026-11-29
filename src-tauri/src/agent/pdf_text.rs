@@ -3,7 +3,12 @@ use std::sync::OnceLock;
 
 use pdfium_render::prelude::*;
 
+#[cfg(windows)]
 const DLL_NAME: &str = "pdfium.dll";
+#[cfg(target_os = "macos")]
+const DLL_NAME: &str = "libpdfium.dylib";
+#[cfg(all(unix, not(target_os = "macos")))]
+const DLL_NAME: &str = "libpdfium.so";
 
 const MAX_CHARS_PER_PAGE: usize = 20_000;
 

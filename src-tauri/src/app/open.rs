@@ -1,31 +1,58 @@
-use std::os::windows::process::CommandExt;
-use std::process::Command;
-
 use tauri::AppHandle;
 use tauri_plugin_opener::OpenerExt;
 
 /// 用系统默认程序打开链接。
 ///
 /// 放在后端而不是前端，是因为插件的 JS 调用失败时错误会被 UI 悄悄吞掉，
-/// 用户只看到"点了没反应"。这里两条路都试，失败时把原因返回给界面。
+/// 用户只看到"点了没反应"。这里插件失败后再直连系统，仍失败就把原因返回给界面。
 #[tauri::command]
 pub fn open_external(app: AppHandle, url: String) -> Result<(), String> {
     let target = checked_target(&url)?;
 
     match app.opener().open_url(&target, None::<&str>) {
         Ok(()) => Ok(()),
-        Err(error) => {
-            // 插件内部走的是 shell open，某些环境下会失败；直接交给系统更稳
-            let status = Command::new("cmd")
-                .raw_arg(format!("/C start \"\" \"{target}\""))
-                .status()
-                .map_err(|fallback| format!("打开失败：{error}；系统调用也失败：{fallback}"))?;
-            if status.success() {
-                Ok(())
-            } else {
-                Err(format!("打开失败：{error}；（cmd start 返回 {status}）"))
-            }
-        }
+        Err(error) => fallback(&error.to_string(), &target),
+    }
+}
+
+#[cfg(windows)]
+fn fallback(plugin_error: &str, target: &str) -> Result<(), String> {
+    use std::os::windows::process::CommandExt;
+    // raw_arg 才能把带 & 的 URL 原样交给 cmd
+    let status = std::process::Command::new("cmd")
+        .raw_arg(format!("/C start \"\" \"{target}\""))
+        .status()
+        .map_err(|error| format!("打开失败：{plugin_error}；系统调用也失败：{error}"))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!("打开失败：{plugin_error}；（cmd start 返回 {status}）"))
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn fallback(plugin_error: &str, target: &str) -> Result<(), String> {
+    let status = std::process::Command::new("open")
+        .arg(target)
+        .status()
+        .map_err(|error| format!("打开失败：{plugin_error}；open 也失败：{error}"))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!("打开失败：{plugin_error}；（open 返回 {status}）"))
+    }
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn fallback(plugin_error: &str, target: &str) -> Result<(), String> {
+    let status = std::process::Command::new("xdg-open")
+        .arg(target)
+        .status()
+        .map_err(|error| format!("打开失败：{plugin_error}；xdg-open 也失败：{error}"))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!("打开失败：{plugin_error}；（xdg-open 返回 {status}）"))
     }
 }
 
