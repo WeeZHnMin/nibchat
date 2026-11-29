@@ -92,7 +92,6 @@ impl Default for DoubaoConfig {
 }
 
 impl ModelConfig {
-    // 只有「配置写着 doubao」且「确实有豆包配置段」才算豆包，否则回退 openai。
     pub fn effective_protocol(&self) -> Protocol {
         match Protocol::parse(&self.protocol) {
             Some(Protocol::Doubao) if self.doubao.is_some() => Protocol::Doubao,

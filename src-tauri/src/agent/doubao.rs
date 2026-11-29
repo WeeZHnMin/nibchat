@@ -227,7 +227,6 @@ pub async fn doubao_login(app: AppHandle) -> Result<LoginState, String> {
     doubao_login_state(app)
 }
 
-// 游标必须一起清：换账号后旧游标指向的是别人的会话。
 #[tauri::command]
 pub fn doubao_logout(app: AppHandle) -> Result<LoginState, String> {
     let path = identity_path(&app)?;

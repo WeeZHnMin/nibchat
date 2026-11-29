@@ -603,7 +603,6 @@ export function initComposer({
       loadingModels = false;
     }
 
-    // 切到豆包时会把错过的对话补发过去，先算一下有多少
     let catchUp = null;
     if (protocol !== "doubao" && onCatchUpPreview) {
       try {

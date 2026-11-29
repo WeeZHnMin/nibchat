@@ -13,10 +13,8 @@ use crate::tools::mcp::McpManager;
 
 const PROVIDER: &str = "doubao";
 
-// 真正决定什么时候收工的是模型：不再输出工具块就结束，这只是兜底上限。
 const MAX_ROUNDS: usize = 20;
 
-// 轮间停顿，避免同账号连打触发风控。
 const MIN_INTERVAL_MS: u64 = 500;
 
 const MAX_CATCH_UP_MESSAGES: usize = 30;
@@ -203,7 +201,6 @@ async fn run(
         prompt.push_str(&tools::manifest());
         prompt.push_str("\n\n");
     } else {
-        // 老会话里还留着从前的系统提示（比如"不许联网"），每轮补一句把它压下去
         prompt.push_str(CAPABILITY_NOTE);
         prompt.push_str("\n\n");
     }
@@ -255,7 +252,6 @@ async fn run(
                 continue;
             }
 
-            // 同一组「工具 + 参数」重复调用没有意义，直接回提示，不再执行
             let signature = format!("{}({})", intent.name, intent.args);
             if seen.contains(&signature) {
                 results.push((
@@ -298,7 +294,6 @@ async fn run(
             continue;
         }
 
-        // 整轮都在重复同样的调用：说明模型卡住了，收工比继续烧额度好
         if executed == 0 {
             emit_delta(
                 &app,
@@ -343,7 +338,6 @@ async fn stream_round(
 ) -> Result<Vec<(String, String)>, String> {
     let mut filter = ToolFilter::new();
     let mut blocks: Vec<(String, String)> = Vec::new();
-    // 当前正在接收的工具块：id + 是否已经建过卡片 + 上次报告的字符数
     let mut open: Option<(String, bool, usize)> = None;
     let mut seq = 0usize;
 
@@ -358,7 +352,6 @@ async fn stream_round(
                         open = Some((id, false, 0));
                     }
                     Chunk::Progress(chars) => {
-                        // 让卡片尽早在界面上出现，并显示参数接收进度
                         if let Some((id, created, reported)) = open.as_mut() {
                             let name = peek_tool_name(filter.buffered()).unwrap_or_default();
                             if !*created && !name.is_empty() {
@@ -409,7 +402,6 @@ async fn stream_round(
         let check_id = stream_id.to_string();
         let should_continue = move || check_app.state::<ActiveStreams>().is_active(&check_id);
 
-        // 服务端下发的网页引用（搜索结果卡片），结束时一次性给前端
         let cite_app = app.clone();
         let cite_id = stream_id.to_string();
         let mut on_citations = move |list: &[sse::Citation]| {
@@ -807,19 +799,16 @@ mod tests {
             msg("a2", "assistant", "二回复"),
         ];
 
-        // 还没同步过：全部都要补（fresh）
         let fresh = preview_stats(&stored, None);
         assert_eq!(fresh.messages, 4);
         assert!(fresh.fresh);
         assert!(!fresh.omitted);
         assert_eq!(fresh.chars, 1 + 3 + 1 + 3);
 
-        // 同步到 u1：跳过紧跟的 a1（那是豆包自己说的）
         let after_u1 = preview_stats(&stored, Some("u1"));
         assert_eq!(after_u1.messages, 2);
         assert!(!after_u1.fresh);
 
-        // 同步到 a2：什么都不欠
         let caught_up = preview_stats(&stored, Some("a2"));
         assert_eq!(caught_up.messages, 0);
         assert_eq!(caught_up.chars, 0);
@@ -921,12 +910,10 @@ mod tests {
             peek_tool_name(r#"{"name":"write_file","args":{"path":"a""#),
             Some("write_file".into())
         );
-        // 带空格、name 不在首位也能认
         assert_eq!(
             peek_tool_name("{\n  \"args\": {},\n  \"name\" : \"read_file\"\n"),
             Some("read_file".into())
         );
-        // 还没收全时返回 None，等下一次
         assert_eq!(peek_tool_name(r#"{"na"#), None);
         assert_eq!(peek_tool_name(r#"{"name":"#), None);
         assert_eq!(peek_tool_name(r#"{"name":"""#), None);

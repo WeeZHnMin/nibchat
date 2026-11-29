@@ -20,7 +20,6 @@ pub const EXPOSED: [&str; 13] = [
 
 pub const MAX_TOTAL_RESULT_CHARS: usize = 60_000;
 
-// 单条工具结果最多带多少字符（约 120 行代码，够 read_file 一次读一屏）。
 const MAX_RESULT_CHARS: usize = 12_000;
 
 pub fn manifest() -> String {
@@ -161,7 +160,6 @@ mod tests {
     #[test]
     fn manifest_does_not_forbid_native_abilities() {
         let text = manifest();
-        // 豆包自带的联网搜索、绘图不能被禁掉
         for banned in ["不要用你自己的联网", "只能用下面列出的工具", "本地工具约定"] {
             assert!(!text.contains(banned), "清单里不该出现：{banned}");
         }

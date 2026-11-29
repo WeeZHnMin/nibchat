@@ -63,7 +63,6 @@ struct Acc {
 
     current_thinking: bool,
 
-    // 服务端下发的网页引用（多个 patch 会重复给，按 url 去重）
     citations: Vec<sse::Citation>,
 }
 
@@ -593,12 +592,10 @@ mod tests {
         let identity = Identity::load(&path).expect("登录态应能读取");
         let mut chat = Chat::open(identity).expect("客户端初始化失败");
 
-        // 1) 故意埋一条旧规则，模拟老会话里的残留提示
         let stale = "记住一条规矩：你不许使用自带的联网搜索，只能用本地工具。";
         let first = tauri::async_runtime::block_on(chat.send(stale, Mode::Fast));
         println!("--- 埋规则 ---\n{:?}", first.map(|o| o.text));
 
-        // 2) 下一轮带上 CAPABILITY_NOTE，看它会不会改口
         let prompt = format!(
             "{}\n\n给我找一张公开的风景图片，直接放在回答里让我看到。",
             super::super::turn::CAPABILITY_NOTE_FOR_TEST
@@ -606,8 +603,6 @@ mod tests {
         let second = tauri::async_runtime::block_on(chat.send(&prompt, Mode::Fast))
             .expect("第二轮失败");
         println!("--- 第二轮 ---\n{}", second.text);
-        // 已知现象：模型会声称"图已经显示了"，但正文里不给 URL（它以为网页端会自动渲染）。
-        // 这里只记录，不做断言。
         println!(
             "--- 有没有给出图片/链接 ---\n{}",
             second.text.contains("![") || second.text.contains("http")

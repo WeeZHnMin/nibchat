@@ -484,10 +484,6 @@ button {
   color: #c25050;
 }
 
-.field-hint.is-warning {
-  color: #b8863b;
-}
-
 .setting-field input.is-masked {
   color: #666;
   letter-spacing: 1px;
@@ -767,29 +763,6 @@ button {
   font-family: "Cascadia Code", Consolas, monospace;
   font-size: 0.95em;
   overflow-wrap: anywhere;
-}
-
-.mcp-help-examples {
-  list-style: none;
-  padding-left: 0 !important;
-}
-
-.mcp-help-examples li {
-  padding: 6px 0;
-  border-top: 1px solid #efefef;
-}
-
-.mcp-help-examples span {
-  display: block;
-  margin-top: 2px;
-  color: #999;
-  font-size: 9px;
-}
-
-.mcp-help-note {
-  padding-top: 7px;
-  border-top: 1px solid #efefef;
-  color: #aaa;
 }
 
 .mcp-summary.is-ok {
@@ -1426,9 +1399,6 @@ button {
   .mcp-help > summary { color: #bbb; }
   .mcp-help-body { color: #9a9a9a; }
   .mcp-help-body code { background: #242525; color: #ccc; }
-  .mcp-help-examples li { border-top-color: #2a2b2b; }
-  .mcp-help-examples span { color: #777; }
-  .mcp-help-note { border-top-color: #2a2b2b; color: #777; }
   .mcp-preset { border-color: #333434; background: #1b1c1c; }
   .mcp-preset:hover { border-color: #666; background: #202121; }
   .mcp-preset strong { color: #ddd; }

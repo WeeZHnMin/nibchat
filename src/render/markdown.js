@@ -95,8 +95,6 @@ function looksLikeImage(url) {
   }
 }
 
-// 模型常把图片网址直接写进正文，这里渲染成图片。原来的链接原样保留：
-// 用户可以看图，也可以点开或复制那个地址。
 function upgradeImageLinks(container) {
   for (const paragraph of container.querySelectorAll("p")) {
     const link = paragraph.querySelector("a");

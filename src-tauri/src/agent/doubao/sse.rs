@@ -391,7 +391,6 @@ mod tests {
                 },
             ]
         );
-        // 普通文本事件里没有引用
         assert!(citations_of("STREAM_CHUNK", r#"{"patch_op":[]}"#).is_empty());
         assert!(citations_of("CHUNK_DELTA", r#"{"text":"x"}"#).is_empty());
     }

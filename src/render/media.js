@@ -31,7 +31,6 @@ export async function openResource(value) {
     return;
   }
 
-  // 先走后端：插件的 JS 调用失败时错误会被吞掉，界面只会"点了没反应"
   try {
     await invoke("open_external", { url });
     return;

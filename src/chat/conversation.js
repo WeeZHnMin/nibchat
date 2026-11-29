@@ -2,14 +2,12 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { createAssistantStream } from "./chat";
 
-// 豆包不是真流式，一次下发一大段；前端按 20ms/字吐出来才像在打字。
 const DOUBAO_CHAR_DELAY_MS = 20;
 
 export function createConversationRunner({
   history,
   getConversationId,
   onBusyChange,
-  onQueuedChange,
   onPendingSettled,
   onRunningChange,
   getContainer,
@@ -79,7 +77,6 @@ export function createConversationRunner({
     const entry = conversationId ? running.get(conversationId) : null;
     if (entry) {
       entry.pending.push({ message, rendered });
-      if (conversationId === activeId) onQueuedChange?.(entry.pending.length);
       return;
     }
     rendered?.markAccepted?.();
@@ -92,9 +89,7 @@ export function createConversationRunner({
     if (!entry) return;
     while (entry.pending.length) {
       const next = entry.pending.shift();
-      if (conversationId === activeId) onQueuedChange?.(entry.pending.length);
       running.delete(conversationId);
-      // 这条消息现在才真正被模型读到
       next.rendered?.markAccepted?.();
       await run(next.message, conversationId);
     }
@@ -283,7 +278,6 @@ export function createConversationRunner({
     if (entering) entering.stream?.mount?.(getContainer?.());
 
     updateBusy(conversationId);
-    onQueuedChange?.(entering?.pending.length ?? 0);
     return previous;
   }
 
@@ -292,7 +286,6 @@ export function createConversationRunner({
     const leaving = previous ? running.get(previous) : null;
     if (leaving) leaving.stream?.unmount?.();
     activeId = null;
-    onQueuedChange?.(0);
     onBusyChange?.(false, null);
   }
 

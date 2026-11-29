@@ -421,23 +421,6 @@
   margin-top: 14px;
 }
 
-.approval-session {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-top: 12px;
-  color: #888;
-  font-size: 10px;
-  cursor: pointer;
-}
-
-.approval-session input {
-  width: 13px;
-  height: 13px;
-  margin: 0;
-  accent-color: #242424;
-}
-
 .message--interrupted .message-content::after {
   content: "已中断";
   display: block;
@@ -914,8 +897,6 @@
   .approval-risk { background: #2a2013; color: #d9b06a; }
   .approval-label { color: #aaa; }
   .approval-body { background: #101111; color: #bbb; }
-  .approval-session { color: #888; }
-  .approval-session input { accent-color: #f1f1f1; }
 }
 
 @media (max-width: 400px) {

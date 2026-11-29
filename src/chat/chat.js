@@ -75,7 +75,6 @@ function createToolBlock() {
       argsEl.textContent = `参数：${record.arguments}`;
       argsEl.hidden = false;
     },
-    // 参数还在流式接收时显示进度（在折叠标题上，不展开也能看见）
     setProgress(note) {
       state.textContent = note || "调用中…";
     },
@@ -262,7 +261,6 @@ export function createAssistantStream({ detached = false, charDelayMs = 0 } = {}
   let { element, content } = appendMessage({ role: "assistant", parts: [] }, { detached });
   element.classList.add("is-streaming");
 
-  // 等第一个字的时候显示「正在思考…」，有正文/思考/工具卡就藏起来
   const placeholder = document.createElement("div");
   placeholder.className = "thinking-placeholder";
   placeholder.textContent = "正在思考…";
@@ -279,7 +277,6 @@ export function createAssistantStream({ detached = false, charDelayMs = 0 } = {}
   const toolIndex = new Map();
   let reasoningEntry = null;
   let textEntry = null;
-  // 网页引用：搜索阶段就下发，但挂到气泡末尾要等这条回复结束
   let pendingCitations = [];
 
   const finishedSegments = [];
@@ -404,8 +401,6 @@ export function createAssistantStream({ detached = false, charDelayMs = 0 } = {}
     const head = typing[0];
     const chars = Array.from(head.text);
     const backlog = typing.reduce((sum, segment) => sum + segment.text.length, 0);
-    // 默认一次只吐一个字（20ms → 50 字/秒）。只有积压极多时才加速，
-    // 否则一段 3000 字的回答要吐一分多钟。
     const take = backlog > 4_000 ? Math.min(8, Math.ceil(backlog / 1_000)) : 1;
     const slice = chars.slice(0, take).join("");
     const rest = chars.slice(take).join("");
@@ -468,7 +463,6 @@ export function createAssistantStream({ detached = false, charDelayMs = 0 } = {}
       if (payload.arguments) existing.setArguments(payload.arguments);
       if (payload.phase === "done") {
         existing.setResult(payload.result, payload.error);
-        // 工具跑完了，模型要接着想下一步
         showPlaceholder();
       } else if (payload.result) existing.setProgress(payload.result);
       if (!frame) {

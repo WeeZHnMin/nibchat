@@ -2,10 +2,8 @@
 pub enum Chunk {
     Text(String),
 
-    // 工具块刚开始，界面上应该立刻出现一张「正在接收参数」的卡片
     Opened,
 
-    // 块内已经收到的字符数（用于显示进度）
     Progress(usize),
 
     Block(String),
@@ -15,7 +13,6 @@ const FENCE: &str = "```";
 const TAG: &str = "litechat-tool";
 
 #[derive(Default)]
-// 工具块必须边收边判断：先显示再删会闪，等全部收完再显示会让用户干等。
 pub struct ToolFilter {
     pending: String,
     in_block: bool,
