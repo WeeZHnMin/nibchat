@@ -1,0 +1,1087 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>LiteChat — 轻量桌面 AI 助手</title>
+    <meta
+      name="description"
+      content="LiteChat 是一个常驻托盘的桌面 AI 助手：接入任意 OpenAI 兼容接口，也能直接聊网页版豆包；自带本地文件与命令行工具，支持 MCP，数据全部留在本机。"
+    />
+    <meta name="theme-color" content="#0b0c0d" />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%230b0c0d'/%3E%3Cpath d='M20 18h6v22h18v6H20z' fill='%237ee0b8'/%3E%3C/svg%3E"
+    />
+    <meta property="og:title" content="LiteChat — 轻量桌面 AI 助手" />
+    <meta
+      property="og:description"
+      content="Tauri 2 + 原生 JavaScript。接入任意 OpenAI 兼容接口与网页版豆包，自带本地工具、MCP、附件解析。"
+    />
+    <meta property="og:image" content="screenshots/chat.png" />
+    <meta property="og:type" content="website" />
+    <script>
+      // 只有脚本确实跑起来了，才让 .reveal 元素初始隐藏
+      document.documentElement.classList.add("js");
+    </script>
+
+    <style>
+      :root {        --bg: #0b0c0d;
+        --panel: #131516;
+        --panel-2: #171a1b;
+        --line: #24282a;
+        --text: #eceef0;
+        --muted: #9aa1a6;
+        --mint: #7ee0b8;
+        --violet: #8b9dff;
+        --radius: 16px;
+        --max: 1080px;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      html {
+        scroll-behavior: smooth;
+      }
+
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei",
+          "PingFang SC", "Hiragino Sans GB", sans-serif;
+        line-height: 1.7;
+        -webkit-font-smoothing: antialiased;
+      }
+
+      a {
+        color: inherit;
+        text-decoration: none;
+      }
+
+      .wrap {
+        width: 100%;
+        max-width: var(--max);
+        margin: 0 auto;
+        padding: 0 24px;
+      }
+
+      /* ---------- 顶部导航 ---------- */
+      header.nav {
+        position: sticky;
+        top: 0;
+        z-index: 50;
+        backdrop-filter: blur(12px);
+        background: rgb(11 12 13 / 78%);
+        border-bottom: 1px solid var(--line);
+      }
+
+      .nav-inner {
+        display: flex;
+        align-items: center;
+        gap: 20px;
+        height: 62px;
+      }
+
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        font-weight: 600;
+        letter-spacing: 0.2px;
+      }
+
+      .brand svg {
+        width: 26px;
+        height: 26px;
+      }
+
+      .nav-links {
+        display: flex;
+        gap: 22px;
+        margin-left: auto;
+        font-size: 14px;
+        color: var(--muted);
+      }
+
+      .nav-links a:hover {
+        color: var(--text);
+      }
+
+      .nav-cta {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 8px 14px;
+        border-radius: 999px;
+        border: 1px solid var(--line);
+        background: var(--panel);
+        font-size: 13px;
+        transition: 0.18s ease;
+      }
+
+      .nav-cta:hover {
+        border-color: var(--mint);
+        color: var(--mint);
+      }
+
+      .menu-btn {
+        display: none;
+        margin-left: auto;
+        background: none;
+        border: 1px solid var(--line);
+        color: var(--text);
+        border-radius: 10px;
+        padding: 6px 10px;
+        font-size: 16px;
+        cursor: pointer;
+      }
+
+      /* ---------- Hero ---------- */
+      .hero {
+        position: relative;
+        padding: 72px 0 40px;
+        overflow: hidden;
+      }
+
+      .hero::before {
+        content: "";
+        position: absolute;
+        inset: -30% 30% auto -10%;
+        height: 460px;
+        background: radial-gradient(closest-side, rgb(126 224 184 / 16%), transparent 70%);
+        pointer-events: none;
+      }
+
+      .hero::after {
+        content: "";
+        position: absolute;
+        inset: -20% -20% auto 45%;
+        height: 420px;
+        background: radial-gradient(closest-side, rgb(139 157 255 / 14%), transparent 70%);
+        pointer-events: none;
+      }
+
+      .hero-grid {
+        position: relative;
+        display: grid;
+        grid-template-columns: 1.05fr 0.95fr;
+        gap: 48px;
+        align-items: center;
+      }
+
+      .eyebrow {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 5px 12px;
+        border: 1px solid var(--line);
+        border-radius: 999px;
+        background: var(--panel);
+        color: var(--muted);
+        font-size: 12px;
+      }
+
+      .dot {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: var(--mint);
+        box-shadow: 0 0 0 3px rgb(126 224 184 / 18%);
+      }
+
+      h1 {
+        margin: 18px 0 14px;
+        font-size: clamp(32px, 4.4vw, 50px);
+        line-height: 1.18;
+        letter-spacing: -0.5px;
+      }
+
+      h1 span {
+        background: linear-gradient(100deg, var(--mint), var(--violet));
+        -webkit-background-clip: text;
+        background-clip: text;
+        color: transparent;
+      }
+
+      .lede {
+        margin: 0 0 26px;
+        max-width: 46ch;
+        color: var(--muted);
+        font-size: 15.5px;
+      }
+
+      .actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px;
+        margin-bottom: 22px;
+      }
+
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 9px;
+        padding: 12px 20px;
+        border-radius: 12px;
+        font-size: 14.5px;
+        font-weight: 500;
+        border: 1px solid transparent;
+        transition: 0.18s ease;
+      }
+
+      .btn-primary {
+        background: linear-gradient(120deg, var(--mint), #9fe8cd);
+        color: #06231a;
+      }
+
+      .btn-primary:hover {
+        transform: translateY(-1px);
+        box-shadow: 0 10px 26px rgb(126 224 184 / 22%);
+      }
+
+      .btn-ghost {
+        border-color: var(--line);
+        background: var(--panel);
+        color: var(--text);
+      }
+
+      .btn-ghost:hover {
+        border-color: #3a3f42;
+        background: var(--panel-2);
+      }
+
+      .badges {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        font-size: 12px;
+        color: var(--muted);
+      }
+
+      .badge {
+        padding: 4px 10px;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: var(--panel);
+      }
+
+      /* ---------- 窗口预览 ---------- */
+      .window {
+        border: 1px solid var(--line);
+        border-radius: var(--radius);
+        background: var(--panel);
+        overflow: hidden;
+        box-shadow: 0 30px 70px rgb(0 0 0 / 55%);
+      }
+
+      .window-bar {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        padding: 11px 14px;
+        border-bottom: 1px solid var(--line);
+        background: var(--panel-2);
+      }
+
+      .window-bar i {
+        width: 10px;
+        height: 10px;
+        border-radius: 50%;
+        background: #3a3f42;
+      }
+
+      .window-bar span {
+        margin-left: 8px;
+        font-size: 11.5px;
+        color: #6f7579;
+      }
+
+      .window img {
+        display: block;
+        width: 100%;
+        height: auto;
+      }
+
+      /* ---------- 区块标题 ---------- */
+      section {
+        padding: 74px 0;
+        border-top: 1px solid var(--line);
+      }
+
+      .section-head {
+        max-width: 60ch;
+        margin-bottom: 34px;
+      }
+
+      h2 {
+        margin: 0 0 10px;
+        font-size: clamp(23px, 2.6vw, 30px);
+        letter-spacing: -0.2px;
+      }
+
+      .section-head p {
+        margin: 0;
+        color: var(--muted);
+        font-size: 14.5px;
+      }
+
+      /* ---------- 特性卡片 ---------- */
+      .cards {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 16px;
+      }
+
+      .card {
+        padding: 22px;
+        border: 1px solid var(--line);
+        border-radius: var(--radius);
+        background: linear-gradient(180deg, var(--panel), #101213);
+        transition: 0.2s ease;
+      }
+
+      .card:hover {
+        border-color: #34393c;
+        transform: translateY(-2px);
+      }
+
+      .card h3 {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        margin: 0 0 8px;
+        font-size: 15px;
+      }
+
+      .card h3 svg {
+        width: 17px;
+        height: 17px;
+        flex: none;
+        color: var(--mint);
+      }
+
+      .card p {
+        margin: 0;
+        color: var(--muted);
+        font-size: 13.5px;
+      }
+
+      .card code {
+        padding: 1px 5px;
+        border-radius: 5px;
+        background: #1d2022;
+        color: #cfd4d7;
+        font-size: 12.5px;
+      }
+
+      /* ---------- 豆包专区 ---------- */
+      .split {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 42px;
+        align-items: center;
+      }
+
+      .feature-list {
+        margin: 20px 0 0;
+        padding: 0;
+        list-style: none;
+        display: grid;
+        gap: 12px;
+      }
+
+      .feature-list li {
+        display: flex;
+        gap: 10px;
+        font-size: 14px;
+        color: #c9ced1;
+      }
+
+      .feature-list svg {
+        flex: none;
+        width: 17px;
+        height: 17px;
+        margin-top: 4px;
+        color: var(--mint);
+      }
+
+      .note {
+        margin-top: 18px;
+        padding: 13px 15px;
+        border: 1px solid #3a3320;
+        border-radius: 12px;
+        background: #1b1710;
+        color: #d8bd8a;
+        font-size: 13px;
+      }
+
+      /* ---------- 截图 ---------- */
+      .shots {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 14px;
+      }
+
+      .shot {
+        position: relative;
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        overflow: hidden;
+        background: var(--panel);
+        cursor: zoom-in;
+        transition: 0.2s ease;
+      }
+
+      .shot:hover {
+        border-color: #3a3f42;
+        transform: translateY(-2px);
+      }
+
+      .shot img {
+        display: block;
+        width: 100%;
+        height: auto;
+      }
+
+      .shot span {
+        position: absolute;
+        left: 10px;
+        bottom: 9px;
+        padding: 3px 9px;
+        border-radius: 999px;
+        background: rgb(0 0 0 / 62%);
+        font-size: 11.5px;
+        color: #d5d9db;
+      }
+
+      /* ---------- 代码块 ---------- */
+      .code {
+        position: relative;
+        border: 1px solid var(--line);
+        border-radius: var(--radius);
+        background: #0e1011;
+        overflow: hidden;
+      }
+
+      .code header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 9px 14px;
+        border-bottom: 1px solid var(--line);
+        background: var(--panel-2);
+        font-size: 12px;
+        color: #7d8388;
+      }
+
+      .code button {
+        border: 1px solid var(--line);
+        background: var(--panel);
+        color: var(--muted);
+        border-radius: 7px;
+        padding: 3px 10px;
+        font-size: 11.5px;
+        cursor: pointer;
+      }
+
+      .code button:hover {
+        color: var(--mint);
+        border-color: var(--mint);
+      }
+
+      pre {
+        margin: 0;
+        padding: 16px 18px;
+        overflow-x: auto;
+        font-family: "Cascadia Code", "JetBrains Mono", Consolas, monospace;
+        font-size: 13px;
+        line-height: 1.75;
+        color: #cfd4d7;
+      }
+
+      pre .c {
+        color: #5f6669;
+      }
+
+      pre .k {
+        color: var(--violet);
+      }
+
+      /* ---------- 下载 ---------- */
+      .download {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 14px;
+      }
+
+      .dl {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        padding: 20px;
+        border: 1px solid var(--line);
+        border-radius: var(--radius);
+        background: var(--panel);
+        transition: 0.2s ease;
+      }
+
+      .dl:hover {
+        border-color: var(--mint);
+      }
+
+      .dl strong {
+        font-size: 14.5px;
+      }
+
+      .dl span {
+        color: var(--muted);
+        font-size: 12.5px;
+      }
+
+      /* ---------- 许可证 ---------- */
+      .license {
+        display: grid;
+        grid-template-columns: 1fr auto;
+        gap: 28px;
+        align-items: center;
+        padding: 26px;
+        border: 1px solid var(--line);
+        border-radius: var(--radius);
+        background: var(--panel);
+      }
+
+      .license p {
+        margin: 6px 0 0;
+        color: var(--muted);
+        font-size: 13.5px;
+      }
+
+      /* ---------- 页脚 ---------- */
+      footer {
+        padding: 34px 0 46px;
+        border-top: 1px solid var(--line);
+        color: #7d8388;
+        font-size: 12.5px;
+      }
+
+      .foot {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 14px;
+        align-items: center;
+        justify-content: space-between;
+      }
+
+      .foot a:hover {
+        color: var(--text);
+      }
+
+      /* ---------- 灯箱 ---------- */
+      .lightbox {
+        position: fixed;
+        inset: 0;
+        z-index: 100;
+        display: none;
+        align-items: center;
+        justify-content: center;
+        padding: 32px;
+        background: rgb(0 0 0 / 86%);
+        cursor: zoom-out;
+      }
+
+      .lightbox.open {
+        display: flex;
+      }
+
+      .lightbox img {
+        max-width: 100%;
+        max-height: 100%;
+        border-radius: 10px;
+        box-shadow: 0 30px 80px rgb(0 0 0 / 70%);
+      }
+
+      /* ---------- 入场动画（只有 JS 可用时才隐藏，避免脚本挂了内容看不见） ---------- */
+      .js .reveal {
+        opacity: 0;
+        transform: translateY(14px);
+        transition: opacity 0.5s ease, transform 0.5s ease;
+      }
+
+      .js .reveal.in {
+        opacity: 1;
+        transform: none;
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        html {
+          scroll-behavior: auto;
+        }
+
+        .js .reveal {
+          opacity: 1;
+          transform: none;
+          transition: none;
+        }
+
+        .btn:hover,
+        .card:hover,
+        .shot:hover {
+          transform: none;
+        }
+      }
+
+      /* ---------- 响应式 ---------- */
+      @media (max-width: 960px) {
+        .hero-grid,
+        .split {
+          grid-template-columns: 1fr;
+          gap: 32px;
+        }
+
+        .cards,
+        .download {
+          grid-template-columns: repeat(2, 1fr);
+        }
+
+        .license {
+          grid-template-columns: 1fr;
+        }
+      }
+
+      @media (max-width: 700px) {
+        .nav-links {
+          display: none;
+        }
+
+        .nav-links.open {
+          display: flex;
+          position: absolute;
+          top: 62px;
+          left: 0;
+          right: 0;
+          flex-direction: column;
+          gap: 14px;
+          padding: 18px 24px 22px;
+          background: var(--bg);
+          border-bottom: 1px solid var(--line);
+        }
+
+        .menu-btn {
+          display: block;
+        }
+
+        .nav-cta {
+          display: none;
+        }
+
+        .hero {
+          padding-top: 48px;
+        }
+
+        .cards,
+        .download,
+        .shots {
+          grid-template-columns: 1fr;
+        }
+
+        section {
+          padding: 54px 0;
+        }
+      }
+    </style>
+  </head>
+
+  <body>
+    <header class="nav">
+      <div class="wrap nav-inner">
+        <a class="brand" href="#top">
+          <svg viewBox="0 0 64 64" aria-hidden="true">
+            <rect width="64" height="64" rx="16" fill="#131516" stroke="#24282a" />
+            <path d="M20 18h6v22h18v6H20z" fill="#7ee0b8" />
+          </svg>
+          LiteChat
+        </a>
+        <nav class="nav-links" id="nav-links">
+          <a href="#features">特性</a>
+          <a href="#doubao">网页版豆包</a>
+          <a href="#shots">截图</a>
+          <a href="#start">快速开始</a>
+          <a href="#download">下载</a>
+        </nav>
+        <button class="menu-btn" id="menu-btn" aria-label="展开菜单" aria-expanded="false">☰</button>
+        <a class="nav-cta" href="https://github.com/WeeZHnMin/litechat" target="_blank" rel="noreferrer">
+          <svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+            <path
+              d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.4 7.4 0 0 1 2-.27c.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"
+            />
+          </svg>
+          GitHub
+        </a>
+      </div>
+    </header>
+
+    <main id="top">
+      <!-- Hero -->
+      <div class="hero">
+        <div class="wrap hero-grid">
+          <div>
+            <span class="eyebrow"><i class="dot"></i> Tauri 2 · 原生 JavaScript · 无 Node 运行时依赖</span>
+            <h1>一个常驻托盘的<br /><span>轻量 AI 助手</span></h1>
+            <p class="lede">
+              接入任意 OpenAI 兼容接口，也能直接和<b>网页版豆包</b>对话；自带本地文件、命令行与 MCP 工具，
+              历史、密钥、登录态全部留在你自己的机器上。
+            </p>
+            <div class="actions">
+              <a class="btn btn-primary" href="#download">
+                下载安装包
+                <svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                  <path d="M8 1v9.2L4.4 6.6 3 8l5 5 5-5-1.4-1.4L8 10.2V1z" />
+                  <path d="M2 13h12v2H2z" />
+                </svg>
+              </a>
+              <a class="btn btn-ghost" href="https://github.com/WeeZHnMin/litechat" target="_blank" rel="noreferrer">
+                查看源码
+              </a>
+            </div>
+            <div class="badges">
+              <span class="badge">Windows 10 / 11</span>
+              <span class="badge">macOS（通用）</span>
+              <span class="badge">本地 SQLite</span>
+              <span class="badge">非商业许可</span>
+            </div>
+          </div>
+
+          <div class="window">
+            <div class="window-bar"><i></i><i></i><i></i><span>LiteChat</span></div>
+            <img src="screenshots/chat.png" alt="LiteChat 聊天界面" width="540" height="666" />
+          </div>
+        </div>
+      </div>
+
+      <!-- 特性 -->
+      <section id="features">
+        <div class="wrap">
+          <div class="section-head reveal">
+            <h2>它到底能做什么</h2>
+            <p>不是又一个聊天框。工具、协议、文件解析都在本地跑，模型只负责思考。</p>
+          </div>
+
+          <div class="cards">
+            <article class="card reveal">
+              <h3>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                  <path d="M4 7h16M4 12h10M4 17h7" />
+                </svg>
+                任意 OpenAI 兼容接口
+              </h3>
+              <p>DeepSeek、Ollama、自建网关都行。密钥只写在本机配置文件里，不进仓库、不上传。</p>
+            </article>
+
+            <article class="card reveal">
+              <h3>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                  <path d="M14.7 6.3a4 4 0 0 0 5 5L15 16l-4 4-4-4 4-4z" />
+                  <path d="M3 21l4-4" />
+                </svg>
+                工具调用
+              </h3>
+              <p>内置 <code>shell</code> 服务：读文件、搜代码、改文件、跑 PowerShell。写操作会弹窗让你确认。</p>
+            </article>
+
+            <article class="card reveal">
+              <h3>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                  <circle cx="12" cy="12" r="3" />
+                  <path d="M12 2v4M12 18v4M2 12h4M18 12h4M5 5l3 3M16 16l3 3M19 5l-3 3M8 16l-3 3" />
+                </svg>
+                MCP 协议
+              </h3>
+              <p>接任意 stdio MCP 服务，也能让模型自己加。协议层自己实现，不依赖额外运行时。</p>
+            </article>
+
+            <article class="card reveal">
+              <h3>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                  <path d="M6 2h8l4 4v16H6z" />
+                  <path d="M14 2v4h4" />
+                </svg>
+                附件解析
+              </h3>
+              <p>拖入 PDF / Excel / Word / 纯文本，模型按需读取片段，不必把整份文档塞进上下文。</p>
+            </article>
+
+            <article class="card reveal">
+              <h3>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                  <path d="M3 5h18v12H3z" />
+                  <path d="M8 21h8M12 17v4" />
+                </svg>
+                流式渲染
+              </h3>
+              <p>Markdown、KaTeX 公式、代码高亮、表格、图片、引用卡片，边生成边渲染。</p>
+            </article>
+
+            <article class="card reveal">
+              <h3>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                  <path d="M12 3v18M3 12h18" />
+                </svg>
+                生成中可插话
+              </h3>
+              <p>回复没写完时也能发消息，插在下一段正文之前，不会打断当前输出。</p>
+            </article>
+
+            <article class="card reveal">
+              <h3>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                  <ellipse cx="12" cy="6" rx="8" ry="3" />
+                  <path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6" />
+                </svg>
+                本地历史
+              </h3>
+              <p>SQLite 保存全部会话，重启接着聊。数据库就在 <code>%USERPROFILE%\LiteChat</code> 下。</p>
+            </article>
+
+            <article class="card reveal">
+              <h3>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                  <path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z" />
+                  <path d="M12 3v18" />
+                </svg>
+                深浅色主题
+              </h3>
+              <p>跟随系统切换。窗口无边框、半透明，常驻托盘，随时唤出。</p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- 网页版豆包 -->
+      <section id="doubao">
+        <div class="wrap split">
+          <div class="reveal">
+            <h2>直接和网页版豆包对话</h2>
+            <p class="lede" style="margin-bottom: 0">
+              不用 API Key，也不用中转。LiteChat 自己实现了豆包网页端的签名与流式协议，
+              你扫一次码登录，它就能把豆包接进同一个聊天窗口。
+            </p>
+            <ul class="feature-list">
+              <li>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true">
+                  <path d="M4 12l6 6L20 6" />
+                </svg>
+                快速 / 专家两档，专家模式会显示思考过程
+              </li>
+              <li>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true">
+                  <path d="M4 12l6 6L20 6" />
+                </svg>
+                联网搜索的引用会渲染成「参考来源」卡片，可点击
+              </li>
+              <li>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true">
+                  <path d="M4 12l6 6L20 6" />
+                </svg>
+                按 20ms/字 逐字显示，不是整段弹出来
+              </li>
+              <li>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true">
+                  <path d="M4 12l6 6L20 6" />
+                </svg>
+                豆包也能调用本地工具，写文件前同样会确认
+              </li>
+              <li>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true">
+                  <path d="M4 12l6 6L20 6" />
+                </svg>
+                切去 OpenAI 聊几轮再切回来，错过的对话会自动补给它
+              </li>
+            </ul>
+            <div class="note">
+              豆包链路走的是网页端接口，稳定性和额度都由对方决定。仅建议个人自用，不要拿去做对外服务。
+            </div>
+          </div>
+
+          <div class="window reveal">
+            <div class="window-bar"><i></i><i></i><i></i><span>网页版豆包 · 专家模式</span></div>
+            <img src="screenshots/网页版豆包集成到LiteChat.png" alt="在 LiteChat 里使用网页版豆包" />
+          </div>
+        </div>
+      </section>
+
+      <!-- 截图 -->
+      <section id="shots">
+        <div class="wrap">
+          <div class="section-head reveal">
+            <h2>界面</h2>
+            <p>没有多余的按钮。点开放大。</p>
+          </div>
+          <div class="shots">
+            <figure class="shot reveal" data-src="screenshots/chat.png" style="margin: 0">
+              <img src="screenshots/chat.png" alt="聊天界面" loading="lazy" />
+              <span>对话</span>
+            </figure>
+            <figure class="shot reveal" data-src="screenshots/settings.png" style="margin: 0">
+              <img src="screenshots/settings.png" alt="设置界面" loading="lazy" />
+              <span>设置</span>
+            </figure>
+            <figure class="shot reveal" data-src="screenshots/dark.png" style="margin: 0">
+              <img src="screenshots/dark.png" alt="深色主题" loading="lazy" />
+              <span>深色主题</span>
+            </figure>
+          </div>
+        </div>
+      </section>
+
+      <!-- 快速开始 -->
+      <section id="start">
+        <div class="wrap">
+          <div class="section-head reveal">
+            <h2>从源码构建</h2>
+            <p>需要 Node 18+、Rust 工具链，以及 Tauri 的系统依赖。</p>
+          </div>
+          <div class="code reveal">
+            <header>
+              <span>PowerShell</span>
+              <button id="copy-btn" type="button">复制</button>
+            </header>
+            <pre id="code-text"><span class="c"># 安装依赖</span>
+pnpm install
+
+<span class="c"># 开发模式（前端热更新 + Rust 调试构建）</span>
+pnpm tauri dev
+
+<span class="c"># 打安装包：msi / nsis / dmg</span>
+pnpm tauri build</pre>
+          </div>
+        </div>
+      </section>
+
+      <!-- 下载 -->
+      <section id="download">
+        <div class="wrap">
+          <div class="section-head reveal">
+            <h2>下载</h2>
+            <p>发布包由 GitHub Actions 自动构建，全部为未签名构建。</p>
+          </div>
+          <div class="download">
+            <a class="dl reveal" href="https://github.com/WeeZHnMin/litechat/releases/latest" target="_blank" rel="noreferrer">
+              <strong>Windows · 安装版</strong>
+              <span>setup.exe，建快捷方式、可卸载</span>
+            </a>
+            <a class="dl reveal" href="https://github.com/WeeZHnMin/litechat/releases/latest" target="_blank" rel="noreferrer">
+              <strong>Windows · 便携版</strong>
+              <span>解压即用，不写注册表</span>
+            </a>
+            <a class="dl reveal" href="https://github.com/WeeZHnMin/litechat/releases/latest" target="_blank" rel="noreferrer">
+              <strong>macOS · 通用 dmg</strong>
+              <span>Apple Silicon 与 Intel 通用</span>
+            </a>
+          </div>
+          <p style="color: var(--muted); font-size: 13px; margin-top: 18px">
+            首次运行可能提示「未知发布者」：Windows 点「更多信息 → 仍要运行」，macOS 右键 →「打开」。
+          </p>
+        </div>
+      </section>
+
+      <!-- 许可证 -->
+      <section id="license">
+        <div class="wrap">
+          <div class="license reveal">
+            <div>
+              <h2 style="margin: 0; font-size: 21px">PolyForm Noncommercial 1.0.0</h2>
+              <p>
+                个人学习、研究、自用都可以，修改和分发也没问题。<b style="color: #d8bd8a">商业用途需要单独授权</b>，
+                包括内部商业流程、付费产品或服务。
+              </p>
+            </div>
+            <a class="btn btn-ghost" href="https://github.com/WeeZHnMin/litechat/blob/master/LICENSE" target="_blank" rel="noreferrer">
+              阅读许可
+            </a>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <div class="wrap foot">
+        <span>© <span id="year">2026</span> LiteChat · 用 Tauri 2 与原生 JavaScript 写成</span>
+        <span>
+          <a href="https://github.com/WeeZHnMin/litechat" target="_blank" rel="noreferrer">源码</a>
+          ·
+          <a href="https://github.com/WeeZHnMin/litechat/releases" target="_blank" rel="noreferrer">发布记录</a>
+          ·
+          <a href="https://github.com/WeeZHnMin/litechat/issues" target="_blank" rel="noreferrer">反馈</a>
+        </span>
+      </div>
+    </footer>
+
+    <div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="放大的截图">
+      <img src="" alt="" />
+    </div>
+
+    <script>
+      const year = document.getElementById("year");
+      if (year) year.textContent = String(new Date().getFullYear());
+
+      const menuBtn = document.getElementById("menu-btn");
+      const navLinks = document.getElementById("nav-links");
+      menuBtn?.addEventListener("click", () => {
+        const open = navLinks.classList.toggle("open");
+        menuBtn.setAttribute("aria-expanded", String(open));
+      });
+      navLinks?.addEventListener("click", (event) => {
+        if (event.target.tagName === "A") navLinks.classList.remove("open");
+      });
+
+      // 滚动到附近就淡入。用位置判断而不是 IntersectionObserver：
+      // 快速滚动/锚点跳转时 IO 会漏采样，漏掉的元素就永远透明了。
+      const reveals = [...document.querySelectorAll(".reveal")];
+      const revealVisible = () => {
+        const limit = window.innerHeight + 120;
+        for (const element of reveals) {
+          if (element.classList.contains("in")) continue;
+          if (element.getBoundingClientRect().top < limit) element.classList.add("in");
+        }
+      };
+      revealVisible();
+      window.addEventListener("scroll", revealVisible, { passive: true });
+      window.addEventListener("resize", revealVisible);
+
+      // 截图放大
+      const lightbox = document.getElementById("lightbox");
+      const lightboxImage = lightbox.querySelector("img");
+      for (const shot of document.querySelectorAll(".shot")) {
+        shot.addEventListener("click", () => {
+          lightboxImage.src = shot.dataset.src;
+          lightboxImage.alt = shot.querySelector("img")?.alt ?? "";
+          lightbox.classList.add("open");
+        });
+      }
+      const closeLightbox = () => {
+        lightbox.classList.remove("open");
+        lightboxImage.src = "";
+      };
+      lightbox?.addEventListener("click", closeLightbox);
+      document.addEventListener("keydown", (event) => {
+        if (event.key === "Escape") closeLightbox();
+      });
+
+      // 复制命令
+      const copyBtn = document.getElementById("copy-btn");
+      copyBtn?.addEventListener("click", async () => {
+        const text = document.getElementById("code-text").textContent;
+        try {
+          await navigator.clipboard.writeText(text);
+          copyBtn.textContent = "已复制";
+        } catch {
+          copyBtn.textContent = "复制失败";
+        }
+        setTimeout(() => (copyBtn.textContent = "复制"), 1600);
+      });
+    </script>
+  </body>
+</html>

@@ -24,3 +24,6 @@ test_write.txt
 
 # 用户上传的附件
 uploads/
+
+# 页面预览截图（临时）
+/site-*.png
