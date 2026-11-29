@@ -207,6 +207,9 @@ async fn run(
     }
     prompt.push_str(&user_text);
 
+    // 与 OpenAI 链路一致：开新流先把别的流挂起的审批拒掉，避免旧请求被误放行。
+    app.state::<permissions::Permissions>().begin_turn();
+
     let mut sent_chars = 0usize;
     let mut seen: Vec<String> = Vec::new();
 
@@ -218,80 +221,70 @@ async fn run(
             return Ok(());
         }
 
-        let blocks = stream_round(&app, &mut chat, &prompt, mode, &stream_id, round).await?;
+        let round_result = stream_round(&app, &mut chat, &prompt, mode, &stream_id, round).await?;
+
+        // 用户点了停止：读流会被叫停，已经收到的工具块还留在 blocks 里。
+        // 这里必须再拦一次，否则会去执行用户已经叫停的调用（写文件、跑命令都在里面）。
+        if round_result.interrupted || !is_active(&app, &stream_id) {
+            save_session(&app, &conversation_id, chat.session(), &user_id)?;
+            // 已经收到的正文保留；补一句说明，让人知道这次是主动停下、而不是出错。
+            emit_delta(
+                &app,
+                &stream_id,
+                "\n\n（已停止。上面已经生成的内容会留在对话里，豆包也已经看过这段；下次继续对话时不会重复发送。）",
+            );
+            return Ok(());
+        }
+
+        let blocks = round_result.blocks;
         if blocks.is_empty() {
             save_session(&app, &conversation_id, chat.session(), &user_id)?;
             return Ok(());
         }
 
-        let mut results: Vec<(String, String)> = Vec::new();
-        let mut parse_errors: Vec<String> = Vec::new();
-        let mut executed = 0usize;
-
-        for (call_id, block) in blocks.iter() {
-            let intent = match tools::parse(block) {
-                Ok(intent) => intent,
-                Err(error) => {
-                    parse_errors.push(error);
-                    continue;
-                }
-            };
-
-            if !tools::EXPOSED.contains(&intent.name.as_str()) {
-                results.push((
-                    intent.name.clone(),
-                    format!(
-                        "这个工具在当前链路不可用：{}。可用的只有 {}。",
-                        intent.name,
-                        tools::EXPOSED.join(" / ")
-                    ),
-                ));
-                continue;
+        let active = || is_active(&app, &stream_id);
+        let outcome = run_blocks(&blocks, &mut seen, &active, |call_id, intent| {
+            let app = app.clone();
+            let stream_id = stream_id.clone();
+            async move {
+                emit_tool(
+                    &app,
+                    &stream_id,
+                    &call_id,
+                    &intent,
+                    "running",
+                    Some("执行中…".to_string()),
+                    None,
+                );
+                let (output, error) = execute_tool(&app, &stream_id, &intent).await;
+                emit_tool(
+                    &app,
+                    &stream_id,
+                    &call_id,
+                    &intent,
+                    "done",
+                    Some(output.clone()),
+                    error,
+                );
+                output
             }
+        })
+        .await;
 
-            let signature = format!("{}({})", intent.name, intent.args);
-            if seen.contains(&signature) {
-                results.push((
-                    intent.name.clone(),
-                    "这次调用与之前完全相同，结果见上文。请换参数，或者直接给出回答。".into(),
-                ));
-                continue;
-            }
-            seen.push(signature);
-
-            let call_id = call_id.clone();
-            emit_tool(
-                &app,
-                &stream_id,
-                &call_id,
-                &intent,
-                "running",
-                Some("执行中…".to_string()),
-                None,
-            );
-            let (output, error) = execute(&app, &intent).await;
-            emit_tool(
-                &app,
-                &stream_id,
-                &call_id,
-                &intent,
-                "done",
-                Some(output.clone()),
-                error,
-            );
-            results.push((intent.name.clone(), output));
-            executed += 1;
+        if outcome.cancelled {
+            save_session(&app, &conversation_id, chat.session(), &user_id)?;
+            return Ok(());
         }
 
-        if results.is_empty() && !parse_errors.is_empty() {
+        if outcome.results.is_empty() && !outcome.parse_errors.is_empty() {
             prompt = format!(
                 "【格式错误】\n{}\n\n请只输出一个合法的 nibchat-tool 块，内容是一行 JSON，例如：\n\n```nibchat-tool\n{{\"name\":\"read_file\",\"args\":{{\"path\":\"README.md\"}}}}\n```",
-                parse_errors.join("\n")
+                outcome.parse_errors.join("\n")
             );
             continue;
         }
 
-        if executed == 0 {
+        if outcome.executed == 0 {
             emit_delta(
                 &app,
                 &stream_id,
@@ -301,7 +294,7 @@ async fn run(
             return Ok(());
         }
 
-        prompt = tools::format_results(&results, MAX_ROUNDS - round - 1);
+        prompt = tools::format_results(&outcome.results, MAX_ROUNDS - round - 1);
 
         save_session(&app, &conversation_id, chat.session(), &user_id)?;
         sent_chars += prompt.chars().count();
@@ -332,7 +325,7 @@ async fn stream_round(
     mode: Mode,
     stream_id: &str,
     round: usize,
-) -> Result<Vec<(String, String)>, String> {
+) -> Result<Round, String> {
     let mut filter = ToolFilter::new();
     let mut blocks: Vec<(String, String)> = Vec::new();
     let mut open: Option<(String, bool, usize)> = None;
@@ -437,12 +430,25 @@ async fn stream_round(
     }
 
     let _ = outcome.answer_finished;
-    Ok(blocks)
+    Ok(Round {
+        blocks,
+        interrupted: outcome.interrupted,
+    })
 }
 
-async fn execute(app: &AppHandle, intent: &Intent) -> (String, Option<String>) {
+/// 一轮读流的结果：收到的工具块，以及这轮是不是被用户叫停的。
+struct Round {
+    blocks: Vec<(String, String)>,
+    interrupted: bool,
+}
+
+async fn execute_tool(app: &AppHandle, stream_id: &str, intent: &Intent) -> (String, Option<String>) {
     let args_text = intent.args_text();
-    let granted = permissions::ensure_allowed(app, &intent.name, tools::SERVER, &args_text).await;
+    let granted =
+        permissions::ensure_allowed_or_cancelled(app, &intent.name, tools::SERVER, &args_text, &|| {
+            is_active(app, stream_id)
+        })
+        .await;
     match granted {
         Ok(()) => {
             let result = app
@@ -459,6 +465,80 @@ async fn execute(app: &AppHandle, intent: &Intent) -> (String, Option<String>) {
             Some(message),
         ),
     }
+}
+
+struct BlockOutcome {
+    results: Vec<(String, String)>,
+    parse_errors: Vec<String>,
+    executed: usize,
+
+    // 执行途中被停止。此时 results 只含已完成的调用，不能再拿去回灌或继续下一轮。
+    cancelled: bool,
+}
+
+/// 把这一轮收到的工具块按顺序执行。
+///
+/// `run` 由调用方提供（它会发事件、走审批、调工具），这里只管顺序、去重和取消：
+/// 每个工具开跑前都问一次 `active`，所以"点了停止"最多再执行完当前这一个。
+async fn run_blocks<F, Fut>(
+    blocks: &[(String, String)],
+    seen: &mut Vec<String>,
+    active: &(dyn Fn() -> bool + Sync),
+    mut run: F,
+) -> BlockOutcome
+where
+    F: FnMut(String, Intent) -> Fut,
+    Fut: std::future::Future<Output = String>,
+{
+    let mut outcome = BlockOutcome {
+        results: Vec::new(),
+        parse_errors: Vec::new(),
+        executed: 0,
+        cancelled: false,
+    };
+
+    for (call_id, block) in blocks {
+        if !active() {
+            outcome.cancelled = true;
+            return outcome;
+        }
+
+        let intent = match tools::parse(block) {
+            Ok(intent) => intent,
+            Err(error) => {
+                outcome.parse_errors.push(error);
+                continue;
+            }
+        };
+
+        if !tools::EXPOSED.contains(&intent.name.as_str()) {
+            outcome.results.push((
+                intent.name.clone(),
+                format!(
+                    "这个工具在当前链路不可用：{}。可用的只有 {}。",
+                    intent.name,
+                    tools::EXPOSED.join(" / ")
+                ),
+            ));
+            continue;
+        }
+
+        let signature = format!("{}({})", intent.name, intent.args);
+        if seen.contains(&signature) {
+            outcome.results.push((
+                intent.name.clone(),
+                "这次调用与之前完全相同，结果见上文。请换参数，或者直接给出回答。".into(),
+            ));
+            continue;
+        }
+        seen.push(signature);
+
+        let output = run(call_id.clone(), intent.clone()).await;
+        outcome.results.push((intent.name.clone(), output));
+        outcome.executed += 1;
+    }
+
+    outcome
 }
 
 /// 从还没收完的工具块里先看出工具名，好让卡片尽早在界面上出现。
@@ -564,10 +644,10 @@ fn user_text_of(message: &StoredMessage) -> Result<String, String> {
 }
 
 // 补课范围：远端最后看到的那条之后；紧跟的助手回复是它自己说的，要跳过。
+/// 远端接下来还该补哪些本地消息。和 `format_catch_up` 用同一条规则。
 fn unread_messages<'a>(
     stored: &'a [StoredMessage],
     synced_id: Option<&str>,
-    current_id: Option<&str>,
 ) -> Vec<&'a StoredMessage> {
     let position = synced_id.and_then(|id| stored.iter().position(|item| item.id == id));
     let (start, drop_own_reply) = match position {
@@ -578,9 +658,6 @@ fn unread_messages<'a>(
     let mut items: Vec<&StoredMessage> = stored[start..].iter().collect();
     if drop_own_reply && items.first().map(|item| item.role.as_str()) == Some("assistant") {
         items.remove(0);
-    }
-    if let Some(current) = current_id {
-        items.retain(|item| item.id != current);
     }
     items
 }
@@ -634,7 +711,11 @@ fn catch_up_block(
     synced_id: Option<&str>,
 ) -> Result<Option<String>, String> {
     let stored = app.state::<Storage>().messages(conversation_id)?;
-    let items = unread_messages(&stored, synced_id, Some(current_id));
+    // 当前这条用户消息紧接着会单独发出去，所以不放进补课包。
+    let items: Vec<&StoredMessage> = unread_messages(&stored, synced_id)
+        .into_iter()
+        .filter(|item| item.id != current_id)
+        .collect();
     Ok(format_catch_up(&items))
 }
 
@@ -648,8 +729,12 @@ pub struct CatchUpPreview {
     pub fresh: bool,
 }
 
-fn preview_stats(stored: &[StoredMessage], synced_id: Option<&str>) -> CatchUpPreview {
-    let texts: Vec<String> = unread_messages(stored, synced_id, None)
+/// 下一步实际会补发什么：和 `format_catch_up` 用同一条规则，
+/// 否则用户看到的数字和真正发出去的内容会对不上。
+fn preview_stats(stored: &[StoredMessage], synced_id: Option<&str>, fresh: bool) -> CatchUpPreview {
+    // 这里不剔除当前消息：预览统计"从现在起的全部",而计算发生在发送之前。
+    let items = unread_messages(stored, synced_id);
+    let texts: Vec<String> = items
         .iter()
         .map(|item| projection::message_text(&item.parts).trim().to_string())
         .filter(|text| !text.is_empty())
@@ -671,7 +756,7 @@ fn preview_stats(stored: &[StoredMessage], synced_id: Option<&str>) -> CatchUpPr
         messages: kept,
         chars,
         omitted: kept < total,
-        fresh: synced_id.is_none(),
+        fresh,
     }
 }
 
@@ -690,11 +775,17 @@ pub fn doubao_catch_up_preview(
     };
     let storage = app.state::<Storage>();
     let stored = storage.messages(&id)?;
-    let synced = storage
+    // 只要远端会话曾经建立过，就不是"全新"——哪怕当前流被停止、
+    // 所以还停在"远端已看到上一条"的状态，用户看到的也该是"还差多少"。
+    let session = storage
         .remote_session(&id)?
-        .filter(|session| session.provider == PROVIDER)
-        .and_then(|session| session.synced_message_id);
-    Ok(preview_stats(&stored, synced.as_deref()))
+        .filter(|session| session.provider == PROVIDER);
+    let fresh = session
+        .as_ref()
+        .map(|item| item.remote_id.is_empty())
+        .unwrap_or(true);
+    let synced = session.and_then(|item| item.synced_message_id);
+    Ok(preview_stats(&stored, synced.as_deref(), fresh))
 }
 
 fn count_attachments(parts: &serde_json::Value) -> usize {
@@ -775,11 +866,13 @@ mod tests {
             msg("a2", "assistant", "二回复"),
             msg("u3", "user", "三"),
         ];
-        let items = unread_messages(&stored, Some("u1"), Some("u3"));
+        let items = unread_messages(&stored, Some("u1"));
         let ids: Vec<&str> = items.iter().map(|item| item.id.as_str()).collect();
-        assert_eq!(ids, vec!["u2", "a2"], "自己的回复要被跳过，当前消息也不进补课包");
+        assert_eq!(ids, vec!["u2", "a2", "u3"], "自己的回复要被跳过");
 
-        let block = format_catch_up(&items).unwrap();
+        // 当前消息由 catch_up_block 这一步剔除，不进补课包
+        let sent: Vec<&StoredMessage> = items.into_iter().filter(|item| item.id != "u3").collect();
+        let block = format_catch_up(&sent).unwrap();
         assert!(block.starts_with("【这段时间你和用户的对话你没参与"));
         assert!(block.contains("用户：二"));
         assert!(block.contains("你：二回复"));
@@ -796,17 +889,17 @@ mod tests {
             msg("a2", "assistant", "二回复"),
         ];
 
-        let fresh = preview_stats(&stored, None);
+        let fresh = preview_stats(&stored, None, true);
         assert_eq!(fresh.messages, 4);
         assert!(fresh.fresh);
         assert!(!fresh.omitted);
         assert_eq!(fresh.chars, 1 + 3 + 1 + 3);
 
-        let after_u1 = preview_stats(&stored, Some("u1"));
+        let after_u1 = preview_stats(&stored, Some("u1"), false);
         assert_eq!(after_u1.messages, 2);
         assert!(!after_u1.fresh);
 
-        let caught_up = preview_stats(&stored, Some("a2"));
+        let caught_up = preview_stats(&stored, Some("a2"), false);
         assert_eq!(caught_up.messages, 0);
         assert_eq!(caught_up.chars, 0);
     }
@@ -820,9 +913,26 @@ mod tests {
                 msg(&format!("m{index}"), role, &format!("第{index}条"))
             })
             .collect();
-        let preview = preview_stats(&stored, None);
+        let preview = preview_stats(&stored, None, true);
         assert_eq!(preview.messages, MAX_CATCH_UP_MESSAGES);
         assert!(preview.omitted);
+    }
+
+    /// 远端会话已经建立过（哪怕当前游标还停在用户消息上），就不该再报 fresh。
+    #[test]
+    fn established_remote_is_not_reported_as_fresh() {
+        let stored = vec![msg("u1", "user", "一"), msg("a1", "assistant", "半截回复")];
+
+        let established = preview_stats(&stored, Some("u1"), false);
+        assert!(!established.fresh, "远端建立过就不再是全新会话");
+        assert_eq!(
+            established.messages, 0,
+            "紧跟游标的那条回复是远端自己生成的（哪怕被停止截断），不该回灌给它"
+        );
+
+        let brand_new = preview_stats(&stored, None, true);
+        assert!(brand_new.fresh);
+        assert_eq!(brand_new.messages, 2);
     }
 
     #[test]
@@ -832,7 +942,11 @@ mod tests {
             msg("a1", "assistant", "一回复"),
             msg("u2", "user", "二"),
         ];
-        assert!(unread_messages(&stored, Some("u1"), Some("u2")).is_empty());
+        let ids: Vec<&str> = unread_messages(&stored, Some("u1"))
+            .iter()
+            .map(|item| item.id.as_str())
+            .collect();
+        assert_eq!(ids, vec!["u2"], "紧跟游标的助手回复是远端自己说的，要跳过；只补用户的新话");
     }
 
     #[test]
@@ -842,9 +956,9 @@ mod tests {
             msg("a1", "assistant", "一回复"),
             msg("u2", "user", "二"),
         ];
-        let items = unread_messages(&stored, None, Some("u2"));
+        let items = unread_messages(&stored, None);
         let ids: Vec<&str> = items.iter().map(|item| item.id.as_str()).collect();
-        assert_eq!(ids, vec!["u1", "a1"]);
+        assert_eq!(ids, vec!["u1", "a1", "u2"], "没有游标时从最早一条开始");
     }
 
     #[test]
@@ -946,6 +1060,130 @@ mod tests {
         assert_eq!(count_attachments(&parts), 3);
         assert_eq!(count_attachments(&serde_json::json!([])), 0);
         assert_eq!(count_attachments(&serde_json::json!({})), 0);
+    }
+
+    fn tool_block(name: &str) -> (String, String) {
+        (
+            format!("id-{name}"),
+            format!("{{\"name\":\"{name}\",\"args\":{{\"path\":\"a.txt\"}}}}"),
+        )
+    }
+
+    /// 用户点了停止之后，已经收到但还没开跑的工具一个都不许执行。
+    #[test]
+    fn cancellation_before_execution_runs_nothing() {
+        let blocks = vec![tool_block("write_file")];
+        let mut seen = Vec::new();
+        let mut ran = 0usize;
+
+        let outcome = tauri::async_runtime::block_on(run_blocks(
+            &blocks,
+            &mut seen,
+            &|| false,
+            |_id, _intent| {
+                ran += 1;
+                async { "不该被调用".to_string() }
+            },
+        ));
+
+        assert!(outcome.cancelled);
+        assert_eq!(outcome.executed, 0);
+        assert_eq!(ran, 0, "停止之后不能再执行任何工具");
+        assert!(outcome.results.is_empty());
+    }
+
+    /// 停止发生在两个块之间：第一个跑完，第二个不再跑。
+    #[test]
+    fn cancellation_between_blocks_stops_the_rest() {
+        let blocks = vec![tool_block("read_file"), tool_block("write_file")];
+        let mut seen = Vec::new();
+        let mut ran: Vec<String> = Vec::new();
+        let started = std::sync::atomic::AtomicUsize::new(0);
+
+        let outcome = tauri::async_runtime::block_on(run_blocks(
+            &blocks,
+            &mut seen,
+            &|| started.load(std::sync::atomic::Ordering::SeqCst) == 0,
+            |_id, intent| {
+                started.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                ran.push(intent.name.clone());
+                async move { "结果".to_string() }
+            },
+        ));
+
+        assert!(outcome.cancelled);
+        assert_eq!(ran, vec!["read_file"], "第二个工具应该被停止拦住");
+        assert_eq!(outcome.executed, 1);
+    }
+
+    #[test]
+    fn without_cancellation_every_exposed_tool_runs_in_order() {
+        let blocks = vec![tool_block("read_file"), tool_block("list_dir")];
+        let mut seen = Vec::new();
+        let mut ran: Vec<String> = Vec::new();
+
+        let outcome = tauri::async_runtime::block_on(run_blocks(
+            &blocks,
+            &mut seen,
+            &|| true,
+            |_id, intent| {
+                let name = intent.name.clone();
+                ran.push(name.clone());
+                async move { format!("{name} 的结果") }
+            },
+        ));
+
+        assert!(!outcome.cancelled);
+        assert_eq!(outcome.executed, 2);
+        assert_eq!(ran, vec!["read_file", "list_dir"]);
+        assert_eq!(outcome.results.len(), 2);
+    }
+
+    #[test]
+    fn duplicate_and_unknown_calls_never_reach_the_executor() {
+        let duplicate = tool_block("read_file");
+        let blocks = vec![
+            duplicate.clone(),
+            duplicate,
+            (
+                "id-x".into(),
+                r#"{"name":"add_mcp_server","args":{}}"#.to_string(),
+            ),
+        ];
+        let mut seen = Vec::new();
+        let mut ran = 0usize;
+
+        let outcome = tauri::async_runtime::block_on(run_blocks(
+            &blocks,
+            &mut seen,
+            &|| true,
+            |_id, _intent| {
+                ran += 1;
+                async { "ok".to_string() }
+            },
+        ));
+
+        assert_eq!(ran, 1, "重复调用与未暴露的工具都不该执行");
+        assert_eq!(outcome.executed, 1);
+        assert_eq!(outcome.results.len(), 3, "每个块都要有一条回灌结果");
+    }
+
+    #[test]
+    fn malformed_block_is_reported_as_parse_error() {
+        let blocks = vec![("id-bad".into(), "not json".to_string())];
+        let mut seen = Vec::new();
+
+        let outcome = tauri::async_runtime::block_on(run_blocks(
+            &blocks,
+            &mut seen,
+            &|| true,
+            |_id, _intent| async { String::new() },
+        ));
+
+        assert!(!outcome.cancelled);
+        assert_eq!(outcome.executed, 0);
+        assert_eq!(outcome.parse_errors.len(), 1);
+        assert!(outcome.results.is_empty());
     }
 
     #[test]

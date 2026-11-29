@@ -253,8 +253,87 @@ pub async fn ensure_allowed(
     arguments: &str,
 ) -> Result<(), String> {
     let state = app.state::<Permissions>();
-    if !state.needs_approval(tool, server) {
+    let Some((id, receiver)) = begin_request(app, &state, tool, server, arguments)? else {
         return Ok(());
+    };
+    let waited = match tokio::time::timeout(
+        std::time::Duration::from_secs(APPROVAL_TIMEOUT_SECS),
+        receiver,
+    )
+    .await
+    {
+        Ok(Ok(allowed)) => Wait::Answered(allowed),
+        Ok(Err(_)) => Wait::TimedOut,
+        Err(_) => Wait::TimedOut,
+    };
+    finish_request(&state, &id, waited)
+}
+
+/// 等待审批的同时盯着流是否已被停止；被停止就立刻放弃，不再傻等 120 秒。
+pub async fn ensure_allowed_or_cancelled(
+    app: &AppHandle,
+    tool: &str,
+    server: &str,
+    arguments: &str,
+    active: &(dyn Fn() -> bool + Sync),
+) -> Result<(), String> {
+    let state = app.state::<Permissions>();
+    let Some((id, receiver)) = begin_request(app, &state, tool, server, arguments)? else {
+        return Ok(());
+    };
+    let decision = wait_for_decision(receiver, active).await;
+    finish_request(&state, &id, decision)
+}
+
+/// 三种结局：用户答复、流被停止、等待超时。
+#[derive(Debug, PartialEq, Eq)]
+enum Wait {
+    Answered(bool),
+    Cancelled,
+    TimedOut,
+}
+
+async fn wait_for_decision(
+    mut receiver: tokio::sync::oneshot::Receiver<bool>,
+    active: &(dyn Fn() -> bool + Sync),
+) -> Wait {
+    let timeout = tokio::time::sleep(std::time::Duration::from_secs(APPROVAL_TIMEOUT_SECS));
+    tokio::pin!(timeout);
+
+    loop {
+        tokio::select! {
+            result = &mut receiver => {
+                return match result {
+                    Ok(allowed) => Wait::Answered(allowed),
+                    Err(_) => Wait::TimedOut,
+                };
+            }
+            _ = &mut timeout => return Wait::TimedOut,
+            _ = tokio::time::sleep(CANCEL_POLL_INTERVAL) => {
+                if !active() {
+                    return Wait::Cancelled;
+                }
+            }
+        }
+    }
+}
+
+const APPROVAL_TIMEOUT_SECS: u64 = 120;
+
+const CANCEL_POLL_INTERVAL: std::time::Duration = std::time::Duration::from_millis(200);
+
+const CANCELLED_MESSAGE: &str = "已被用户停止，未执行";
+
+/// 需要审批时登记并发出请求；不需要审批返回 None。
+fn begin_request(
+    app: &AppHandle,
+    state: &Permissions,
+    tool: &str,
+    server: &str,
+    arguments: &str,
+) -> Result<Option<(String, tokio::sync::oneshot::Receiver<bool>)>, String> {
+    if !state.needs_approval(tool, server) {
+        return Ok(None);
     }
     eprintln!("[permission] 等待确认: {server}__{tool}");
     let id = uuid::Uuid::new_v4().to_string();
@@ -281,21 +360,16 @@ pub async fn ensure_allowed(
             arguments: arguments.to_string(),
         },
     );
-    let decision = tokio::time::timeout(std::time::Duration::from_secs(120), rx).await;
-    state.clear_pending(&id);
+    Ok(Some((id, rx)))
+}
+
+fn finish_request(state: &Permissions, id: &str, decision: Wait) -> Result<(), String> {
+    state.clear_pending(id);
     match decision {
-        Ok(Ok(true)) => {
-            eprintln!("[permission] 用户允许: {server}__{tool}");
-            Ok(())
-        }
-        Ok(Ok(false)) => {
-            eprintln!("[permission] 用户拒绝: {server}__{tool}");
-            Err("用户拒绝了这次工具调用".into())
-        }
-        _ => {
-            eprintln!("[permission] 超时拒绝: {server}__{tool}");
-            Err("等待用户确认超时，已取消".into())
-        }
+        Wait::Answered(true) => Ok(()),
+        Wait::Answered(false) => Err("用户拒绝了这次工具调用".into()),
+        Wait::Cancelled => Err(CANCELLED_MESSAGE.into()),
+        Wait::TimedOut => Err("等待用户确认超时，已取消".into()),
     }
 }
 
@@ -564,5 +638,49 @@ mod tests {
         permissions.allow_session("shell", "run_command");
         permissions.set_mode(ApprovalMode::Ask);
         assert!(permissions.needs_approval("run_command", "shell"));
+    }
+
+    fn wait_on(active: &(dyn Fn() -> bool + Sync)) -> Wait {
+        let (_tx, rx) = tokio::sync::oneshot::channel();
+        tauri::async_runtime::block_on(wait_for_decision(rx, active))
+    }
+
+    #[test]
+    fn cancelled_stream_ends_the_approval_wait_immediately() {
+        let started = std::time::Instant::now();
+        let wait = wait_on(&|| false);
+        assert_eq!(wait, Wait::Cancelled);
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(2),
+            "停止之后不该继续等满 120 秒"
+        );
+    }
+
+    #[test]
+    fn user_answer_ends_the_wait() {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        tx.send(true).unwrap();
+        let wait = tauri::async_runtime::block_on(wait_for_decision(rx, &|| true));
+        assert_eq!(wait, Wait::Answered(true));
+    }
+
+    #[test]
+    fn dropped_sender_counts_as_timeout_not_approval() {
+        let (tx, rx) = tokio::sync::oneshot::channel::<bool>();
+        drop(tx);
+        let wait = tauri::async_runtime::block_on(wait_for_decision(rx, &|| true));
+        assert_eq!(wait, Wait::TimedOut);
+    }
+
+    #[test]
+    fn cancellation_is_reported_to_the_caller_as_its_own_error() {
+        let state = Permissions::in_memory();
+        let cancelled = finish_request(&state, "no-such-id", Wait::Cancelled);
+        assert_eq!(cancelled.unwrap_err(), CANCELLED_MESSAGE);
+
+        let denied = finish_request(&state, "no-such-id", Wait::Answered(false));
+        assert_eq!(denied.unwrap_err(), "用户拒绝了这次工具调用");
+
+        assert!(finish_request(&state, "no-such-id", Wait::Answered(true)).is_ok());
     }
 }

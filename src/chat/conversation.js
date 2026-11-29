@@ -235,7 +235,11 @@ export function createConversationRunner({
       return;
     }
     entry.streamId = streamId;
-    entry.stop = () => finish({ markInterrupted: true });
+    entry.stop = () => {
+      // 只是叫停：不再从后端 drain 新内容，但保留监听，等后端的 done 统一收尾，
+      // 这样停止时后端补写的说明和已收到的正文都能落进这一条消息里。
+      void invoke("cancel_stream", { streamId }).catch(() => {});
+    };
     updateBusy(conversationId);
   }
 

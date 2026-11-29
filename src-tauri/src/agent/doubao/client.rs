@@ -47,6 +47,10 @@ pub struct Outcome {
     pub end_type: Option<i64>,
 
     pub answer_finished: bool,
+
+    /// 读流是被 `should_continue()` 叫停的（用户点了停止），不是服务端正常结束。
+    /// 这种情况下正文为空是预期内的，不能当成"接口变更"。
+    pub interrupted: bool,
 }
 
 #[derive(Default)]
@@ -314,15 +318,12 @@ impl Chat {
             }
         }
 
+        let interrupted = !should_continue();
+
         if acc.text.trim().is_empty() {
-            return Err(if acc.events.is_empty() {
-                "没有收到任何有效事件（msToken 可能已过期）".into()
-            } else {
-                format!(
-                    "收到 {} 个事件但没有正文（接口可能已变更）",
-                    acc.events.values().sum::<usize>()
-                )
-            });
+            if let Some(message) = empty_body_error(interrupted, acc.events.values().sum::<usize>()) {
+                return Err(message);
+            }
         }
 
         if !acc.citations.is_empty() {
@@ -336,6 +337,7 @@ impl Chat {
             unknown_events: acc.unknown,
             end_type: acc.end_type,
             answer_finished: acc.answer_finished,
+            interrupted,
         })
     }
 
@@ -434,6 +436,18 @@ impl Chat {
     }
 }
 
+/// 正文为空时怎么报错。被用户停止的情况下不算错误——没正文是预期结果。
+fn empty_body_error(interrupted: bool, events: usize) -> Option<String> {
+    if interrupted {
+        return None;
+    }
+    Some(if events == 0 {
+        "没有收到任何有效事件（msToken 可能已过期）".into()
+    } else {
+        format!("收到 {events} 个事件但没有正文（接口可能已变更）")
+    })
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProbeResult {
@@ -476,8 +490,7 @@ pub async fn doubao_probe(
         events: outcome.events,
         unknown_events: outcome.unknown_events,
         millis: now_ms().saturating_sub(started),
-    })
-}
+    })}
 
 #[cfg(test)]
 mod tests {
@@ -540,6 +553,21 @@ mod tests {
             !outcome.text.contains(&head),
             "思考内容漏进正文了：{head}"
         );
+    }
+
+    /// 停止之后正文为空是预期内的：不能报成"接口可能已变更"，那会把用户引向错误方向。
+    #[test]
+    fn empty_body_only_counts_as_an_error_when_not_interrupted() {
+        assert_eq!(
+            empty_body_error(false, 0).as_deref(),
+            Some("没有收到任何有效事件（msToken 可能已过期）")
+        );
+        assert_eq!(
+            empty_body_error(false, 3).as_deref(),
+            Some("收到 3 个事件但没有正文（接口可能已变更）")
+        );
+        assert!(empty_body_error(true, 0).is_none());
+        assert!(empty_body_error(true, 3).is_none());
     }
 
     #[test]
