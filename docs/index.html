@@ -418,6 +418,151 @@
         font-size: 13px;
       }
 
+      /* ---------- 豆包专区：流程 / 工具表 ---------- */
+      .steps {
+        counter-reset: step;
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 14px;
+        margin: 0 0 52px;
+        padding: 0;
+        list-style: none;
+      }
+
+      .step {
+        padding: 20px;
+        border: 1px solid var(--line);
+        border-radius: var(--radius);
+        background: linear-gradient(180deg, var(--panel), #101213);
+      }
+
+      .step::before {
+        counter-increment: step;
+        content: counter(step);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 24px;
+        height: 24px;
+        margin-bottom: 12px;
+        border-radius: 8px;
+        background: rgb(126 224 184 / 14%);
+        color: var(--mint);
+        font-size: 12px;
+        font-weight: 600;
+      }
+
+      .step h4 {
+        margin: 0 0 6px;
+        font-size: 14px;
+      }
+
+      .step p {
+        margin: 0;
+        color: var(--muted);
+        font-size: 13px;
+      }
+
+      .step code,
+      .tool-card code {
+        padding: 1px 5px;
+        border-radius: 5px;
+        background: #1d2022;
+        color: #cfd4d7;
+        font-size: 12px;
+      }
+
+      .tool-grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 16px;
+        margin-top: 44px;
+      }
+
+      .tool-card {
+        padding: 22px;
+        border: 1px solid var(--line);
+        border-radius: var(--radius);
+        background: var(--panel);
+      }
+
+      .tool-card h4 {
+        margin: 0 0 4px;
+        font-size: 14.5px;
+      }
+
+      .tool-card .hint {
+        margin: 0 0 14px;
+        color: var(--muted);
+        font-size: 12.5px;
+      }
+
+      .tool-card ul {
+        display: grid;
+        gap: 8px;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+      }
+
+      .tool-card li {
+        display: flex;
+        gap: 8px;
+        font-size: 13px;
+        color: #c9ced1;
+      }
+
+      .tool-card li code {
+        flex: none;
+        color: var(--mint);
+        background: transparent;
+        padding: 0;
+        font-size: 12.5px;
+      }
+
+      .tool-card li span {
+        color: var(--muted);
+      }
+
+      .tool-card--confirm {
+        border-color: #3b3020;
+      }
+
+      .tool-card--confirm h4 {
+        color: #e0bd85;
+      }
+
+      .mini-grid {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 14px;
+        margin-top: 44px;
+      }
+
+      .mini {
+        padding: 18px 20px;
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        background: #101213;
+      }
+
+      .mini strong {
+        display: block;
+        margin-bottom: 5px;
+        font-size: 13.5px;
+        color: var(--mint);
+      }
+
+      .mini span {
+        color: var(--muted);
+        font-size: 12.8px;
+        line-height: 1.65;
+      }
+
+      .wide-shot {
+        margin-top: 44px;
+      }
+
       /* ---------- 截图 ---------- */
       .shots {
         display: grid;
@@ -646,6 +791,15 @@
           grid-template-columns: repeat(2, 1fr);
         }
 
+        .steps,
+        .mini-grid {
+          grid-template-columns: repeat(2, 1fr);
+        }
+
+        .tool-grid {
+          grid-template-columns: 1fr;
+        }
+
         .license {
           grid-template-columns: 1fr;
         }
@@ -683,7 +837,9 @@
 
         .cards,
         .download,
-        .shots {
+        .shots,
+        .steps,
+        .mini-grid {
           grid-template-columns: 1fr;
         }
 
@@ -731,8 +887,9 @@
             <span class="eyebrow"><i class="dot"></i> Tauri 2 · 原生 JavaScript · 无 Node 运行时依赖</span>
             <h1>一个常驻托盘的<br /><span>轻量 AI 助手</span></h1>
             <p class="lede">
-              接入任意 OpenAI 兼容接口，也能直接和<b>网页版豆包</b>对话；自带本地文件、命令行与 MCP 工具，
-              历史、密钥、登录态全部留在你自己的机器上。
+              接入任意 OpenAI 兼容接口；也能把<b>网页版豆包</b>接进来当大脑，
+              让它在你的文件、命令行和 MCP 工具上干活——不用 API Key，
+              历史、密钥、登录态全部留在自己机器上。
             </p>
             <div class="actions">
               <a class="btn btn-primary" href="#download">
@@ -747,6 +904,7 @@
               </a>
             </div>
             <div class="badges">
+              <span class="badge">网页版豆包 · 免 API Key</span>
               <span class="badge">Windows 10 / 11</span>
               <span class="badge">macOS（通用）</span>
               <span class="badge">本地 SQLite</span>
@@ -861,53 +1019,155 @@
 
       <!-- 网页版豆包 -->
       <section id="doubao">
-        <div class="wrap split">
-          <div class="reveal">
-            <h2>直接和网页版豆包对话</h2>
-            <p class="lede" style="margin-bottom: 0">
-              不用 API Key，也不用中转。LiteChat 自己实现了豆包网页端的签名与流式协议，
-              你扫一次码登录，它就能把豆包接进同一个聊天窗口。
+        <div class="wrap">
+          <div class="section-head reveal">
+            <h2>把网页版豆包，变成你电脑上的智能体</h2>
+            <p>
+              豆包平时只能在浏览器里回答问题。LiteChat 自己实现了豆包网页端的签名与流式协议，
+              于是<b>同一个模型可以被本地的文件、命令和 MCP 工具驱动</b>——
+              不用 API Key，不用中转服务，扫一次码就能开始。
             </p>
-            <ul class="feature-list">
-              <li>
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true">
-                  <path d="M4 12l6 6L20 6" />
-                </svg>
-                快速 / 专家两档，专家模式会显示思考过程
-              </li>
-              <li>
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true">
-                  <path d="M4 12l6 6L20 6" />
-                </svg>
-                联网搜索的引用会渲染成「参考来源」卡片，可点击
-              </li>
-              <li>
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true">
-                  <path d="M4 12l6 6L20 6" />
-                </svg>
-                按 20ms/字 逐字显示，不是整段弹出来
-              </li>
-              <li>
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true">
-                  <path d="M4 12l6 6L20 6" />
-                </svg>
-                豆包也能调用本地工具，写文件前同样会确认
-              </li>
-              <li>
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true">
-                  <path d="M4 12l6 6L20 6" />
-                </svg>
-                切去 OpenAI 聊几轮再切回来，错过的对话会自动补给它
-              </li>
-            </ul>
-            <div class="note">
-              豆包链路走的是网页端接口，稳定性和额度都由对方决定。仅建议个人自用，不要拿去做对外服务。
+          </div>
+
+          <ol class="steps">
+            <li class="step reveal">
+              <h4>扫码登录一次</h4>
+              <p>
+                设置页点「登录豆包」，在弹出的浏览器里扫码。登录态只写在本机
+                <code>%USERPROFILE%\LiteChat</code> 下，随时可以退出。
+              </p>
+            </li>
+            <li class="step reveal">
+              <h4>选一个档位</h4>
+              <p>
+                输入栏菜单里选「豆包 · 快速」或「豆包 · 专家」。专家模式会先把思考过程写出来，
+                再给结论。
+              </p>
+            </li>
+            <li class="step reveal">
+              <h4>它申请用工具</h4>
+              <p>
+                需要读你的文件时，豆包不再空口回答，而是输出一个
+                <code>litechat-tool</code> 代码块，写明工具名和参数。
+              </p>
+            </li>
+            <li class="step reveal">
+              <h4>本地执行并回传</h4>
+              <p>
+                LiteChat 在你这台机器上执行，把结果回灌给它，豆包接着推理。
+                一轮对话最多 20 次往返，中途随时可以停。
+              </p>
+            </li>
+          </ol>
+
+          <div class="split">
+            <div class="reveal">
+              <h3 style="margin: 0 0 14px; font-size: 19px">为什么值得用网页版，而不是 API</h3>
+              <ul class="feature-list" style="margin-top: 0">
+                <li>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true">
+                    <path d="M4 12l6 6L20 6" />
+                  </svg>
+                  <span><b>不用 API Key</b>：省掉申请、充值和代理配置，登录即可。</span>
+                </li>
+                <li>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true">
+                    <path d="M4 12l6 6L20 6" />
+                  </svg>
+                  <span><b>用的就是你自己的号</b>：模型版本、额度和网页端完全一致。</span>
+                </li>
+                <li>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true">
+                    <path d="M4 12l6 6L20 6" />
+                  </svg>
+                  <span><b>脑子在云端，手脚在本地</b>：推理交给豆包，读写文件、跑命令发生在你机器上，
+                    历史记录、数据库、登录态都不离开本机。</span>
+                </li>
+                <li>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true">
+                    <path d="M4 12l6 6L20 6" />
+                  </svg>
+                  <span><b>和 OpenAI 链路共存</b>：按会话切换，一个窗口里两种模型随便换，
+                    切回豆包时错过的对话会自动补给它。</span>
+                </li>
+              </ul>
+            </div>
+
+            <div class="window reveal">
+              <div class="window-bar"><i></i><i></i><i></i><span>网页版豆包 · 专家模式</span></div>
+              <img
+                src="screenshots/网页版豆包集成到LiteChat.png"
+                alt="在 LiteChat 里使用网页版豆包，显示思考过程与参考来源"
+              />
             </div>
           </div>
 
-          <div class="window reveal">
-            <div class="window-bar"><i></i><i></i><i></i><span>网页版豆包 · 专家模式</span></div>
-            <img src="screenshots/网页版豆包集成到LiteChat.png" alt="在 LiteChat 里使用网页版豆包" />
+          <div class="tool-grid">
+            <div class="tool-card reveal">
+              <h4>只读工具 · 不会打扰你</h4>
+              <p class="hint">豆包可以直接调用，用来了解你的项目</p>
+              <ul>
+                <li><code>read_file</code><span>按行读取文本，带行号</span></li>
+                <li><code>list_dir</code><span>列目录，带大小与类型</span></li>
+                <li><code>search</code><span>搜文件内容，返回 文件:行号</span></li>
+                <li><code>workspace_info</code><span>当前工作目录的绝对路径</span></li>
+                <li><code>read_binary_info</code><span>真实类型、魔数、是否文本</span></li>
+                <li><code>read_document</code><span>解析 PDF / Word / Excel</span></li>
+                <li><code>extract_pdf_images</code><span>把 PDF 里的图片导出成文件</span></li>
+                <li><code>list_tools</code><span>它自己能看到哪些工具</span></li>
+              </ul>
+            </div>
+
+            <div class="tool-card tool-card--confirm reveal">
+              <h4>写操作 · 每次都要你点头</h4>
+              <p class="hint">弹窗让你看清楚要改什么，拒绝之后它不会再偷偷重试</p>
+              <ul>
+                <li><code>write_file</code><span>覆盖写入整个文件（≤ 2 MB）</span></li>
+                <li><code>edit_file</code><span>精确替换一段原文，必须唯一匹配</span></li>
+                <li><code>delete_files</code><span>删除文件或目录，不可恢复</span></li>
+                <li><code>run_command</code><span>执行 PowerShell，30 秒超时</span></li>
+                <li><code>run_shell</code><span>执行 cmd，30 秒超时</span></li>
+              </ul>
+            </div>
+          </div>
+
+          <div class="mini-grid">
+            <div class="mini reveal">
+              <strong>思考过程单独渲染</strong>
+              <span>专家模式里"正在思考 / 已完成思考"是独立的一块，
+                不会混进正式回答（服务端用父块 id 区分，我们照做）。</span>
+            </div>
+            <div class="mini reveal">
+              <strong>引用可点击</strong>
+              <span>联网搜索的结果会渲染成「参考来源」卡片，点一下用系统浏览器打开，
+                并且跟着消息存进本地数据库。</span>
+            </div>
+            <div class="mini reveal">
+              <strong>逐字显示</strong>
+              <span>服务端一次给一大段，前端按 20ms/字 慢慢吐，
+                看起来才像在打字而不是整段弹出。</span>
+            </div>
+            <div class="mini reveal">
+              <strong>工具卡实时进度</strong>
+              <span>豆包在写长参数时，卡片上会显示"正在接收参数 1840 字"，
+                不会让你的界面看起来卡住。</span>
+            </div>
+            <div class="mini reveal">
+              <strong>切回来会自动补课</strong>
+              <span>聊到一半换去 OpenAI，再切回豆包时，错过的对话会被打包补给它
+                （最多 200 条 / 6 万字）。</span>
+            </div>
+            <div class="mini reveal">
+              <strong>重复调用会被拦下</strong>
+              <span>同一组工具和参数反复出现时不执行，直接告诉它"结果见上文"，
+                避免空转烧额度。</span>
+            </div>
+          </div>
+
+          <div class="note reveal">
+            <b>说清楚限制：</b>这条链路走的是豆包<b>网页端接口</b>，不是官方 API。
+            额度、限流、接口变更都由对方决定，所以只建议个人自用，不要拿去做对外服务。
+            另外豆包侧不支持"生成过程中插入新消息"，你的话会排队到本轮结束后发出。
           </div>
         </div>
       </section>
