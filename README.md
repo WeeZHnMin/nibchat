@@ -1,6 +1,34 @@
 # NibChat
 
-一个轻量的桌面 AI 助手：Tauri 2 + 原生 JavaScript，常驻托盘，接入任意 OpenAI 兼容接口，并自带一套本地文件与命令行工具。
+**把你的电脑变成 AI 智能体——不用 API Key，扫码登录网页版豆包就能用。**
+
+[![release](https://img.shields.io/github/v/release/WeeZHnMin/nibchat?color=7ee0b8&label=最新版本)](https://github.com/WeeZHnMin/nibchat/releases)
+[![build](https://github.com/WeeZHnMin/nibchat/actions/workflows/release.yml/badge.svg)](https://github.com/WeeZHnMin/nibchat/actions/workflows/release.yml)
+[![platform](https://img.shields.io/badge/平台-Windows%20%7C%20macOS-8b9dff)](#下载)
+[![license](https://img.shields.io/badge/许可-PolyForm--NC%201.0.0-blue)](LICENSE)
+
+[**下载安装包**](https://github.com/WeeZHnMin/nibchat/releases) ·
+[官网介绍](https://weezhnmin.github.io/nibchat/) ·
+[常见问题](https://weezhnmin.github.io/nibchat/#faq)
+
+> 安装包 8 MB。没有 Electron，没有打包浏览器内核，没有前端框架——界面是原生 JavaScript，后端是 Rust。
+
+## 两个核心能力
+
+### ① 接入网页版豆包，不用 API Key
+
+扫码登录一次，豆包就能在你本机读文件、搜代码、改文件、跑命令。
+
+**不依赖 Playwright / Puppeteer**：登录那一步只借系统已有的 Chrome 或 Edge 打开一个窗口（走 CDP，脚本零 npm 依赖）；之后每次请求都由 Rust 直接构造并签名、自己解析流式响应，安装包里没有浏览器内核。
+
+- 快速 / 专家两档，专家模式的思考过程独立渲染，不会混进正式回答
+- 联网搜索的引用渲染成「参考来源」卡片，可点击、随消息存进本地
+- 服务端一次给一大段，前端按 20ms/字 逐字吐出
+- 切去 OpenAI 聊几轮再切回来，错过的对话会自动补给它
+
+### ② 任意 OpenAI 兼容接口 + 13 个本地工具
+
+DeepSeek、Ollama、自建网关都行，密钥只存在本机。只读工具（读文件、搜代码、解析 PDF）直接执行；写文件、删除、执行命令每次都要你确认。
 
 ![聊天界面](docs/screenshots/chat.png)
 
