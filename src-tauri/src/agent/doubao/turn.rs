@@ -15,9 +15,7 @@ use crate::tools::mcp::McpManager;
 
 const PROVIDER: &str = "doubao";
 
-// 轮次上限只作为最后一道防死循环的闸，实际让模型自己跑。
-// 真正兜底的是：连续两轮空转即停、单轮结果总字数上限、用户随时能停。
-const MAX_ROUNDS: usize = 200;
+// 轮次不设上限（见 run() 的 loop）：兜底靠空转检测、字数上限和用户手动停。
 
 const MIN_INTERVAL_MS: u64 = 500;
 
@@ -241,21 +239,33 @@ async fn run(
     app.state::<permissions::Permissions>().begin_turn();
 
     let mut sent_chars = 0usize;
-    let mut seen: Vec<String> = Vec::new();
     // 连续「一块都没执行成功」的轮数。第一次先回灌原因让模型自己纠正，
     // 连续两次才停——否则模型连自己错在哪都看不到，只能由用户手动换个说法。
     let mut stalled = 0usize;
-    // 本次对话累计的工具失败次数，随手报给模型。
+    // 本次对话累计的工具失败次数与轮次，每轮回灌都报给模型。
     let mut failures = 0usize;
     // 附件只随第一轮一起发：后续轮次是工具结果回灌，再发一遍会重复登记同一批文件。
     let empty_batch = UploadBatch::default();
 
-    for round in 0..MAX_ROUNDS {
+    // 不设轮次上限：相信模型自己判断该调用几次。
+    // 兜底靠「连续两轮空转即停 + 单轮结果字数上限 + 用户手动停」，而不是砍轮数。
+    for round in 0..usize::MAX {
         if round > 0 {
             tokio::time::sleep(std::time::Duration::from_millis(MIN_INTERVAL_MS)).await;
         }
         if !is_active(&app, &stream_id) {
             return Ok(());
+        }
+
+        // 轮次多了只做软提醒，不强制停。
+        if matches!(round, 30 | 60 | 120 | 200) {
+            emit_delta(
+                &app,
+                &stream_id,
+                &format!(
+                    "\n\n（已经调用 {round} 轮工具了，累计失败 {failures} 次。如果没有新进展，可以直接给结论。）"
+                ),
+            );
         }
 
         // 上一轮工具可能加载了图片（read_media_file / render_pdf_pages）：
@@ -297,7 +307,7 @@ async fn run(
         }
 
         let active = || is_active(&app, &stream_id);
-        let outcome = run_blocks(&blocks, &mut seen, &active, |call_id, intent| {
+        let outcome = run_blocks(&blocks, &active, |call_id, intent| {
             let app = app.clone();
             let stream_id = stream_id.clone();
             async move {
@@ -397,11 +407,8 @@ async fn run(
         }
     }
 
-    emit_delta(
-        &app,
-        &stream_id,
-        "\n\n（已达到工具调用轮数上限，先停在这里。可以再说「继续」。）",
-    );
+    // 循环不会自然结束（`0..usize::MAX`），能走到这里只有一种情况：
+    // 跑满了 usize::MAX 轮——现实中不存在。所以不需要"轮次上限"的收尾提示。
     save_session(&app, &conversation_id, chat.session(), &user_id)?;
     Ok(())
 }
@@ -794,7 +801,6 @@ fn is_failure(output: &str) -> bool {
 /// 每个工具开跑前都问一次 `active`，所以"点了停止"最多再执行完当前这一个。
 async fn run_blocks<F, Fut>(
     blocks: &[(String, String)],
-    seen: &mut Vec<String>,
     active: &(dyn Fn() -> bool + Sync),
     mut run: F,
 ) -> BlockOutcome
@@ -844,17 +850,8 @@ where
             continue;
         }
 
-        let signature = format!("{}({})", intent.name, intent.args);
-        if seen.contains(&signature) {
-            outcome.failed += 1;
-            outcome.results.push((
-                intent.name.clone(),
-                "这次调用与之前完全相同，结果见上文。请换参数，或者直接给出回答。".into(),
-            ));
-            continue;
-        }
-        seen.push(signature);
-
+        // 不判重：同样的调用允许重试。模型看不到自己的历史轮次，
+        // 拦下来只会让它卡住；真要失控，靠"连续空转"和用户手动停兜底。
         let output = run(call_id.clone(), intent.clone()).await;
         if is_failure(&output) {
             outcome.failed += 1;
@@ -1572,12 +1569,10 @@ mod tests {
     #[test]
     fn cancellation_before_execution_runs_nothing() {
         let blocks = vec![tool_block("write_file")];
-        let mut seen = Vec::new();
         let mut ran = 0usize;
 
         let outcome = tauri::async_runtime::block_on(run_blocks(
             &blocks,
-            &mut seen,
             &|| false,
             |_id, _intent| {
                 ran += 1;
@@ -1595,13 +1590,11 @@ mod tests {
     #[test]
     fn cancellation_between_blocks_stops_the_rest() {
         let blocks = vec![tool_block("read_file"), tool_block("write_file")];
-        let mut seen = Vec::new();
         let mut ran: Vec<String> = Vec::new();
         let started = std::sync::atomic::AtomicUsize::new(0);
 
         let outcome = tauri::async_runtime::block_on(run_blocks(
             &blocks,
-            &mut seen,
             &|| started.load(std::sync::atomic::Ordering::SeqCst) == 0,
             |_id, intent| {
                 started.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
@@ -1618,12 +1611,10 @@ mod tests {
     #[test]
     fn without_cancellation_every_exposed_tool_runs_in_order() {
         let blocks = vec![tool_block("read_file"), tool_block("list_dir")];
-        let mut seen = Vec::new();
         let mut ran: Vec<String> = Vec::new();
 
         let outcome = tauri::async_runtime::block_on(run_blocks(
             &blocks,
-            &mut seen,
             &|| true,
             |_id, intent| {
                 let name = intent.name.clone();
@@ -1638,8 +1629,10 @@ mod tests {
         assert_eq!(outcome.results.len(), 2);
     }
 
+    /// 重复调用现在也会执行（不判重，允许模型重试）；
+    /// 只有不在白名单里的工具会被拒，并且算一次失败。
     #[test]
-    fn duplicate_and_unknown_calls_never_reach_the_executor() {
+    fn duplicate_calls_run_but_unknown_tools_are_rejected() {
         let duplicate = tool_block("read_file");
         let blocks = vec![
             duplicate.clone(),
@@ -1650,12 +1643,10 @@ mod tests {
                 r#"{"name":"memory__search_nodes","args":{}}"#.to_string(),
             ),
         ];
-        let mut seen = Vec::new();
         let mut ran = 0usize;
 
         let outcome = tauri::async_runtime::block_on(run_blocks(
             &blocks,
-            &mut seen,
             &|| true,
             |_id, _intent| {
                 ran += 1;
@@ -1663,8 +1654,9 @@ mod tests {
             },
         ));
 
-        assert_eq!(ran, 1, "重复调用与未暴露的工具都不该执行");
-        assert_eq!(outcome.executed, 1);
+        assert_eq!(ran, 2, "重复的调用也应该执行");
+        assert_eq!(outcome.executed, 2);
+        assert_eq!(outcome.failed, 1, "只有未暴露的那一个算失败");
         assert_eq!(outcome.results.len(), 3, "每个块都要有一条回灌结果");
     }
 
@@ -1676,12 +1668,10 @@ mod tests {
             "id-1".into(),
             r#"{"name":"shell__read_file","args":{"path":"a.txt"}}"#.to_string(),
         )];
-        let mut seen = Vec::new();
         let mut ran: Vec<String> = Vec::new();
 
         let outcome = tauri::async_runtime::block_on(run_blocks(
             &blocks,
-            &mut seen,
             &|| true,
             |_id, intent| {
                 ran.push(intent.name.clone());
@@ -1697,11 +1687,9 @@ mod tests {
     #[test]
     fn malformed_block_is_reported_as_parse_error() {
         let blocks = vec![("id-bad".into(), "not json".to_string())];
-        let mut seen = Vec::new();
 
         let outcome = tauri::async_runtime::block_on(run_blocks(
             &blocks,
-            &mut seen,
             &|| true,
             |_id, _intent| async { String::new() },
         ));
