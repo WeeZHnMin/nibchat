@@ -69,6 +69,9 @@ pub fn manifest() -> String {
 - add_mcp_server(name, command, args?, env?)  添加一个外部 MCP 工具服务
 - remove_mcp_server(name)             移除一个外部 MCP 工具服务
 
+下面这些是**内置**工具。除此之外，`list_tools` 里出现的其它服务（比如 `memory__search_nodes`）
+也可以直接调，写法同样是 `server__tool`，参数以该工具的说明为准。
+
 图片类工具（read_media_file / render_pdf_pages）调用后，图不会出现在这次工具结果里，
 而是会在**下一轮**作为附件发给你——那时你才真正看得到画面。所以调用完先别急着下结论。
 
@@ -92,6 +95,8 @@ const RUN_SHELL_HINT: &str = "执行 shell 命令（/bin/sh -c）";
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Intent {
+    /// 工具所属的 MCP 服务。内置工具是 `shell`，外部服务是它自己的名字。
+    pub server: String,
     pub name: String,
     pub args: Value,
 }
@@ -110,7 +115,7 @@ pub fn parse(block: &str) -> Result<Intent, String> {
     let value: Value =
         serde_json::from_str(trimmed).map_err(|error| format!("工具块不是合法 JSON：{error}"))?;
 
-    let name = value
+    let raw = value
         .get("name")
         .or_else(|| value.get("tool"))
         .and_then(|item| item.as_str())
@@ -118,6 +123,15 @@ pub fn parse(block: &str) -> Result<Intent, String> {
         .filter(|name| !name.is_empty())
         .ok_or_else(|| "工具块缺少 name".to_string())?
         .to_string();
+
+    // 模型可能写 `server__tool`（照抄 list_tools）也可能只写短名。
+    // 拆成 server + name，这样外部 MCP 工具也能被正确路由。
+    let (server, name) = match raw.split_once("__") {
+        Some((prefix, rest)) if !prefix.is_empty() && !rest.is_empty() => {
+            (prefix.to_string(), rest.to_string())
+        }
+        _ => (SERVER.to_string(), raw),
+    };
 
     let args = value
         .get("args")
@@ -127,7 +141,11 @@ pub fn parse(block: &str) -> Result<Intent, String> {
     if !args.is_object() {
         return Err("args 必须是对象".into());
     }
-    Ok(Intent { name, args })
+    Ok(Intent {
+        server,
+        name,
+        args,
+    })
 }
 
 /// 给模型的正确写法样例。

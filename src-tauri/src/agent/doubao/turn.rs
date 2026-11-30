@@ -307,7 +307,15 @@ async fn run(
         }
 
         let active = || is_active(&app, &stream_id);
-        let outcome = run_blocks(&blocks, &active, |call_id, intent| {
+        // 外部 MCP 工具可能因为 add_mcp_server 变动，所以每轮都取一次当前工具列表。
+        let available: Vec<(String, String)> = app
+            .state::<McpManager>()
+            .tools()
+            .await
+            .into_iter()
+            .map(|tool| (tool.server, tool.name))
+            .collect();
+        let outcome = run_blocks(&blocks, &available, &active, |call_id, intent| {
             let app = app.clone();
             let stream_id = stream_id.clone();
             async move {
@@ -704,11 +712,14 @@ struct Round {
 
 async fn execute_tool(app: &AppHandle, stream_id: &str, intent: &Intent) -> (String, Option<String>) {
     let args_text = intent.args_text();
-    let granted =
-        permissions::ensure_allowed_or_cancelled(app, &intent.name, tools::SERVER, &args_text, &|| {
-            is_active(app, stream_id)
-        })
-        .await;
+    let granted = permissions::ensure_allowed_or_cancelled(
+        app,
+        &intent.name,
+        &intent.server,
+        &args_text,
+        &|| is_active(app, stream_id),
+    )
+    .await;
     match granted {
         Ok(()) => {
             // 传 sink：read_media_file / render_pdf_pages 不直接返回图片，
@@ -718,7 +729,7 @@ async fn execute_tool(app: &AppHandle, stream_id: &str, intent: &Intent) -> (Str
                 .state::<McpManager>()
                 .call_with_media(
                     app,
-                    tools::SERVER,
+                    &intent.server,
                     &intent.name,
                     intent.args.clone(),
                     Some(&media),
@@ -801,6 +812,7 @@ fn is_failure(output: &str) -> bool {
 /// 每个工具开跑前都问一次 `active`，所以"点了停止"最多再执行完当前这一个。
 async fn run_blocks<F, Fut>(
     blocks: &[(String, String)],
+    available: &[(String, String)],
     active: &(dyn Fn() -> bool + Sync),
     mut run: F,
 ) -> BlockOutcome
@@ -822,7 +834,7 @@ where
             return outcome;
         }
 
-        let mut intent = match tools::parse(block) {
+        let intent = match tools::parse(block) {
             Ok(intent) => intent,
             Err(error) => {
                 outcome.parse_errors.push(error);
@@ -830,19 +842,20 @@ where
             }
         };
 
-        // 模型经常照抄 list_tools 返回的 `server__tool` 形式（如 shell__read_file），
-        // 而白名单里是不带前缀的短名。这里做一次归一化，否则它会一直撞"不可用"。
-        let prefix = format!("{}__", tools::SERVER);
-        if let Some(stripped) = intent.name.strip_prefix(&prefix) {
-            intent.name = stripped.to_string();
-        }
+        // 内置工具（shell）按白名单放行；外部 MCP 工具以「当前实际提供的工具」为准，
+        // 这样豆包和 OpenAI 链路能用同一批工具。
+        let allowed = (intent.server == tools::SERVER
+            && tools::EXPOSED.contains(&intent.name.as_str()))
+            || available
+                .iter()
+                .any(|(server, name)| server == &intent.server && name == &intent.name);
 
-        if !tools::EXPOSED.contains(&intent.name.as_str()) {
+        if !allowed {
             outcome.failed += 1;
             outcome.results.push((
-                intent.name.clone(),
+                format!("{}__{}", intent.server, intent.name),
                 format!(
-                    "这个工具在当前链路不可用：{}。可用的只有 {}。",
+                    "这个工具在当前链路不可用：{}。内置可用的是 {}；外部 MCP 工具以 list_tools 的结果为准。",
                     intent.name,
                     tools::EXPOSED.join(" / ")
                 ),
@@ -1573,6 +1586,7 @@ mod tests {
 
         let outcome = tauri::async_runtime::block_on(run_blocks(
             &blocks,
+            &[],
             &|| false,
             |_id, _intent| {
                 ran += 1;
@@ -1595,6 +1609,7 @@ mod tests {
 
         let outcome = tauri::async_runtime::block_on(run_blocks(
             &blocks,
+            &[],
             &|| started.load(std::sync::atomic::Ordering::SeqCst) == 0,
             |_id, intent| {
                 started.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
@@ -1615,6 +1630,7 @@ mod tests {
 
         let outcome = tauri::async_runtime::block_on(run_blocks(
             &blocks,
+            &[],
             &|| true,
             |_id, intent| {
                 let name = intent.name.clone();
@@ -1647,6 +1663,7 @@ mod tests {
 
         let outcome = tauri::async_runtime::block_on(run_blocks(
             &blocks,
+            &[],
             &|| true,
             |_id, _intent| {
                 ran += 1;
@@ -1672,6 +1689,7 @@ mod tests {
 
         let outcome = tauri::async_runtime::block_on(run_blocks(
             &blocks,
+            &[],
             &|| true,
             |_id, intent| {
                 ran.push(intent.name.clone());
@@ -1684,12 +1702,59 @@ mod tests {
         assert!(outcome.results[0].1 == "ok");
     }
 
+    /// 外部 MCP 工具只要当前真的提供了，豆包就能调——与 OpenAI 链路一致。
+    #[test]
+    fn external_mcp_tool_is_routed_when_available() {
+        let blocks = vec![(
+            "id-1".into(),
+            r#"{"name":"memory__search_nodes","args":{"query":"x"}}"#.to_string(),
+        )];
+        let available = vec![("memory".to_string(), "search_nodes".to_string())];
+        let mut ran: Vec<String> = Vec::new();
+
+        let outcome = tauri::async_runtime::block_on(run_blocks(
+            &blocks,
+            &available,
+            &|| true,
+            |_id, intent| {
+                ran.push(format!("{}__{}", intent.server, intent.name));
+                async { "ok".to_string() }
+            },
+        ));
+
+        assert_eq!(ran, vec!["memory__search_nodes".to_string()]);
+        assert_eq!(outcome.executed, 1);
+        assert_eq!(outcome.failed, 0);
+    }
+
+    /// 外部服务里不存在的工具仍然要拒，不能因为带 `__` 就放行。
+    #[test]
+    fn unknown_external_tool_is_rejected() {
+        let blocks = vec![(
+            "id-1".into(),
+            r#"{"name":"memory__delete_everything","args":{}}"#.to_string(),
+        )];
+        let available = vec![("memory".to_string(), "search_nodes".to_string())];
+
+        let outcome = tauri::async_runtime::block_on(run_blocks(
+            &blocks,
+            &available,
+            &|| true,
+            |_id, _intent| async { "不该执行".to_string() },
+        ));
+
+        assert_eq!(outcome.executed, 0);
+        assert_eq!(outcome.failed, 1);
+        assert!(outcome.results[0].1.contains("不可用"));
+    }
+
     #[test]
     fn malformed_block_is_reported_as_parse_error() {
         let blocks = vec![("id-bad".into(), "not json".to_string())];
 
         let outcome = tauri::async_runtime::block_on(run_blocks(
             &blocks,
+            &[],
             &|| true,
             |_id, _intent| async { String::new() },
         ));
