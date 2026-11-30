@@ -1090,7 +1090,13 @@ fn unread_messages<'a>(
 fn format_catch_up(items: &[&StoredMessage]) -> Option<String> {
     let mut lines: Vec<(String, String)> = Vec::new();
     for item in items {
-        let text = projection::message_text(&item.parts);
+        // 用 user_content：正文 + 附件说明（含路径）。只用 message_text 会把附件整个丢掉，
+        // 导致从 OpenAI 切回豆包时，豆包不知道历史里有过什么文件。
+        let text = if item.role == "user" {
+            projection::user_content(&item.parts)
+        } else {
+            projection::message_text(&item.parts)
+        };
         let text = text.trim();
         if text.is_empty() {
             continue;
@@ -1161,7 +1167,15 @@ fn preview_stats(stored: &[StoredMessage], synced_id: Option<&str>, fresh: bool)
     let items = unread_messages(stored, synced_id);
     let texts: Vec<String> = items
         .iter()
-        .map(|item| projection::message_text(&item.parts).trim().to_string())
+        .map(|item| {
+            // 和 format_catch_up 用同一份投影，否则预览字数与实际补发内容对不上。
+            let text = if item.role == "user" {
+                projection::user_content(&item.parts)
+            } else {
+                projection::message_text(&item.parts)
+            };
+            text.trim().to_string()
+        })
         .filter(|text| !text.is_empty())
         .collect();
     let total = texts.len();
@@ -1449,6 +1463,26 @@ mod tests {
         ];
         let items: Vec<&StoredMessage> = stored.iter().collect();
         assert!(format_catch_up(&items).is_none());
+    }
+
+    /// 补课块要带上附件路径，否则从 OpenAI 切回豆包时它会以为历史里没有文件。
+    #[test]
+    fn catch_up_includes_attachment_paths() {
+        let stored = [StoredMessage {
+            id: "u1".into(),
+            conversation_id: "c".into(),
+            role: "user".into(),
+            parts: serde_json::json!([
+                {"type": "text", "text": "帮我看看这个"},
+                {"type": "file", "name": "推免材料.pdf", "path": "uploads/abc.pdf", "size": 1024}
+            ]),
+            created_at: 1,
+        }];
+        let items: Vec<&StoredMessage> = stored.iter().collect();
+        let block = format_catch_up(&items).expect("应有补课内容");
+        assert!(block.contains("推免材料.pdf"), "{block}");
+        assert!(block.contains("uploads/abc.pdf"), "必须带上路径：{block}");
+        assert!(block.contains("read_document"), "要指明用哪个工具读：{block}");
     }
 
     #[test]

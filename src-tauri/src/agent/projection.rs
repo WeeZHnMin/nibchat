@@ -158,19 +158,30 @@ fn image_parts(parts: &serde_json::Value) -> Vec<ContentPart> {
         .collect()
 }
 
+/// user 消息的完整投影：正文 + 附件说明。
+///
+/// OpenAI 链路和豆包补课必须共用这一份，否则会出现
+/// "切到 OpenAI 能看到附件路径、切回豆包就看不到"的不对称。
+pub fn user_content(parts: &serde_json::Value) -> String {
+    let mut text = message_text(parts);
+    let documents = document_parts(parts);
+    if !documents.is_empty() {
+        if !text.is_empty() {
+            text.push_str("\n\n");
+        }
+        text.push_str(&documents.join("\n\n"));
+    }
+    text
+}
+
 pub fn build_messages(stored: Vec<StorageMessage>) -> Vec<ChatMessage> {
     let mut messages = vec![ChatMessage::text("system", SYSTEM_PROMPT)];
     for item in stored {
-        let mut text = message_text(&item.parts);
-        if item.role == "user" {
-            let documents = document_parts(&item.parts);
-            if !documents.is_empty() {
-                if !text.is_empty() {
-                    text.push_str("\n\n");
-                }
-                text.push_str(&documents.join("\n\n"));
-            }
-        }
+        let text = if item.role == "user" {
+            user_content(&item.parts)
+        } else {
+            message_text(&item.parts)
+        };
         let images = if item.role == "user" {
             image_parts(&item.parts)
         } else {
