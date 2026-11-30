@@ -1,6 +1,81 @@
 .conversation {
-  padding: 20px 18px 124px;
+  display: flex;
+  flex-direction: column;
+  padding: 20px 18px var(--composer-pad, 124px);
   scroll-behavior: smooth;
+}
+
+/* 空对话时不必为输入框预留那么高的底部空间，否则品牌字标会明显偏上。
+   这条规则的特异性高于 .conversation，能盖掉上面的 padding 简写。 */
+.conversation:has(> .empty-state:not([hidden])) {
+  padding-bottom: 20px;
+}
+
+/* 空对话时的品牌展示。用 margin:auto 在 flex 列里垂直居中，
+   不依赖绝对定位，也不会跟着滚动跑。 */
+.empty-state {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  margin: auto;
+  padding: 8px 0;
+  user-select: none;
+  animation: empty-in 480ms cubic-bezier(0.22, 0.68, 0.32, 1) both;
+}
+
+.empty-mark {
+  color: #171717;
+  font-size: 30px;
+  font-weight: 700;
+  letter-spacing: -0.035em;
+  line-height: 1;
+}
+
+.empty-rule {
+  width: 28px;
+  height: 2px;
+  border-radius: 2px;
+  background: #171717;
+  opacity: 0.16;
+}
+
+.empty-tagline {
+  color: #9a9a9a;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  line-height: 1.6;
+}
+
+@keyframes empty-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .empty-state {
+    animation: none;
+  }
+}
+
+@media (prefers-color-scheme: dark) {
+  .empty-mark {
+    color: #ececec;
+  }
+  .empty-rule {
+    background: #ececec;
+    opacity: 0.2;
+  }
+  .empty-tagline {
+    color: #6e6e6e;
+  }
 }
 
 .message {

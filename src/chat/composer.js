@@ -36,7 +36,11 @@ export function initComposer({
   let historyIndex = -1;
   let draft = "";
   const observer = new ResizeObserver(() => {
-    document.querySelector("#conversation").style.paddingBottom = `${composer.offsetHeight + 24}px`;
+    // 写成 CSS 变量而不是内联 padding-bottom：空对话时 CSS 的 :has() 规则要把这块
+    // 收窄好让品牌字标居中，内联样式会盖掉它。
+    document
+      .querySelector("#conversation")
+      .style.setProperty("--composer-pad", `${composer.offsetHeight + 24}px`);
   });
   observer.observe(composer);
 

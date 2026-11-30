@@ -7,6 +7,17 @@ function getConversation() {
   return document.querySelector("#conversation");
 }
 
+/// 空对话时显示品牌字标，一旦有消息就藏起来。
+/// 以「除空状态外还有没有子节点」为准，不依赖调用顺序。
+function syncEmptyState() {
+  const state = document.querySelector("#empty-state");
+  if (!state) return;
+  const conversation = getConversation();
+  state.hidden = Array.from(conversation.children).some(
+    (element) => element !== state,
+  );
+}
+
 function shouldStickToBottom() {
   const conversation = getConversation();
   return conversation.scrollHeight - conversation.scrollTop - conversation.clientHeight < 80;
@@ -202,6 +213,7 @@ export function appendMessage(message, { onResend, pending = false, detached = f
   attachMessageMenu(element, message, extraItems);
   if (!detached) {
     getConversation().append(element);
+    syncEmptyState();
     scrollToBottom();
   }
   return {
@@ -330,7 +342,10 @@ export function createAssistantStream({ detached = false, charDelayMs = 0 } = {}
     ({ element, content } = appendMessage({ role: "assistant", parts: [] }, { detached: !mounted }));
     element.classList.add("is-streaming");
     roots.push(element);
-    if (mounted) getConversation().append(element);
+    if (mounted) {
+      getConversation().append(element);
+      syncEmptyState();
+    }
     return element;
   }
 
@@ -711,5 +726,10 @@ export function createAssistantStream({ detached = false, charDelayMs = 0 } = {}
 }
 
 export function clearConversation() {
-  getConversation().replaceChildren();
+  const conversation = getConversation();
+  // 只清消息，留住空状态节点，否则品牌字标会跟着被删掉。
+  for (const child of [...conversation.children]) {
+    if (child.id !== "empty-state") child.remove();
+  }
+  syncEmptyState();
 }

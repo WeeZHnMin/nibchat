@@ -15,7 +15,13 @@ export function renderShell() {
           <button class="icon-button" id="settings-button" type="button" aria-label="设置" aria-controls="settings-view" aria-expanded="false" title="设置">${icon("settings")}</button>
         </div>
       </header>
-      <section class="conversation" id="conversation" aria-label="聊天内容"></section>
+      <section class="conversation" id="conversation" aria-label="聊天内容">
+        <div class="empty-state" id="empty-state">
+          <span class="empty-mark">NibChat</span>
+          <span class="empty-rule" aria-hidden="true"></span>
+          <span class="empty-tagline">把你的电脑变成 AI 智能体</span>
+        </div>
+      </section>
       <section class="history-view" id="history-view" aria-label="历史会话" tabindex="-1" hidden>
         <header class="settings-header">
           <button class="icon-button" id="history-back" type="button" aria-label="返回聊天" title="返回聊天">${icon("back")}</button>
