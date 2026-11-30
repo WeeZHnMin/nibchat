@@ -15,7 +15,9 @@ use crate::tools::mcp::McpManager;
 
 const PROVIDER: &str = "doubao";
 
-const MAX_ROUNDS: usize = 20;
+// 轮次上限只作为最后一道防死循环的闸，实际让模型自己跑。
+// 真正兜底的是：连续两轮空转即停、单轮结果总字数上限、用户随时能停。
+const MAX_ROUNDS: usize = 200;
 
 const MIN_INTERVAL_MS: u64 = 500;
 
@@ -243,6 +245,8 @@ async fn run(
     // 连续「一块都没执行成功」的轮数。第一次先回灌原因让模型自己纠正，
     // 连续两次才停——否则模型连自己错在哪都看不到，只能由用户手动换个说法。
     let mut stalled = 0usize;
+    // 本次对话累计的工具失败次数，随手报给模型。
+    let mut failures = 0usize;
     // 附件只随第一轮一起发：后续轮次是工具结果回灌，再发一遍会重复登记同一批文件。
     let empty_batch = UploadBatch::default();
 
@@ -359,7 +363,7 @@ async fn run(
                 return Ok(());
             }
 
-            prompt = tools::format_results(&outcome.results, MAX_ROUNDS - round - 1);
+            prompt = tools::format_results(&outcome.results, round + 1, failures + outcome.failed);
             if !outcome.parse_errors.is_empty() {
                 prompt.push_str("\n\n【格式错误】\n");
                 prompt.push_str(&outcome.parse_errors.join("\n"));
@@ -376,8 +380,9 @@ async fn run(
 
         // 有执行成功的，空转计数清零。
         stalled = 0;
+        failures += outcome.failed;
 
-        prompt = tools::format_results(&outcome.results, MAX_ROUNDS - round - 1);
+        prompt = tools::format_results(&outcome.results, round + 1, failures);
 
         save_session(&app, &conversation_id, chat.session(), &user_id)?;
         sent_chars += prompt.chars().count();
@@ -769,9 +774,18 @@ struct BlockOutcome {
     results: Vec<(String, String)>,
     parse_errors: Vec<String>,
     executed: usize,
+    /// 这一轮里失败的调用数（被拒 + 执行报错），用来给模型报"累计第几次出错"。
+    failed: usize,
 
     // 执行途中被停止。此时 results 只含已完成的调用，不能再拿去回灌或继续下一轮。
     cancelled: bool,
+}
+
+/// 一条工具结果算不算失败。文案由 `execute_tool` 和本模块的拒绝分支固定产出。
+fn is_failure(output: &str) -> bool {
+    output.starts_with("工具执行失败")
+        || output.starts_with("这个工具在当前链路不可用")
+        || output.contains("与之前完全相同")
 }
 
 /// 把这一轮收到的工具块按顺序执行。
@@ -792,6 +806,7 @@ where
         results: Vec::new(),
         parse_errors: Vec::new(),
         executed: 0,
+        failed: 0,
         cancelled: false,
     };
 
@@ -817,6 +832,7 @@ where
         }
 
         if !tools::EXPOSED.contains(&intent.name.as_str()) {
+            outcome.failed += 1;
             outcome.results.push((
                 intent.name.clone(),
                 format!(
@@ -830,6 +846,7 @@ where
 
         let signature = format!("{}({})", intent.name, intent.args);
         if seen.contains(&signature) {
+            outcome.failed += 1;
             outcome.results.push((
                 intent.name.clone(),
                 "这次调用与之前完全相同，结果见上文。请换参数，或者直接给出回答。".into(),
@@ -839,6 +856,9 @@ where
         seen.push(signature);
 
         let output = run(call_id.clone(), intent.clone()).await;
+        if is_failure(&output) {
+            outcome.failed += 1;
+        }
         outcome.results.push((intent.name.clone(), output));
         outcome.executed += 1;
     }
@@ -1742,7 +1762,8 @@ mod tests {
 
         let follow = tools::format_results(
             &[(intent.name.clone(), "1\t# NibChat".to_string())],
-            5,
+            1,
+            0,
         );
         let second = tauri::async_runtime::block_on(chat.send(&follow, Mode::Fast))
             .expect("第二轮失败");

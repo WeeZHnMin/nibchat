@@ -72,9 +72,12 @@ pub fn manifest() -> String {
 图片类工具（read_media_file / render_pdf_pages）调用后，图不会出现在这次工具结果里，
 而是会在**下一轮**作为附件发给你——那时你才真正看得到画面。所以调用完先别急着下结论。
 
+@@EXAMPLES@@
+
 如果你已经能直接回答，就不要再调用工具。"#
         .replace("@@RUN_COMMAND@@", RUN_COMMAND_HINT)
         .replace("@@RUN_SHELL@@", RUN_SHELL_HINT)
+        .replace("@@EXAMPLES@@", EXAMPLES)
 }
 
 #[cfg(windows)]
@@ -127,9 +130,23 @@ pub fn parse(block: &str) -> Result<Intent, String> {
     Ok(Intent { name, args })
 }
 
-pub fn format_results(results: &[(String, String)], remaining_rounds: usize) -> String {
+/// 给模型的正确写法样例。
+///
+/// 列 17 条规则不如给两三条能跑通的实体：它最容易错的就是 name 带 `shell__`
+/// 前缀、args 少写或写成非对象、代码块标记写错。
+pub const EXAMPLES: &str = "正确写法示例（name 只用清单里的短名，不要带 shell__ 前缀；args 必须是对象）：\n\n```nibchat-tool\n{\"name\":\"read_file\",\"args\":{\"path\":\"src/main.rs\",\"offset\":1,\"limit\":80}}\n```\n\n```nibchat-tool\n{\"name\":\"search\",\"args\":{\"pattern\":\"TODO\",\"path\":\"src\",\"regex\":false}}\n```\n\n```nibchat-tool\n{\"name\":\"run_command\",\"args\":{\"command\":\"Get-Process | Select-Object -First 5\"}}\n```";
+
+/// 把这一轮的工具结果拼成回灌给模型的内容。
+///
+/// `round` 是第几次工具调用（从 1 开始），`failures` 是本次对话累计失败次数。
+/// 这两个数字是刻意写进正文的：模型看不到"自己已经试了几轮、错了几次"，
+/// 用自然语言告诉它，比默默加重试更容易让它换策略。
+pub fn format_results(results: &[(String, String)], round: usize, failures: usize) -> String {
     let total = results.len();
-    let mut out = String::from("【工具执行结果】");
+    let mut out = format!("【工具执行结果】第 {round} 轮");
+    if failures > 0 {
+        out.push_str(&format!("（到这里累计失败 {failures} 次）"));
+    }
     for (index, (name, output)) in results.iter().enumerate() {
         out.push_str(&format!(
             "\n\n〔{}/{}〕{}\n{}",
@@ -141,9 +158,11 @@ pub fn format_results(results: &[(String, String)], remaining_rounds: usize) -> 
     }
     out.push('\n');
     out.push('\n');
-    out.push_str(&format!(
-        "（还能再调用 {remaining_rounds} 轮工具。需要就继续输出 nibchat-tool 块；不需要就直接给出最终回答。）"
-    ));
+    out.push_str("需要就继续输出 nibchat-tool 块；不需要就直接给出最终回答。");
+    if failures > 0 {
+        out.push_str("\n\n");
+        out.push_str(EXAMPLES);
+    }
     out
 }
 
@@ -232,13 +251,26 @@ mod tests {
                 ("list_dir".into(), "a.txt\nb.rs".into()),
             ],
             3,
+            0,
         );
-        assert!(text.starts_with("【工具执行结果】"));
+        assert!(text.starts_with("【工具执行结果】第 3 轮"));
         assert!(text.contains("〔1/2〕read_file"));
         assert!(text.contains("〔2/2〕list_dir"));
         assert!(text.contains("use std;"));
-        assert!(text.trim_end().ends_with("不需要就直接给出最终回答。）"));
-        assert!(text.contains("还能再调用 3 轮"));
+        assert!(text.trim_end().ends_with("不需要就直接给出最终回答。"));
+    }
+
+    /// 有失败时要把累计次数和正确写法一起回灌，模型才有依据改。
+    #[test]
+    fn failures_are_reported_with_examples() {
+        let text = format_results(
+            &[("read_file".into(), "工具执行失败：文件不存在".into())],
+            2,
+            1,
+        );
+        assert!(text.contains("累计失败 1 次"), "要报累计失败次数");
+        assert!(text.contains("不要带 shell__ 前缀"), "要附正确写法");
+        assert!(text.contains("```nibchat-tool"));
     }
 
     #[test]
