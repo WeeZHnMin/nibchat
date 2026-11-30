@@ -8,6 +8,11 @@ on:
       version:
         description: "版本号，例如 0.2.0（会打 v0.2.0 的 tag）"
         required: true
+      notes:
+        description: "本版更新说明（会插到 Release 正文最前面，可用「；」分隔要点，可留空）"
+        required: false
+        type: string
+        default: ""
       draft:
         description: "先存成草稿，检查完再手动发布"
         type: boolean
@@ -91,6 +96,8 @@ jobs:
           prerelease: ${{ inputs.prerelease }}
           fail_on_unmatched_files: false
           body: |
+            ${{ inputs.notes }}
+
             ## 下载哪个
 
             | 文件 | 说明 |
