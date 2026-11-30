@@ -1,39 +1,12 @@
 //! 豆包附件上传：ImageX / TOS 五步链路。
 //!
-//! 真机抓包（2026-11-30 21:31，Playwright + CDP，同一账号）确认的形状：
+//! prepare_upload → ApplyImageUpload → TOS PUT → CommitImageUpload → pre_handle
 //!
-//! ```text
-//! 1. POST /alice/resource/prepare_upload          （21 参数 query + msToken + a_bogus）
-//!      body {"tenant_id":"5","scene_id":"5","resource_type":1|2}
-//!      → data.service_id / upload_path_prefix / upload_auth_token{access_key,secret_key,session_token}
-//! 2. GET  /top/v1?Action=ApplyImageUpload          （AWS SigV4；不带 cookie）
-//!      → Result.UploadAddress.StoreInfos[0]{StoreUri,Auth,UploadID}
-//!        UploadHosts[] / SessionKey
-//! 3. POST https://<UploadHost>/upload/v1/<StoreUri> （authorization: <上一步的 Auth>）
-//!      content-crc32 / x-storage-u:<doubao_uid> / content-type: application/octet-stream
-//!      content-disposition: attachment; filename="undefined"
-//! 4. POST /top/v1?Action=CommitImageUpload         （AWS SigV4）
-//!      body {"SessionKey":"..."} → Result.Results[].Uri/UriStatus + PluginResult(图片宽高/格式)
-//! 5. POST /alice/message/pre_handle_v2_without_conv （21 参数 query + a_bogus）
-//!      body {uplink_entity:{entity_type,entity_content:{file:{...}},identifier},bot_id,local_message_id}
-//!      → data.pre_generate_id（同一条消息后续的 pre_handle 要带回去）
-//! ```
-//!
-//! 三条容易搞错的规则：
-//!
-//! 1. **分组**：`prepare_upload` 按 `resource_type` 分组，每种类型只调一次（两个文档共用一次
-//!    返回的 STS）；其余四步每个文件各一次。抓包里 2 个文档 = 1 次 prepare + 2 次 Apply
-//!    + 2 次 PUT + 2 次 Commit + 2 次 pre_handle。
-//! 2. **三套编号不要互相推**（全是照抄）：
-//!    - `resource_type`：文档 1 / 图片 2（prepare_upload 用）
-//!    - `entity_type` / `file.file_type`（pre_handle 用）：文档 1 / 图片 2
-//!    - `attachment_block.type`（completion 用）：图片 1 / 文档 3
-//! 3. **`pre_generate_id` 是回传的**：同一条消息的第一个附件 pre_handle 不带它，响应里给出，
-//!    后续附件带回去。它不出现在 completion 请求体里（那里只认 identifier + uri）。
-//!
-//! 鉴权是双轨的：第 1/5 步走 doubao 自己的 21 参数 query + `a_bogus`（带 cookie），
-//! 第 2/4 步走 AWS SigV4（用第 1 步发的 STS 临时凭证，**不带 cookie**），
-//! 第 3 步走 TOS 的 SpaceKey JWT（`Auth`）。这里三套都实现了。
+//! - 三套编号互不推导：`resource_type` / `entity_type` 文档 1 图片 2，
+//!   `attachment_block.type` 图片 1 文档 3。
+//! - `prepare_upload` 按 `resource_type` 分组，每种类型只调一次。
+//! - 鉴权双轨：1/5 步用 21 参数 query + `a_bogus`，2/4 步用 STS 的 AWS SigV4，
+//!   3 步用 SpaceKey JWT。
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -137,8 +110,7 @@ pub struct Uploaded {
 
 /// 一批上传结果。
 ///
-/// `local_message_id` 必须由 completion 的附件消息复用——抓包确认：
-/// 附件消息的 `local_message_id` 与每个 pre_handle 的 `local_message_id` 是同一个值。
+/// `local_message_id` 必须由 completion 的附件消息复用：它与每个 pre_handle 用的是同一个值，
 /// 各自生成会让服务端把「预处理过的文件」和「这条消息」对不上号。
 #[derive(Clone, Debug, Default)]
 pub struct UploadBatch {
@@ -152,7 +124,6 @@ impl UploadBatch {
     }
 }
 
-// ---------------------------------------------------------------- 加密原语
 
 fn sha256_hex(data: &[u8]) -> String {
     let digest = Sha256::digest(data);
@@ -198,7 +169,6 @@ fn hmac_sha256(key: &[u8], data: &[u8]) -> [u8; 32] {
     Sha256::digest(&outer).into()
 }
 
-// ---------------------------------------------------------------- AWS SigV4
 
 /// prepare_upload 发下来的 STS 临时凭证。
 struct Sts {
@@ -211,14 +181,12 @@ struct Sts {
 struct Signed {
     authorization: String,
     amz_date: String,
-    /// POST 才需要发；GET 时为 None（用 UNSIGNED-PAYLOAD，不签这个 header）。
+    /// POST 才需要发；GET 时为 None（用空串 sha256，不签这个 header）。
     body_hash: Option<String>,
 }
 
-/// 把 unix 秒拆成 UTC 的 (年, 月, 日, 时, 分, 秒)。
-///
-/// 不引 chrono：只为了格式化成 `20261130T133130Z`，为这个拉一个时间库不划算。
-/// 算法是 Howard Hinnant 的 civil_from_days。
+/// 把 unix 秒拆成 UTC 的 (年, 月, 日, 时, 分, 秒)，算法是 civil_from_days。
+/// 不引 chrono：只为格式化一个时间串，不值得拉一个库。
 fn utc_parts(secs: u64) -> (i64, u32, u32, u32, u32, u32) {
     let days = (secs / 86_400) as i64;
     let rem = secs % 86_400;
@@ -260,8 +228,8 @@ fn amz_clocks() -> (String, String) {
 /// AWS SigV4 签名。
 ///
 /// `payload` 为 Some 表示 POST（签 `x-amz-content-sha256`，值是该 body 的 sha256）；
-/// 为 None 表示 GET（用 `UNSIGNED-PAYLOAD`，且这个 header 不进 SignedHeaders）。
-/// 抓包里 ApplyImageUpload(GET) 与 CommitImageUpload(POST) 的 SignedHeaders 差异正是这个。
+/// 为 None 表示 GET——用**空串的 sha256**，且该 header 不进 SignedHeaders。
+/// 不能用 `UNSIGNED-PAYLOAD`：那要求请求里显式声明，而真实流量没有。
 fn sigv4_sign(method: &str, path: &str, query: &[(String, String)], sts: &Sts, payload: Option<&[u8]>) -> Signed {
     let (amz_date, date) = amz_clocks();
     let body_hash = payload.map(sha256_hex);
@@ -334,7 +302,6 @@ fn sigv4_sign(method: &str, path: &str, query: &[(String, String)], sts: &Sts, p
     }
 }
 
-// ---------------------------------------------------------------- 五步链路
 
 /// prepare_upload 的返回：一个 service 的 STS + 服务 id。
 struct Prepared {
@@ -398,9 +365,8 @@ fn string_at(value: &Value, path: &[&str]) -> String {
 
 /// 把 reqwest 的错误展开成能定位问题的文案。
 ///
-/// `Display` 只给顶层（"error sending request for url (...)"），而这句话可能是
-/// 连接被拒、TLS 握手失败、证书不受信、超时、DNS 失败中的任意一种。不展开 source 链
-/// 就只能瞎猜——这几种的修法完全不同。
+/// `Display` 只给 "error sending request"，而它可能是连接被拒、TLS 失败、超时或 DNS
+/// ——几种的修法完全不同，所以要把 source 链摊开。
 fn describe(error: &reqwest::Error) -> String {
     let mut parts: Vec<String> = vec![error.to_string()];
     let mut source: Option<&(dyn std::error::Error + 'static)> = std::error::Error::source(error);
@@ -432,9 +398,8 @@ fn describe(error: &reqwest::Error) -> String {
 }
 
 /// 把 ImageX 网关的错误体压成一行。
-///
-/// `{"ResponseMetadata":{"Error":{"CodeN":100010,"Code":"SignatureDoesNotMatch",...}}}`
-/// 这类响应 HTTP 状态可能是 200，所以不能只看状态码。
+/// 把 ImageX 网关的错误体压成一行。
+/// 这类响应 HTTP 状态可能是 200（错误在 `ResponseMetadata.Error` 里），不能只看状态码。
 fn gateway_error(text: &str) -> Option<String> {
     let value: Value = serde_json::from_str(text).ok()?;
     let error = value.get("ResponseMetadata")?.get("Error")?;
@@ -661,10 +626,8 @@ async fn put_tos(
         return Err(format!("TOS 上传返回 {status}：{snippet}"));
     }
 
-    // TOS 用 **HTTP 200** 携带业务结果，成功码是 **2000**（不是 0）：
-    //   {"code":2000,"apiversion":"v1","message":"Success","data":{"crc32":"68fe9173"}}
-    //   {"code":4007,"apiversion":"v1","message":"Mismatch CRC32",...}
-    // 只看状态码就会把失败当成功，最后在 Commit 上表现成误导性的 2001（文件不存在）。
+    // TOS 用 HTTP 200 携带业务结果，成功码是 2000（不是 0）。
+    // 只看状态码会把失败当成功，最后在 Commit 上表现成误导性的 2001。
     if !text.trim().is_empty() {
         if let Ok(value) = serde_json::from_str::<Value>(&text) {
             if let Some(code) = value.get("code").and_then(Value::as_i64) {
@@ -852,9 +815,8 @@ fn random_uuid() -> String {
 
 /// 跑完整条链路，返回每个附件的登记结果。
 ///
-/// 传给服务端的处理顺序固定为「文档在前、图片在后」——不是为了好看，而是让同一条消息里的
-/// `pre_generate_id` 传递关系稳定、可预测，便于复现问题。返回时再恢复成调用方给的顺序，
-/// 这样 `attachment_block.attachments` 的次序与用户在界面上看到的次序一致。
+/// 处理顺序固定「文档在前、图片在后」，让 `pre_generate_id` 的传递稳定可复现；
+/// 返回时恢复成调用方给的顺序，与界面上的次序一致。
 pub async fn upload_all(
     identity: &Identity,
     ms_token: &str,
@@ -1115,10 +1077,7 @@ mod tests {
         }
     }
 
-    // ------------------------------------------------------------ 真机集成测试
-    //
-    // 单测只能锚住加密原语；SigV4 的 canonical 规则是否与服务端一致、TOS 的
-    // content-crc32/x-storage-u 是否被接受，只有真机请求能证明。
+    // 真机集成测试：SigV4 的 canonical 规则和 TOS 的 header 是否被接受，只有真机能证明。
     // 运行：cargo test --bin nibchat doubao_live_upload -- --ignored --nocapture
 
     fn live_identity() -> Identity {
@@ -1183,12 +1142,7 @@ mod tests {
         assert!(batch.items[0].image.is_some(), "图片应带回宽高");
     }
 
-    /// 对照实验：同一份字节、同一个 URL/Auth/crc，改用 curl 发一次。
-    ///
-    /// 用来把「我的 CRC 算错」和「reqwest 发错」分开——如果 curl 成功而 reqwest 失败，
-    /// 问题就在传输层；如果 curl 也失败，问题在字节或 CRC。
-    /// 本地回环：让 reqwest 把 body 发给一个自己起的 socket，逐字节对照。
-    /// 不联网、不依赖账号，用来判断 reqwest 到底有没有把字节原样发出去。
+    /// 本地回环：让 reqwest 把 body 发给自建的 socket，逐字节对照。不联网、不依赖账号。
     #[test]
     fn reqwest_sends_the_body_verbatim() {
         use std::io::{Read, Write};
@@ -1267,87 +1221,6 @@ mod tests {
             "reqwest 发出去的 body 长度与预期不符"
         );
         assert!(body == expected, "reqwest 发出去的字节与预期不同");
-    }
-
-    #[test]
-    #[ignore]
-    fn doubao_live_curl_put_control() {
-        let identity = live_identity();
-        let token = identity.ms_token();
-        let mut abogus = Abogus::new(identity.user_agent());
-        let http = http_client().expect("client");
-
-        let size = 2 * 1024 * 1024;
-        let mut bytes = b"%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\n".to_vec();
-        bytes.resize(size, b'C');
-        bytes.extend_from_slice(b"\ntrailer<</Root 1 0 R>>\n%%EOF\n");
-
-        let attachment = Attachment {
-            name: "curlprobe.pdf".into(),
-            bytes: bytes.clone(),
-        };
-
-        // 每次都重新 prepare+apply：Auth 与 StoreUri 绑定，不能复用上一次的。
-        let path = std::env::temp_dir().join("nibchat-curl-probe.pdf");
-        std::fs::write(&path, &bytes).expect("写临时文件");
-        let crc = crc32_hex(&bytes);
-
-        println!("size={} crc={crc}", bytes.len());
-
-        // 同一个 URL/Auth/字节，分别用 curl 的默认(ALPN)、强制 h1、强制 h2 各发一次。
-        // 目的：把「HTTP 版本」这个变量单独拎出来。
-        for (label, extra) in [
-            ("default", vec![]),
-            ("http1.1", vec!["--http1.1"]),
-            ("http2", vec!["--http2"]),
-        ] {
-            let prepared = tauri::async_runtime::block_on(prepare(
-                &http,
-                &identity,
-                &token,
-                &mut abogus,
-                Kind::Document,
-            ))
-            .expect("prepare");
-            let applied = tauri::async_runtime::block_on(apply(&http, &prepared, &attachment))
-                .expect("apply");
-            let url = format!(
-                "https://{}/upload/v1/{}",
-                applied.upload_host, applied.store_uri
-            );
-
-            let mut command = std::process::Command::new("curl");
-            command.arg("-sS").arg("-X").arg("POST").arg(&url);
-            for flag in &extra {
-                command.arg(flag);
-            }
-            let output = command
-                .arg("-H")
-                .arg(format!("authorization: {}", applied.auth))
-                .arg("-H")
-                .arg(format!("content-crc32: {crc}"))
-                .arg("-H")
-                .arg(format!("x-storage-u: {}", identity.user_id()))
-                .arg("-H")
-                .arg("content-type: application/octet-stream")
-                .arg("-H")
-                .arg("content-disposition: attachment; filename=\"undefined\"")
-                .arg("-H")
-                .arg("referer: https://www.doubao.com/")
-                .arg("--data-binary")
-                .arg(format!("@{}", path.display()))
-                .output()
-                .expect("运行 curl");
-
-            println!(
-                "[{label}] exit={:?} out={}",
-                output.status.code(),
-                String::from_utf8_lossy(&output.stdout).trim()
-            );
-            if !output.stderr.is_empty() {
-                println!("[{label}] err={}", String::from_utf8_lossy(&output.stderr).trim());
-            }
-        }
     }
 
     #[test]

@@ -1,18 +1,15 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
-// 风控横幅：把服务端的判定原样交给用户，而不是压成一句"接口可能已变更"。
-//
-// 依据（2026-11-30 真机抓包）：豆包用 `STREAM_ERROR` 帧下发风控，`error_code`
-// 的文案（rate limited）和真正的判定（decision.type = verify）不是一回事，
-// 用户该做的动作完全不同，所以按 kind 分开措辞。
+// 风控横幅：把服务端判定原样交给用户。
+// 豆包用 STREAM_ERROR 下发风控，error_code 的文案（rate limited）与真判定（type: verify）
+// 不是一回事，用户该做的动作不同，所以按 kind 分开措辞。
 
 const KIND_LABELS = {
   verify: {
     tone: "warn",
     title: "豆包限制了这个账号的这一轮请求",
-    // 风控触发条件目前复现不稳定，产品上只做"如实告知 + 给一条反馈通道"：
-    // 刷新后重发，反复出现就带诊断信息提 issue。不做自动化解法。
+    // 触发条件复现不稳定，产品上只做「如实告知 + 反馈通道」，不做自动化解法。
     hint: "刷新窗口（Ctrl+R）后重新发送；反复出现就把诊断信息贴在 issue 里。",
   },
   rate_limited: {

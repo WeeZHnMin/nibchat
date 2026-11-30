@@ -19,15 +19,14 @@ const MAX_ROUNDS: usize = 20;
 
 const MIN_INTERVAL_MS: u64 = 500;
 
-// 切到豆包时最多补发多少历史。豆包窗口 256k token，放宽到能装下很长一段对话；
-// 真的超了会在补课块里写明"更早的内容已省略"，菜单里也会提示。
+// 切到豆包时最多补发多少历史。豆包窗口 256k token，这里放宽到能装下很长一段对话。
 const MAX_CATCH_UP_MESSAGES: usize = 200;
 const MAX_CATCH_UP_CHARS: usize = 60_000;
 
 const MAX_CATCH_UP_MESSAGE_CHARS: usize = 4_000;
 
-// 豆包把上下文存在服务端，旧会话里的系统提示改不掉；每轮补一句最靠近用户消息的
-// 提醒，靠"就近优先"盖过它。
+// 豆包把上下文存在服务端，旧会话里的系统提示改不掉；每轮补一句最靠近用户消息的提醒，
+// 靠「就近优先」盖过它。
 const CAPABILITY_NOTE: &str = "（提醒：你自带的联网搜索、查资料、画图都正常可用，需要就直接用，不要因为 NibChat 有工具就放弃它们。引用网页要写成 [标题](https://…)。不要为了给用户看图去下载文件或执行命令。nibchat-tool 只是操作本机文件的补充，不是替代品。）";
 
 #[cfg(test)]
@@ -380,12 +379,9 @@ struct ImagePayload {
 
 /// 把豆包生成的图片下载到本地 uploads，然后把 base64 推给前端。
 ///
-/// 设计取舍（明确过）：界面上**不再显示 CDN 的签名地址**，也不放「打开/复制链接」按钮——
-/// 只用本地渲染。好处是图片不依赖第三方地址、不在 UI 里暴露长串签名 URL；
-/// 代价是下载失败时没有兜底链接，只能显示占位符。
-///
-/// `pending` 是「在途下载」计数：`stream_round` 收尾前会等它归零，否则
-/// `chat://image` 会落在 `chat://done` 之后被前端丢弃，用户就什么也看不到。
+/// 界面只用本地渲染（不暴露 CDN 签名地址），所以下载失败时只能显示占位符。
+/// `pending` 是在途下载计数：收尾前要等它归零，否则事件会落在 `chat://done`
+/// 之后被前端丢弃。
 fn spawn_image_download(
     app: AppHandle,
     stream_id: String,
@@ -840,14 +836,10 @@ fn user_text_of(message: &StoredMessage) -> Result<String, String> {
 /// 单份附件的上限。豆包自己没给明确限制，这里只是防止把几百 MB 的东西读进内存。
 const MAX_ATTACHMENT_BYTES: u64 = 32 * 1024 * 1024;
 
-/// 从消息 parts 里凑出真正可以上传的附件（带字节）。
+/// 从消息 parts 里凑出可以上传的附件（带字节）。
 ///
-/// 豆包协议只有 `attachment_block` 一个信息入口：图片没有文本等价物，文档不给 uri
-/// 就等于没发。所以这里必须把字节读出来，不能沿用「给个路径让模型自己读」的降级做法。
-///
-/// - `image`：parts 里已经是 base64，解码即得
-/// - `file`：读磁盘（`path` 相对工作目录）
-/// - `folder`：豆包不能上传目录，整条跳过（调用方会在正文里说明）
+/// 图片取 parts 里的 base64；文件读磁盘（`path` 相对工作目录）；文件夹跳过
+/// （豆包不能上传目录，由调用方在正文里说明）。
 fn collect_attachments(app: &AppHandle, parts: &serde_json::Value) -> Vec<Attachment> {
     use base64::Engine;
 

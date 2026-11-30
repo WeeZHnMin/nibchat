@@ -234,26 +234,10 @@ pub fn citations_of(name: &str, data: &str) -> Vec<Citation> {
     out
 }
 
-/// 豆包生成 / 编辑出来的图片。
+/// 豆包生成 / 编辑出来的图片（`block_type: 2074` 的 `creation_block`）。
 ///
-/// 真机抓包（2026-11-30 23:59，让豆包把绿底图改成红底）拿到的形状：
-///
-/// ```jsonc
-/// {"block_type": 2074, "content": {"creation_block": {"creations": [{
-///   "type": 1, "id": "40640750751124482",
-///   "gen_detail": {"task_type": 2},
-///   "image": {"key": "tos-cn-i-a9rns2rl98/rc_gen_image/<hash>.jpeg",
-///             "image_thumb": {"url": "https://p11-flow-imagex-sign.byteimg.com/…",
-///                             "width": 1792, "height": 1344,
-///                             "url_formats": {"heic": "…"}}}}]}}}
-/// ```
-///
-/// 两个必须记住的点：
-/// 1. **生成中是两段**：先来一个只有 `placeholder` 的 block（有宽高、有"Seedream 5.0 Flash"
-///    文案，但没有 `key`），几十秒后才补上真实 `key` + `image_thumb.url`。所以「没有 key」
-///    不等于失败，只是还没生成完。
-/// 2. `image.key` 是**永久**的（TOS 对象键），`image_thumb.url` 是带签名的临时地址。
-///    长期可用性要靠 key，快速显示可以用 url。
+/// 生成分两段：先一个只有 `placeholder` 的 block（有宽高、没有 `key`），几十秒后才补上
+/// 真实的 `image.key` 与 `image_thumb.url`。所以「没有 key」等于还在生成，不是失败。
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CreationImage {
@@ -264,15 +248,11 @@ pub struct CreationImage {
     pub width: i64,
     pub height: i64,
     pub format: String,
-    /// 生成用的工具名（`image_edit` / 文生图等），来自 `ext.ai_creation_tool_list`，
-    /// 拿不到时为空。
-    pub tool: String,
 }
 
 /// 从事件里捞出这次新出现的图片。
 ///
-/// 只认已经有 `image.key` 的（生成中的 placeholder 会被跳过——宽高有了但图还没有，
-/// 这时候塞给前端只会得到一张破图）。
+/// 只认已经有 `image.key` 的：placeholder 阶段宽高有了但图还没有，塞给前端只会得到破图。
 pub fn creation_images(name: &str, data: &str) -> Vec<CreationImage> {
     let Some(value) = parse(data) else {
         return Vec::new();
@@ -302,14 +282,10 @@ pub fn creation_images(name: &str, data: &str) -> Vec<CreationImage> {
                 out.push(CreationImage {
                     key: key.to_string(),
                     url,
-                    // image_ori 有时没有，退回 placeholder 也不可靠，所以用 thumb 自带的。
                     width: thumb["width"].as_i64().unwrap_or(0),
                     height: thumb["height"].as_i64().unwrap_or(0),
-                    format: image["image_thumb"]["url_formats"]
-                        .as_object()
-                        .map(|_| "jpeg".to_string())
-                        .unwrap_or_else(|| "jpeg".to_string()),
-                    tool: String::new(),
+                    // 生成图原图固定是 jpeg（缩略图才是 png，但落盘取原图）。
+                    format: "jpeg".to_string(),
                 });
             }
         }

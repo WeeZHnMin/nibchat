@@ -96,14 +96,9 @@ fn local_permissions() -> serde_json::Value {
 
 /// 单个附件在 `attachment_block.attachments` 里的形状。
 ///
-/// 图片与文档是**两套互斥**的字段，不能互相补空：
-/// - 图片：`type:1` + `image{name,uri,image_ori}`，`parse_state:0`
-/// - 文档：`type:3` + `file{uri,url,file_type,name,size}`，`parse_state:1`
-///
-/// 两个容易写错的地方（都是照抄抓包，别自己推）：
-/// 1. 文档的 `file.file_type` 是 **0**，不是 pre_handle 里的 1/2——那是两套编号。
-/// 2. `image_ori` 里的宽高格式来自 CommitImageUpload 的 PluginResult；
-///    拿不到时填 0/空串，服务端认这个形状（抓包里 url 本来就是空串）。
+/// 图片与文档是两套互斥字段：图片 `type:1` + `image{...}` + `parse_state:0`；
+/// 文档 `type:3` + `file{...}` + `parse_state:1`。
+/// 注意文档的 `file.file_type` 是 0，不是 pre_handle 里的 1/2——两套编号。
 fn attachment_item(item: &Uploaded) -> Value {
     match item.kind {
         Kind::Image => {
@@ -475,7 +470,6 @@ mod tests {
         assert_eq!(value["ext"]["use_deep_think"], "3");
     }
 
-    // ---------------------------------------------------------------- 附件
 
     #[test]
     fn attachments_add_a_second_message_before_the_text_one() {

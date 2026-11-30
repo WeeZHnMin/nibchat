@@ -1,22 +1,8 @@
 //! 风控 / 限流的识别与上报。
 //!
-//! 这套识别是踩出来的，不是猜的。真机抓包（2026-11-30）拿到的错误帧长这样：
-//!
-//! ```text
-//! event: STREAM_ERROR
-//! data: {"error_code":710022004,"error_msg":"rate limited",
-//!        "extra":{"decision":"{\"code\":\"10000\",\"from\":\"shark_admin\",
-//!                   \"type\":\"verify\",\"subtype\":\"semantic_reasoning\",
-//!                   \"verify_scene\":\"doubao_message_web\",\"log_id\":\"…\"}","ack":"1"}}
-//! ```
-//!
-//! 三个必须记住的细节：
-//!
-//! 1. `error_code` 的文案（`rate limited`）与真正的判定（`type: verify`）**不是一回事**。
-//!    码面说是限流，决策面说要身份验证——用户能做的动作完全不同，不能压成一句话。
-//! 2. `extra.decision` 是**二次编码的 JSON 字符串**，要取出来再解析一次。
-//! 3. 这类轮次**没有 `SSE_ACK`**，也就是远端会话没建立、消息没落库。所以
-//!    "验证后自动重发一次"是安全的（见 `RiskEvent::retryable`），这一点也是抓包结论。
+//! 服务端用 `STREAM_ERROR` 下发判定，其中 `extra.decision` 是二次编码的 JSON 字符串。
+//! 两个要点：`error_code` 的文案（rate limited）与真判定（`type: verify`）不是一回事；
+//! 这类轮次没有 `SSE_ACK`（远端会话未建立），所以验证后重发是安全的。
 
 use std::sync::Mutex;
 
