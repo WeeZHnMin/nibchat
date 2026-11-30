@@ -31,7 +31,6 @@ export function initWorkspaceSettings() {
   }
 
   async function commit() {
-    save.disabled = true;
     try {
       const resolved = await invoke("set_workspace", { path: input.value.trim() });
       apply(resolved);
@@ -40,8 +39,6 @@ export function initWorkspaceSettings() {
       window.setTimeout(() => setHint("所有相对路径都基于此目录", false), 1800);
     } catch (error) {
       setHint(String(error), true);
-    } finally {
-      save.disabled = false;
     }
   }
 

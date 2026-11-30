@@ -6,11 +6,13 @@ use serde::Serialize;
 use tauri::AppHandle;
 
 use super::body::{self, Mode, Turn, TurnIds};
-use super::identity::{Identity, QUERY_KEYS};
+use super::identity::Identity;
 use super::mssdk;
+use super::risk::{self, RiskEvent};
 use super::sign::Abogus;
 use super::sse;
-use super::util::{now_ms, now_sec, quote, urlencode};
+use super::upload::{Attachment, UploadBatch};
+use super::util::{now_ms, now_sec, quote};
 
 pub const BASE: &str = "https://www.doubao.com";
 pub const PATH: &str = "/chat/completion";
@@ -48,6 +50,13 @@ pub struct Outcome {
 
     pub answer_finished: bool,
 
+    /// 这一轮生成 / 编辑出来的图片（`creation_block`）。
+    ///
+    /// 实时推送走的是 `send_streaming` 的 `on_image` 回调；这里留一份完整列表，
+    /// 方便调用方（测试 / 将来可能出现的非流式路径）一次拿到全部结果。
+    #[allow(dead_code)]
+    pub images: Vec<sse::CreationImage>,
+
     /// 读流是被 `should_continue()` 叫停的（用户点了停止），不是服务端正常结束。
     /// 这种情况下正文为空是预期内的，不能当成"接口变更"。
     pub interrupted: bool,
@@ -68,6 +77,11 @@ struct Acc {
     current_thinking: bool,
 
     citations: Vec<sse::Citation>,
+
+    /// 生成出来的图片，按 key 去重（同一个 patch 会重复下发）。
+    images: Vec<sse::CreationImage>,
+
+    risk: Option<RiskEvent>,
 }
 
 impl Acc {
@@ -100,6 +114,11 @@ pub struct Chat {
     abogus: Abogus,
     ms_token: String,
     http: reqwest::Client,
+
+    /// 最近一次请求被判风控/限流的结果。
+    /// 单独存一份是因为 `send_once` 出错时返回的是 `String`，
+    /// 结构化状态得让调用方（turn.rs）能取到并推给前端。
+    pub last_risk: Option<RiskEvent>,
 }
 
 impl Chat {
@@ -115,6 +134,7 @@ impl Chat {
         if ms_token.is_empty() {
             return Err("登录态里缺少 msToken，请重新登录豆包".into());
         }
+        super::util::install_crypto_provider();
         let http = reqwest::Client::builder()
             .connect_timeout(CONNECT_TIMEOUT)
             .build()
@@ -126,6 +146,7 @@ impl Chat {
             abogus,
             ms_token,
             http,
+            last_risk: None,
         })
     }
 
@@ -137,22 +158,30 @@ impl Chat {
         &self.session
     }
 
+    /// 上传附件，拿到可以放进 completion 的登记结果。
+    ///
+    /// 复用 `self.identity` / `self.ms_token` / `self.abogus` 是刻意的：`a_bogus` 覆盖
+    /// query 串，上传与对话必须同源，否则两套签名里必然有一套被服务端拒掉。
+    pub async fn upload(&mut self, attachments: &[Attachment]) -> Result<UploadBatch, String> {
+        if attachments.is_empty() {
+            return Ok(UploadBatch::default());
+        }
+        super::upload::upload_all(
+            &self.identity,
+            &self.ms_token,
+            &mut self.abogus,
+            attachments,
+        )
+        .await
+    }
+
     #[allow(dead_code)]
     pub fn set_session(&mut self, session: Session) {
         self.session = session;
     }
 
     fn query(&self, ms_token: &str) -> String {
-        let mut pairs: Vec<(String, String)> = QUERY_KEYS
-            .iter()
-            .map(|key| ((*key).to_string(), self.identity.device(key)))
-            .collect();
-        pairs.push(("msToken".to_string(), ms_token.to_string()));
-        let refs: Vec<(&str, &str)> = pairs
-            .iter()
-            .map(|(key, value)| (key.as_str(), value.as_str()))
-            .collect();
-        urlencode(&refs)
+        self.identity.query_string(ms_token)
     }
 
     fn referer(&self) -> String {
@@ -165,11 +194,22 @@ impl Chat {
 
     // 只有「一个字都没收到」才刷新 token 重试，否则会在会话里留下两条消息。
     pub async fn send(&mut self, text: &str, mode: Mode) -> Result<Outcome, String> {
+        let empty = UploadBatch::default();
         let mut sink = |_chunk: &str| {};
         let mut think = |_chunk: &str| {};
         let mut cites = |_list: &[sse::Citation]| {};
+        let mut images = |_image: &sse::CreationImage| {};
         let error = match self
-            .send_once(text, mode, &|| true, &mut sink, &mut think, &mut cites)
+            .send_once(
+                text,
+                mode,
+                &empty,
+                &|| true,
+                &mut sink,
+                &mut think,
+                &mut cites,
+                &mut images,
+            )
             .await
         {
             Ok(outcome) => return Ok(outcome),
@@ -182,42 +222,61 @@ impl Chat {
         let mut sink = |_chunk: &str| {};
         let mut think = |_chunk: &str| {};
         let mut cites = |_list: &[sse::Citation]| {};
-        self.send_once(text, mode, &|| true, &mut sink, &mut think, &mut cites)
-            .await
-            .map_err(|second| format!("{error}；重试后仍失败：{second}"))
+        let mut images = |_image: &sse::CreationImage| {};
+        self.send_once(
+            text,
+            mode,
+            &empty,
+            &|| true,
+            &mut sink,
+            &mut think,
+            &mut cites,
+            &mut images,
+        )
+        .await
+        .map_err(|second| format!("{error}；重试后仍失败：{second}"))
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub async fn send_streaming(
         &mut self,
         text: &str,
         mode: Mode,
+        attachments: &UploadBatch,
         should_continue: &(dyn Fn() -> bool + Sync),
         on_delta: &mut (dyn FnMut(&str) + Send),
         on_reasoning: &mut (dyn FnMut(&str) + Send),
         on_citations: &mut (dyn FnMut(&[sse::Citation]) + Send),
+        on_image: &mut (dyn FnMut(&sse::CreationImage) + Send),
     ) -> Result<Outcome, String> {
         self.send_once(
             text,
             mode,
+            attachments,
             should_continue,
             on_delta,
             on_reasoning,
             on_citations,
+            on_image,
         )
         .await
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn send_once(
         &mut self,
         text: &str,
         mode: Mode,
+        attachments: &UploadBatch,
         should_continue: &(dyn Fn() -> bool + Sync),
         on_delta: &mut (dyn FnMut(&str) + Send),
         on_reasoning: &mut (dyn FnMut(&str) + Send),
         on_citations: &mut (dyn FnMut(&[sse::Citation]) + Send),
+        on_image: &mut (dyn FnMut(&sse::CreationImage) + Send),
     ) -> Result<Outcome, String> {
         let started = now_ms();
         let ids = TurnIds::fresh();
+        self.last_risk = None;
 
         let bot_id = self.identity.bot_id();
         let conversation_id = self.session.conversation_id.clone();
@@ -240,6 +299,7 @@ impl Chat {
                 now_sec: now_sec(),
             },
             &ids,
+            attachments,
         );
         let query = self.query(&token);
         let a_bogus = self.abogus.sign(&query, &body);
@@ -262,11 +322,14 @@ impl Chat {
         if !status.is_success() {
             let body = response.text().await.unwrap_or_default();
             let snippet: String = body.chars().take(300).collect();
-            return Err(match status.as_u16() {
-                401 | 403 => "登录态已失效，请重新登录豆包".to_string(),
-                429 => "请求过于频繁（被限流），稍后再试".to_string(),
-                _ => format!("服务端返回 {status}：{snippet}"),
-            });
+            // 429/401/403 走不到 SSE，但用户要做的动作和 SSE 里那两类是一样的，
+            // 所以同样归到 risk 上，别让前端出现两套措辞。
+            if let Some(event) = risk::from_http_status(status.as_u16(), &snippet) {
+                let message = event.detail();
+                self.last_risk = Some(event);
+                return Err(message);
+            }
+            return Err(format!("服务端返回 {status}：{snippet}"));
         }
 
         let mut stream = response.bytes_stream();
@@ -287,6 +350,7 @@ impl Chat {
                 Ok(Some(Ok(chunk))) => chunk,
             };
 
+            let images_before = acc.images.len();
             for event in parser.feed(&chunk) {
                 for (is_reasoning, delta) in self.consume(&event, &mut acc) {
                     if is_reasoning {
@@ -296,17 +360,30 @@ impl Chat {
                     }
                 }
             }
+            // 图片在一批 chunk 消费完之后才推：acc.images 是去重后的累积列表，
+            // 只把这一批新增的几张交给前端，同一张图不会重复弹。
+            if acc.images.len() > images_before {
+                for image in &acc.images[images_before..] {
+                    on_image(image);
+                }
+            }
 
             if !should_continue() {
                 break;
             }
         }
         if let Some(event) = parser.finish() {
+            let images_before = acc.images.len();
             for (is_reasoning, delta) in self.consume(&event, &mut acc) {
                 if is_reasoning {
                     on_reasoning(&delta);
                 } else {
                     on_delta(&delta);
+                }
+            }
+            if acc.images.len() > images_before {
+                for image in &acc.images[images_before..] {
+                    on_image(image);
                 }
             }
         }
@@ -321,7 +398,10 @@ impl Chat {
         let interrupted = !should_continue();
 
         if acc.text.trim().is_empty() {
-            if let Some(message) = empty_body_error(interrupted, acc.events.values().sum::<usize>()) {
+            if let Some(message) =
+                empty_body_error(interrupted, acc.events.values().sum::<usize>(), acc.risk.as_ref())
+            {
+                self.last_risk = acc.risk.take();
                 return Err(message);
             }
         }
@@ -330,6 +410,8 @@ impl Chat {
             on_citations(&acc.citations);
         }
 
+        self.last_risk = acc.risk.clone();
+
         Ok(Outcome {
             text: acc.text,
             reasoning: acc.reasoning,
@@ -337,6 +419,7 @@ impl Chat {
             unknown_events: acc.unknown,
             end_type: acc.end_type,
             answer_finished: acc.answer_finished,
+            images: acc.images,
             interrupted,
         })
     }
@@ -389,6 +472,12 @@ impl Chat {
                         acc.citations.push(citation);
                     }
                 }
+                // 生成 / 编辑出来的图片。同一张图会被多个 patch 重复下发，按 key 去重。
+                for image in sse::creation_images(&event.name, &event.data) {
+                    if !acc.images.iter().any(|existing| existing.key == image.key) {
+                        acc.images.push(image);
+                    }
+                }
             }
 
             "CHUNK_DELTA" => {
@@ -410,6 +499,13 @@ impl Chat {
                             acc.push(&brief, &mut out);
                         }
                     }
+                }
+            }
+            // 风控/限流走这一帧，不带 HTTP 状态码。文案（rate limited）与判定（verify）
+            // 不是一回事，交给 risk 模块分开归。
+            "STREAM_ERROR" => {
+                if acc.risk.is_none() {
+                    acc.risk = Some(risk::from_stream_error(&event.data));
                 }
             }
             _ => {
@@ -437,9 +533,17 @@ impl Chat {
 }
 
 /// 正文为空时怎么报错。被用户停止的情况下不算错误——没正文是预期结果。
-fn empty_body_error(interrupted: bool, events: usize) -> Option<String> {
+/// 有风控判定时以判定为准：这时候说"接口可能已变更"是把人往错误方向带。
+fn empty_body_error(
+    interrupted: bool,
+    events: usize,
+    risk: Option<&RiskEvent>,
+) -> Option<String> {
     if interrupted {
         return None;
+    }
+    if let Some(event) = risk {
+        return Some(event.detail());
     }
     Some(if events == 0 {
         "没有收到任何有效事件（msToken 可能已过期）".into()
@@ -559,15 +663,25 @@ mod tests {
     #[test]
     fn empty_body_only_counts_as_an_error_when_not_interrupted() {
         assert_eq!(
-            empty_body_error(false, 0).as_deref(),
+            empty_body_error(false, 0, None).as_deref(),
             Some("没有收到任何有效事件（msToken 可能已过期）")
         );
         assert_eq!(
-            empty_body_error(false, 3).as_deref(),
+            empty_body_error(false, 3, None).as_deref(),
             Some("收到 3 个事件但没有正文（接口可能已变更）")
         );
-        assert!(empty_body_error(true, 0).is_none());
-        assert!(empty_body_error(true, 3).is_none());
+        assert!(empty_body_error(true, 0, None).is_none());
+        assert!(empty_body_error(true, 3, None).is_none());
+    }
+
+    /// 有风控判定时以判定为准：这时候说"接口可能已变更"是把人往错误方向带。
+    #[test]
+    fn risk_takes_precedence_over_the_generic_message() {
+        let frame = r#"{"error_code":710022004,"error_msg":"rate limited","extra":{"decision":"{\"type\":\"verify\",\"from\":\"shark_admin\",\"log_id\":\"L1\"}"}}"#;
+        let risk = super::risk::from_stream_error(frame);
+        let message = empty_body_error(false, 3, Some(&risk)).expect("应给出风控文案");
+        assert!(message.contains("身份验证"), "实际：{message}");
+        assert!(message.contains("L1"), "应带 log_id：{message}");
     }
 
     #[test]
@@ -661,10 +775,12 @@ mod tests {
         let outcome = tauri::async_runtime::block_on(chat.send_streaming(
             "用两句话介绍豆包，并引用豆包官网的链接。",
             Mode::Fast,
+            &UploadBatch::default(),
             &|| true,
             &mut sink,
             &mut think,
             &mut cites,
+            &mut |_image: &sse::CreationImage| {},
         ))
         .expect("请求失败");
 
@@ -674,6 +790,141 @@ mod tests {
             println!("  [{}] {} -> {}", citation.id, citation.title, citation.url);
         }
         assert!(!citations.is_empty(), "这次回复没带搜索引用，换个问法再跑");
+    }
+
+    #[test]
+    #[ignore]
+    fn doubao_live_attachment_round() {
+        let path = std::env::var("NIBCHAT_DOUBAO_IDENTITY")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|_| {
+                let home = std::env::var("USERPROFILE")
+                    .or_else(|_| std::env::var("HOME"))
+                    .unwrap_or_default();
+                std::path::PathBuf::from(home)
+                    .join("NibChat")
+                    .join(super::super::identity::FILE_NAME)
+            });
+        let identity = Identity::load(&path).expect("登录态应能读取");
+        let mut chat = Chat::open(identity).expect("客户端初始化失败");
+
+        // 哨兵串是关键：它不可能从文件名或提问里被猜出来，只有真读到文件内容才答得出。
+        const PROBE: &str = "NIBCHAT-PROBE-7731";
+        let body = format!("{PROBE}\n这是一份用于验证附件链路的探针文本。\n三行内容，第二行是说明。\n");
+        let attachments = vec![Attachment {
+            name: "probe.txt".into(),
+            bytes: body.into_bytes(),
+        }];
+
+        let batch = tauri::async_runtime::block_on(chat.upload(&attachments)).expect("附件上传失败");
+        println!("--- 上传 ---");
+        for item in &batch.items {
+            println!("{} uri={} identifier={}", item.name, item.store_uri, item.identifier);
+        }
+        assert_eq!(batch.items.len(), 1);
+
+        let mut deltas: Vec<String> = Vec::new();
+        let mut sink = |chunk: &str| deltas.push(chunk.to_string());
+        let mut think = |_chunk: &str| {};
+        let outcome = tauri::async_runtime::block_on(chat.send_streaming(
+            "这个附件里出现的那串大写探针编号是什么？只回答那串编号本身。",
+            Mode::Fast,
+            &batch,
+            &|| true,
+            &mut sink,
+            &mut think,
+            &mut |_list: &[sse::Citation]| {},
+            &mut |_image: &sse::CreationImage| {},
+        ))
+        .expect("发送失败");
+
+        println!("--- 回答 ---\n{}", outcome.text);
+        println!("--- 正常收完 ---\n{}", outcome.answer_finished);
+
+        assert!(!outcome.text.trim().is_empty(), "回答为空");
+        assert!(
+            outcome.text.contains("7731"),
+            "模型没有读到附件内容：{}",
+            outcome.text
+        );
+    }
+
+    /// 图片端到端：上传一张纯红 PNG，让模型说出颜色。
+    ///
+    /// 两层验证缺一不可：
+    /// 1. `PluginResult` 回填 96x96 → 服务端真的解析了这张图（不是原样存着）
+    /// 2. 模型答「红」→ 真的走了视觉通道（颜色没法从文件名猜出来）
+    #[test]
+    #[ignore]
+    fn doubao_live_image_round() {
+        let path = std::env::var("NIBCHAT_DOUBAO_IDENTITY")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|_| {
+                let home = std::env::var("USERPROFILE")
+                    .or_else(|_| std::env::var("HOME"))
+                    .unwrap_or_default();
+                std::path::PathBuf::from(home)
+                    .join("NibChat")
+                    .join(super::super::identity::FILE_NAME)
+            });
+        let identity = Identity::load(&path).expect("登录态应能读取");
+        let mut chat = Chat::open(identity).expect("客户端初始化失败");
+
+        let mut canvas = image::RgbImage::new(96, 96);
+        for pixel in canvas.pixels_mut() {
+            *pixel = image::Rgb([220, 20, 20]);
+        }
+        let mut bytes: Vec<u8> = Vec::new();
+        image::DynamicImage::ImageRgb8(canvas)
+            .write_to(&mut std::io::Cursor::new(&mut bytes), image::ImageFormat::Png)
+            .expect("应能编码 PNG");
+
+        // 用和截图/粘贴一致的命名形状（clipboard-image.js 生成 screenshot-<ts>.png）。
+        let attachments = vec![Attachment {
+            name: format!("screenshot-{}.png", super::super::util::now_ms()),
+            bytes,
+        }];
+
+        let batch = tauri::async_runtime::block_on(chat.upload(&attachments)).expect("图片上传失败");
+        println!("--- 上传 ---");
+        for item in &batch.items {
+            println!(
+                "{} uri={} size={} image={:?}",
+                item.name, item.store_uri, item.size, item.image
+            );
+        }
+        assert_eq!(batch.items.len(), 1);
+
+        let meta = batch.items[0].image.clone().expect("图片应带回宽高");
+        assert_eq!(
+            (meta.width, meta.height),
+            (96, 96),
+            "服务端解析出的尺寸不对，说明它没真读这张图"
+        );
+        assert_eq!(meta.format, "png");
+
+        let mut deltas: Vec<String> = Vec::new();
+        let mut sink = |chunk: &str| deltas.push(chunk.to_string());
+        let mut think = |_chunk: &str| {};
+        let outcome = tauri::async_runtime::block_on(chat.send_streaming(
+            "这张图是什么颜色？只回答一个中文颜色词。",
+            Mode::Fast,
+            &batch,
+            &|| true,
+            &mut sink,
+            &mut think,
+            &mut |_list: &[sse::Citation]| {},
+            &mut |_image: &sse::CreationImage| {},
+        ))
+        .expect("发送失败");
+
+        println!("--- 回答 ---\n{}", outcome.text);
+        assert!(!outcome.text.trim().is_empty(), "回答为空");
+        assert!(
+            outcome.text.contains("红"),
+            "模型没看到图的颜色：{}",
+            outcome.text
+        );
     }
 
     #[test]
@@ -712,10 +963,12 @@ mod tests {
             tauri::async_runtime::block_on(chat.send_streaming(
                 "我刚才让你记住的数字是多少？只回数字",
                 Mode::Fast,
+                &UploadBatch::default(),
                 &|| true,
                 &mut on_delta,
                 &mut on_reasoning,
                 &mut |_list: &[sse::Citation]| {},
+            &mut |_image: &sse::CreationImage| {},
             ))
             .expect("第二轮失败");
         }

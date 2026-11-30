@@ -1,5 +1,18 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
+/// 装上 rustls 的 crypto provider（ring）。
+///
+/// reqwest 用的是 `rustls-no-provider` feature：它不替我们选 provider，必须在
+/// 建 TLS 连接前自己装一次，否则第一个 HTTPS 请求会 panic。
+/// `Once` 保证多线程、多次调用只装一次。
+pub fn install_crypto_provider() {
+    use std::sync::Once;
+    static ONCE: Once = Once::new();
+    ONCE.call_once(|| {
+        let _ = rustls::crypto::ring::default_provider().install_default();
+    });
+}
+
 pub fn now_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)

@@ -3,10 +3,12 @@ pub mod client;
 pub mod filter;
 pub mod identity;
 pub mod mssdk;
+pub mod risk;
 pub mod sign;
 pub mod sse;
 pub mod tools;
 pub mod turn;
+pub mod upload;
 pub mod util;
 
 use serde::Serialize;
@@ -106,6 +108,7 @@ async fn fetch_nickname(identity: &serde_json::Value) -> Option<String> {
         )
         .to_string();
 
+    crate::agent::doubao::util::install_crypto_provider();
     let client = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(15))
         .build()

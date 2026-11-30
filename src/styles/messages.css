@@ -503,12 +503,39 @@
 
 .generated-image figcaption {
   display: flex;
-  align-items: center;
+  flex-wrap: wrap;
+  align-items: flex-start;
   justify-content: space-between;
-  gap: 10px;
+  gap: 6px 10px;
   margin-top: 5px;
   color: #888;
   font-size: 10px;
+}
+
+/* 图片下载/渲染失败时的占位符。按约定界面里不放 CDN 链接，
+   所以这里不提供"打开原图"之类的退路，只如实告诉用户这张图没拿到。 */
+.image-placeholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 120px;
+  padding: 24px 12px;
+  border: 1px dashed #d5d5d5;
+  border-radius: 13px;
+  color: #999;
+  background: #fafafa;
+  font-size: 11px;
+}
+
+.image-placeholder-icon {
+  font-size: 18px;
+  opacity: 0.55;
+}
+
+.image-label {
+  color: inherit;
 }
 
 .media-action {
@@ -897,6 +924,7 @@
   .approval-risk { background: #2a2013; color: #d9b06a; }
   .approval-label { color: #aaa; }
   .approval-body { background: #101111; color: #bbb; }
+  .image-placeholder { border-color: #3a3b3b; color: #777; background: #1e1f1f; }
 }
 
 @media (max-width: 400px) {

@@ -30,7 +30,7 @@ impl Identity {
         self.data["user"]["bot_id"].as_str().unwrap_or("").to_string()
     }
 
-    #[allow(dead_code)]
+    /// `doubao_uid`。TOS 上传的 `x-storage-u` 头要的就是它。
     pub fn user_id(&self) -> String {
         self.data["user"]["doubao_uid"]
             .as_str()
@@ -72,6 +72,23 @@ impl Identity {
             Value::Bool(flag) => flag.to_string(),
             _ => String::new(),
         }
+    }
+
+    /// 21 个设备参数 + msToken 的 query 串。
+    ///
+    /// 抽出来是因为 `a_bogus` 签名覆盖这整串：对话（client.rs）和上传（upload.rs）
+    /// 必须逐字节一致，否则同一个 identity 会算出两种签名，其中一种必然被拒。
+    pub fn query_string(&self, ms_token: &str) -> String {
+        let mut pairs: Vec<(String, String)> = QUERY_KEYS
+            .iter()
+            .map(|key| ((*key).to_string(), self.device(key)))
+            .collect();
+        pairs.push(("msToken".to_string(), ms_token.to_string()));
+        let refs: Vec<(&str, &str)> = pairs
+            .iter()
+            .map(|(key, value)| (key.as_str(), value.as_str()))
+            .collect();
+        crate::agent::doubao::util::urlencode(&refs)
     }
 
     pub fn fingerprint(&self) -> Option<&Value> {

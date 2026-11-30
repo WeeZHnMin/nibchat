@@ -4,8 +4,10 @@ use super::body::Mode;
 use super::client::{Chat, Outcome, Session};
 use super::filter::{Chunk, ToolFilter};
 use super::identity::Identity;
+use super::risk;
 use super::sse;
 use super::tools::{self, Intent};
+use super::upload::{Attachment, UploadBatch};
 use crate::agent::chat::ActiveStreams;
 use crate::agent::{models, permissions, projection};
 use crate::app::storage::{RemoteSession, Storage, StoredMessage};
@@ -100,7 +102,7 @@ pub async fn doubao_send_chat(app: AppHandle, conversation_id: String) -> Result
         return Err("这个会话用的是 OpenAI 兼容协议；在输入栏的模型菜单里切到豆包再发".into());
     }
 
-    let (user_id, text) = last_user_message(&app, &conversation_id)?;
+    let (user_id, text, parts) = last_user_message(&app, &conversation_id)?;
     let stream_id = uuid::Uuid::new_v4().to_string();
     app.state::<ActiveStreams>().register(&stream_id)?;
 
@@ -112,6 +114,7 @@ pub async fn doubao_send_chat(app: AppHandle, conversation_id: String) -> Result
             conversation_id,
             user_id,
             text,
+            parts,
             id.clone(),
             doubao_mode,
         )
@@ -180,6 +183,7 @@ async fn run(
     conversation_id: String,
     user_id: String,
     user_text: String,
+    parts: serde_json::Value,
     stream_id: String,
     doubao_mode: Option<String>,
 ) -> Result<(), String> {
@@ -191,6 +195,18 @@ async fn run(
     let identity = Identity::load_from_app(&app)?;
     let mut chat = Chat::open(identity)?;
     let synced = restore_session(&app, &conversation_id, &mut chat)?;
+
+    // 先把附件的字节传上去，拿到 uri + identifier，之后才能作为 attachment_block 发出去。
+    // 上传失败要让用户看到原因：这时候退回「读不到内容」的降级文案会掩盖真正的问题。
+    let attachments = collect_attachments(&app, &parts);
+    let uploaded = if attachments.is_empty() {
+        UploadBatch::default()
+    } else {
+        chat.upload(&attachments)
+            .await
+            .map_err(|error| format!("附件上传失败：{error}"))?
+    };
+    let attachment_note = attachment_note(&parts, &uploaded);
 
     let fresh_remote = chat.session().is_new();
     let mut prompt = String::new();
@@ -205,13 +221,28 @@ async fn run(
         prompt.push_str(&block);
         prompt.push_str("\n\n");
     }
-    prompt.push_str(&user_text);
+    if !attachment_note.is_empty() {
+        prompt.push_str(&attachment_note);
+        prompt.push_str("\n\n");
+    }
+    // 只有附件没有文字时给一句占位，否则 text_block 会是空串。
+    // 不能只写「见附件」：模型不知道该干什么，容易只回一句"好的"。
+    if user_text.trim().is_empty() {
+        prompt.push_str(
+            "（我这次只发了附件，没有写具体问题。请先看看这些附件是什么，\
+             用两三句话告诉我你看到了什么；如果明显是代码或文档，就概括一下主要内容。）",
+        );
+    } else {
+        prompt.push_str(&user_text);
+    }
 
     // 与 OpenAI 链路一致：开新流先把别的流挂起的审批拒掉，避免旧请求被误放行。
     app.state::<permissions::Permissions>().begin_turn();
 
     let mut sent_chars = 0usize;
     let mut seen: Vec<String> = Vec::new();
+    // 附件只随第一轮一起发：后续轮次是工具结果回灌，再发一遍会重复登记同一批文件。
+    let empty_batch = UploadBatch::default();
 
     for round in 0..MAX_ROUNDS {
         if round > 0 {
@@ -221,7 +252,17 @@ async fn run(
             return Ok(());
         }
 
-        let round_result = stream_round(&app, &mut chat, &prompt, mode, &stream_id, round).await?;
+        let round_attachments = if round == 0 { &uploaded } else { &empty_batch };
+        let round_result = stream_round(
+            &app,
+            &mut chat,
+            &prompt,
+            mode,
+            round_attachments,
+            &stream_id,
+            round,
+        )
+        .await?;
 
         // 用户点了停止：读流会被叫停，已经收到的工具块还留在 blocks 里。
         // 这里必须再拦一次，否则会去执行用户已经叫停的调用（写文件、跑命令都在里面）。
@@ -318,11 +359,116 @@ async fn run(
     Ok(())
 }
 
+#[derive(Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ImagePayload {
+    stream_id: String,
+    /// TOS 对象键，前端拿它做去重。
+    key: String,
+    /// 本地图片的 base64——**界面上的图只从这里渲染**。
+    /// 下载失败时为空，前端据此显示占位符。
+    data: String,
+    /// 本地相对路径，留着给「打开本地文件」这类后续能力用。
+    path: String,
+    width: i64,
+    height: i64,
+    format: String,
+    /// 下载/落盘失败。
+    failed: bool,
+    error: String,
+}
+
+/// 把豆包生成的图片下载到本地 uploads，然后把 base64 推给前端。
+///
+/// 设计取舍（明确过）：界面上**不再显示 CDN 的签名地址**，也不放「打开/复制链接」按钮——
+/// 只用本地渲染。好处是图片不依赖第三方地址、不在 UI 里暴露长串签名 URL；
+/// 代价是下载失败时没有兜底链接，只能显示占位符。
+///
+/// `pending` 是「在途下载」计数：`stream_round` 收尾前会等它归零，否则
+/// `chat://image` 会落在 `chat://done` 之后被前端丢弃，用户就什么也看不到。
+fn spawn_image_download(
+    app: AppHandle,
+    stream_id: String,
+    image: sse::CreationImage,
+    pending: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+) {
+    tauri::async_runtime::spawn(async move {
+        let outcome = download_image(&app, &image).await;
+        // 无论成败都要减计数，否则收尾会一直等到超时。
+        pending.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+
+        let payload = match outcome {
+            Ok((path, data)) => ImagePayload {
+                stream_id,
+                key: image.key,
+                data,
+                path,
+                width: image.width,
+                height: image.height,
+                format: image.format,
+                failed: false,
+                error: String::new(),
+            },
+            Err(error) => {
+                eprintln!("[doubao] 图片下载失败，界面将显示占位：{error}");
+                ImagePayload {
+                    stream_id,
+                    key: image.key,
+                    data: String::new(),
+                    path: String::new(),
+                    width: image.width,
+                    height: image.height,
+                    format: image.format,
+                    failed: true,
+                    error,
+                }
+            }
+        };
+        let _ = app.emit("chat://image", payload);
+    });
+}
+
+async fn download_image(
+    app: &AppHandle,
+    image: &sse::CreationImage,
+) -> Result<(String, String), String> {
+    use base64::Engine;
+
+    super::util::install_crypto_provider();
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(60))
+        .build()
+        .map_err(|error| error.to_string())?;
+    let response = client
+        .get(&image.url)
+        .header(reqwest::header::REFERER, "https://www.doubao.com/")
+        .send()
+        .await
+        .map_err(|error| format!("下载失败：{error}"))?;
+    if !response.status().is_success() {
+        return Err(format!("下载返回 {}", response.status()));
+    }
+    let bytes = response.bytes().await.map_err(|error| error.to_string())?;
+    if bytes.is_empty() {
+        return Err("下载到 0 字节".into());
+    }
+
+    let root = app.state::<McpManager>().workspace();
+    // 用 key 的尾段做文件名：同一张图不管下发几次，本地只有一份。
+    let tail = image.key.rsplit('/').next().unwrap_or("image");
+    let path = crate::tools::mcp::uploads::save(&root, &format!("doubao-{tail}"), &bytes)?;
+    crate::tools::mcp::uploads::prune(&root, 50);
+
+    let data = base64::engine::general_purpose::STANDARD.encode(&bytes);
+    Ok((path, data))
+}
+
 async fn stream_round(
     app: &AppHandle,
     chat: &mut Chat,
     prompt: &str,
     mode: Mode,
+    attachments: &UploadBatch,
     stream_id: &str,
     round: usize,
 ) -> Result<Round, String> {
@@ -404,15 +550,62 @@ async fn stream_round(
             );
         };
 
-        chat.send_streaming(
-            prompt,
-            mode,
-            &should_continue,
-            &mut on_delta,
-            &mut on_reasoning,
-            &mut on_citations,
-        )
-        .await?
+        // 图片：不再先推远端地址。界面只用本地渲染——下载完成后再一次性推 base64，
+        // 失败则推一个带 failed 标记的占位。
+        // pending 记录在途下载数，send_streaming 返回后要等它归零再收尾。
+        let pending_images = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let image_app = app.clone();
+        let image_id = stream_id.to_string();
+        let pending_for_image = pending_images.clone();
+        let mut on_image = move |image: &sse::CreationImage| {
+            pending_for_image.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            spawn_image_download(
+                image_app.clone(),
+                image_id.clone(),
+                image.clone(),
+                pending_for_image.clone(),
+            );
+        };
+
+        let result = chat
+            .send_streaming(
+                prompt,
+                mode,
+                attachments,
+                &should_continue,
+                &mut on_delta,
+                &mut on_reasoning,
+                &mut on_citations,
+                &mut on_image,
+            )
+            .await;
+
+        // 等图片下载完再收尾。
+        //
+        // 不等的话 `chat://image-local` 会落在 `chat://done` 之后：前端此刻已经把这条消息
+        // 定稿（stream.finished），事件会被丢掉，parts 里就只剩一个远端 URL ——
+        // 既没有本地路径，也没有离线可用的 base64。最多等 8 秒，失败也不阻塞。
+        if pending_images.load(std::sync::atomic::Ordering::SeqCst) > 0 {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(8);
+            while std::time::Instant::now() < deadline {
+                if pending_images.load(std::sync::atomic::Ordering::SeqCst) == 0 {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(120)).await;
+            }
+        }
+
+        match result {
+            Ok(outcome) => outcome,
+            Err(error) => {
+                // 风控/限流：结构化状态必须先推给前端（画阻断卡片），
+                // 再按原来的错误路径收尾。压成一句"接口可能已变更"等于把人带偏。
+                if let Some(risk) = chat.last_risk.take() {
+                    risk::record(app, stream_id, risk);
+                }
+                return Err(error);
+            }
+        }
     };
 
     for item in filter.finish() {
@@ -620,27 +813,120 @@ fn mode_of(app: &AppHandle) -> Mode {
     Mode::parse(&models::doubao_config(app).mode).unwrap_or(Mode::Fast)
 }
 
-fn last_user_message(app: &AppHandle, conversation_id: &str) -> Result<(String, String), String> {
+fn last_user_message(
+    app: &AppHandle,
+    conversation_id: &str,
+) -> Result<(String, String, serde_json::Value), String> {
     let stored = app.state::<Storage>().messages(conversation_id)?;
     let Some(message) = stored.iter().rev().find(|item| item.role == "user") else {
         return Err("会话里没有用户消息".into());
     };
-    Ok((message.id.clone(), user_text_of(message)?))
+    Ok((
+        message.id.clone(),
+        user_text_of(message)?,
+        message.parts.clone(),
+    ))
 }
 
 fn user_text_of(message: &StoredMessage) -> Result<String, String> {
-    let mut text = projection::message_text(&message.parts);
-    if text.trim().is_empty() {
-        return Err("豆包模式暂时只能接收文字，这条消息没有文本内容".into());
-    }
-
-    let attachments = count_attachments(&message.parts);
-    if attachments > 0 {
-        text.push_str(&format!(
-            "\n\n（这条消息还附带了 {attachments} 个文件，你暂时读不到它们的内容；如果用户问起，请让他把关键内容贴成文字。）"
-        ));
+    let text = projection::message_text(&message.parts);
+    // 只有附件、没有文字也算合法输入；两样都没有才拒绝。
+    if text.trim().is_empty() && count_attachments(&message.parts) == 0 {
+        return Err("这条消息没有可以发给豆包的内容".into());
     }
     Ok(text)
+}
+
+/// 单份附件的上限。豆包自己没给明确限制，这里只是防止把几百 MB 的东西读进内存。
+const MAX_ATTACHMENT_BYTES: u64 = 32 * 1024 * 1024;
+
+/// 从消息 parts 里凑出真正可以上传的附件（带字节）。
+///
+/// 豆包协议只有 `attachment_block` 一个信息入口：图片没有文本等价物，文档不给 uri
+/// 就等于没发。所以这里必须把字节读出来，不能沿用「给个路径让模型自己读」的降级做法。
+///
+/// - `image`：parts 里已经是 base64，解码即得
+/// - `file`：读磁盘（`path` 相对工作目录）
+/// - `folder`：豆包不能上传目录，整条跳过（调用方会在正文里说明）
+fn collect_attachments(app: &AppHandle, parts: &serde_json::Value) -> Vec<Attachment> {
+    use base64::Engine;
+
+    let root = crate::app::paths::workspace(app);
+    let mut out: Vec<Attachment> = Vec::new();
+    let Some(items) = parts.as_array() else {
+        return out;
+    };
+
+    for part in items {
+        match part.get("type").and_then(|value| value.as_str()) {
+            Some("image") => {
+                let Some(data) = part.get("data").and_then(|value| value.as_str()) else {
+                    continue;
+                };
+                let mime = part
+                    .get("mime")
+                    .and_then(|value| value.as_str())
+                    .unwrap_or("image/png");
+                // mime 的 subtype 基本就是扩展名，唯独 jpeg 要写成 jpg。
+                let extension = match mime.rsplit('/').next().unwrap_or("") {
+                    "jpeg" => "jpg",
+                    "" => "png",
+                    other => other,
+                };
+                let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(data) else {
+                    continue;
+                };
+                if bytes.is_empty() || bytes.len() as u64 > MAX_ATTACHMENT_BYTES {
+                    continue;
+                }
+                let name = part
+                    .get("name")
+                    .and_then(|value| value.as_str())
+                    .map(str::to_string)
+                    .unwrap_or_else(|| format!("image-{}.{extension}", out.len() + 1));
+                out.push(Attachment { name, bytes });
+            }
+            Some("file") => {
+                if part.get("tooLarge").and_then(|value| value.as_bool()) == Some(true) {
+                    continue;
+                }
+                let Some(path) = part.get("path").and_then(|value| value.as_str()) else {
+                    continue;
+                };
+                let Ok(target) = crate::tools::mcp::files::resolve(&root, path) else {
+                    continue;
+                };
+                if !target.is_file() {
+                    continue;
+                }
+                if let Ok(meta) = std::fs::metadata(&target) {
+                    if meta.len() > MAX_ATTACHMENT_BYTES {
+                        continue;
+                    }
+                }
+                let Ok(bytes) = std::fs::read(&target) else {
+                    continue;
+                };
+                if bytes.is_empty() {
+                    continue;
+                }
+                let name = part
+                    .get("name")
+                    .and_then(|value| value.as_str())
+                    .map(str::to_string)
+                    .or_else(|| {
+                        target
+                            .file_name()
+                            .map(|name| name.to_string_lossy().to_string())
+                    })
+                    .unwrap_or_else(|| "attachment".to_string());
+                out.push(Attachment { name, bytes });
+            }
+            _ => {}
+        }
+    }
+
+    out
 }
 
 // 补课范围：远端最后看到的那条之后；紧跟的助手回复是它自己说的，要跳过。
@@ -803,6 +1089,24 @@ fn count_attachments(parts: &serde_json::Value) -> usize {
                 .count()
         })
         .unwrap_or(0)
+}
+
+/// 给模型的附件说明，**只覆盖没能随消息发出去的那部分**。
+///
+/// 上传成功的附件已经在 `attachment_block` 里，不需要再用文字介绍——重复介绍会让模型
+/// 以为有两份。这里只说明被跳过的（文件夹、过大、读不到），避免模型凭空编内容。
+fn attachment_note(parts: &serde_json::Value, uploaded: &UploadBatch) -> String {
+    let total = count_attachments(parts);
+    let sent = uploaded.items.len();
+    if sent >= total {
+        return String::new();
+    }
+    format!(
+        "（这条消息里还有 {} 个附件没能随消息发出去：豆包只能接收单个文件，\
+         文件夹、过大的文件和读不到的文件都发不了。如果用户问起，请让他换成单个文件，\
+         或者直接把关键内容贴成文字。）",
+        total - sent
+    )
 }
 
 fn restore_session(
@@ -1009,7 +1313,8 @@ mod tests {
     }
 
     #[test]
-    fn user_text_notes_attachments() {
+    fn user_text_keeps_only_the_body() {
+        // 附件说明已交给 attachment_note（它要按上传结果算），正文不再夹带降级文案。
         let message = StoredMessage {
             id: "u".into(),
             conversation_id: "c".into(),
@@ -1020,9 +1325,74 @@ mod tests {
             ]),
             created_at: 1,
         };
-        let text = user_text_of(&message).unwrap();
-        assert!(text.contains("看下这个"));
-        assert!(text.contains("附带了 1 个文件"));
+        assert_eq!(user_text_of(&message).unwrap(), "看下这个");
+    }
+
+    #[test]
+    fn attachment_only_message_is_accepted() {
+        // 只发附件、不打字也算合法输入——正文留空，由 run() 补一句占位。
+        let message = StoredMessage {
+            id: "u".into(),
+            conversation_id: "c".into(),
+            role: "user".into(),
+            parts: serde_json::json!([{"type": "file", "name": "a.pdf", "path": "uploads/a.pdf"}]),
+            created_at: 1,
+        };
+        assert_eq!(user_text_of(&message).unwrap(), "");
+    }
+
+    #[test]
+    fn empty_message_is_rejected() {
+        let message = StoredMessage {
+            id: "u".into(),
+            conversation_id: "c".into(),
+            role: "user".into(),
+            parts: serde_json::json!([{"type": "tool", "name": "read_file"}]),
+            created_at: 1,
+        };
+        assert!(user_text_of(&message).is_err());
+    }
+
+    fn uploaded_doc(name: &str) -> super::super::upload::Uploaded {
+        super::super::upload::Uploaded {
+            kind: super::super::upload::Kind::Document,
+            name: name.into(),
+            identifier: format!("id-{name}"),
+            store_uri: format!("tos-cn-i-ik7evvg4ik/{name}"),
+            size: 10,
+            image: None,
+        }
+    }
+
+    /// 全部上传成功时不要再啰嗦：附件已经在 attachment_block 里了，多说一句会让模型以为有两份。
+    #[test]
+    fn attachment_note_is_silent_when_everything_uploaded() {
+        let parts = serde_json::json!([
+            {"type": "text", "text": "看下"},
+            {"type": "file", "name": "a.pdf", "path": "uploads/a.pdf"}
+        ]);
+        let batch = UploadBatch {
+            local_message_id: "m".into(),
+            items: vec![uploaded_doc("a.pdf")],
+        };
+        assert_eq!(attachment_note(&parts, &batch), "");
+    }
+
+    /// 文件夹这种发不出去的，要如实说明，别让模型编内容。
+    #[test]
+    fn attachment_note_reports_what_could_not_be_sent() {
+        let parts = serde_json::json!([
+            {"type": "text", "text": "看下"},
+            {"type": "file", "name": "a.pdf", "path": "uploads/a.pdf"},
+            {"type": "folder", "name": "proj"}
+        ]);
+        let batch = UploadBatch {
+            local_message_id: "m".into(),
+            items: vec![uploaded_doc("a.pdf")],
+        };
+        let note = attachment_note(&parts, &batch);
+        assert!(note.contains("还有 1 个附件"), "实际：{note}");
+        assert!(note.contains("文件夹"));
     }
 
     #[test]

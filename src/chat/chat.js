@@ -244,6 +244,11 @@ function timelineToParts(entries) {
       if (entry.kind === "citations") {
         return entry.sources.length ? { type: "citations", sources: entry.sources } : null;
       }
+      if (entry.kind === "image") {
+        // 落到 parts 里的是快照：本地 base64（有的话）+ 远端地址都留着，
+        // 这样重开历史时即使签名 URL 过期，data 还能显示。
+        return { ...entry.part };
+      }
       return { type: "tool", ...entry.record };
     })
     .filter(Boolean);
@@ -275,6 +280,9 @@ export function createAssistantStream({ detached = false, charDelayMs = 0 } = {}
   const timeline = [];
   const toolSeq = { value: 0 };
   const toolIndex = new Map();
+  /// 生成出来的图片：key -> { element, part }。同一张图会来两次事件
+  /// （先是远端 URL，后是本地 base64），靠这个索引原地更新而不是再插一张。
+  const imageIndex = new Map();
   let reasoningEntry = null;
   let textEntry = null;
   let pendingCitations = [];
@@ -456,6 +464,60 @@ export function createAssistantStream({ detached = false, charDelayMs = 0 } = {}
     pendingCitations = [];
   }
 
+  /// 豆包生成 / 编辑出来的图片。
+  ///
+  /// 后端下载到本地后一次性把 base64 推过来；下载失败时 `failed` 为 true、`data` 为空，
+  /// 界面显示占位符。刻意不在 UI 里暴露 CDN 的签名地址。
+  function rememberImage(payload) {
+    const key = payload?.key || (payload?.data ? payload.data.slice(0, 32) : "");
+    if (!key) return;
+
+    const existing = imageIndex.get(key);
+    if (existing) {
+      // 同一张图重复下发：原地更新，不要再插一张。
+      existing.part.data = payload.data || existing.part.data;
+      existing.part.path = payload.path || existing.part.path;
+      existing.part.failed = Boolean(payload.failed);
+      existing.part.error = payload.error || "";
+      const next = renderImagePart(existing.part);
+      existing.element.replaceWith(next);
+      existing.element = next;
+      const entry = timeline.find(
+        (item) => item.kind === "image" && item.part === existing.part,
+      );
+      if (entry) entry.element = next;
+      return;
+    }
+
+    closeReasoning();
+    settleText();
+    reasoningEntry = null;
+
+    const tail = key.split("/").pop() || "image";
+    const part = {
+      type: "image",
+      key,
+      data: payload.data || "",
+      path: payload.path || "",
+      name: `豆包生成-${tail}`,
+      alt: "豆包生成的图片",
+      width: payload.width || 0,
+      height: payload.height || 0,
+      failed: Boolean(payload.failed),
+      error: payload.error || "",
+    };
+    const figure = renderImagePart(part);
+    hidePlaceholder();
+    content.append(figure);
+    timeline.push({ kind: "image", element: figure, part });
+    imageIndex.set(key, { element: figure, part });
+
+    if (!frame) {
+      const stick = shouldStickToBottom();
+      if (stick) scrollToBottom("auto");
+    }
+  }
+
   function rememberToolCall(payload) {
     const key = payload.id || `tool_${toolSeq.value++}`;
     const existing = toolIndex.get(key);
@@ -576,6 +638,11 @@ export function createAssistantStream({ detached = false, charDelayMs = 0 } = {}
       if (finished) return;
 
       rememberCitations(sources);
+    },
+    pushImage(payload) {
+      if (finished) return;
+
+      rememberImage(payload);
     },
     get isFinished() {
       return finished;

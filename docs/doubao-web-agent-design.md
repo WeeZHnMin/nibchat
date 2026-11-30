@@ -1,6 +1,10 @@
 # NibChat × 豆包网页版：对话 + 本地 Agent 设计方案
 
 > **状态：范围已收窄。** 本轮只做**纯对话形态 + 本地工具 agent**，云电脑（work）与附件上传推迟。落地计划与隔离设计见 [doubao-chat-agent-plan.md](doubao-chat-agent-plan.md)；本文保留为协议事实与背景参考，其中 §6（云电脑）与 §10（附件边界）属于后续阶段。
+>
+> ⚠️ **§10 的附件结论已被推翻**：上传链路后来逆出来了并已真机跑通，见
+> [doubao-attachment-protocol.md](doubao-attachment-protocol.md)。本文凡写「上传不存在 / 没有上传链路」
+> 的段落（§62、§106 C4、§420–421、§437）都只反映当时的认知。
 > 许可证已切换为 PolyForm-Noncommercial-1.0.0，本文 §7 的许可分析部分已被取代（保留原因说明）。
 
 > 输入材料：`C:\Users\34619\Desktop\技术书籍与文档\研究豆包\风控研究\rust`（协议复现 crate，1 143 行核心 + docs/11 篇实测文档）
@@ -417,8 +421,8 @@ NibChat 是 MIT。**只要 NibChat 对外发布且内含这份代码，就是许
 
 | 不做 | 原因 |
 |---|---|
-| 让豆包"看"图 | 没有上传链路，`messages` 只有文本块。想做得先逆向上传（研究项目 **0 证据**，工期不可估） |
-| 附件上传（PDF/Word 直接给豆包） | 同上。替代方案：用本地 `read_document` 工具读出来再分段外发 |
+| ~~让豆包"看"图~~ | **已推翻**：五步上传链路已逆出并实现，见 [doubao-attachment-protocol.md](doubao-attachment-protocol.md) |
+| ~~附件上传（PDF/Word 直接给豆包）~~ | **已推翻**，同上 |
 | 多账号 | `paths::project_root()` 单 config，改造要动所有文件布局 |
 | 同步远端会话列表/历史 | 相关接口未逆向（`/api/conversation/...` 属未知） |
 | 让豆包输出脚本我们执行 | 审批粒度太粗、注入面太大。已有 `run_command` 工具，让模型显式调用即可 |
@@ -430,11 +434,15 @@ NibChat 是 MIT。**只要 NibChat 对外发布且内含这份代码，就是许
 
 > 原第 1 项"登录态字段是否对得上"已在 §1.3 现场核对完成：**完全兼容**，不再是风险。
 
-1. **SSE 错误事件长什么样**：现在被 `_ => {}` 丢弃。故意触发一次失败（比如把 body 改坏），把事件名与结构记下来——这是错误分层的基础。
+1. **SSE 错误事件长什么样**：✅ **已解决** — 是 `STREAM_ERROR`，`extra.decision` 是二次编码的
+   JSON 字符串，`type:verify` 才是真判定（码面 `error_code:710022004` "rate limited" 是另一回事）。
+   见 `risk.rs`。
 2. **`end_type` 除 1 之外的值**：语义是"审核拦截"还是"超时"？决定文案。
 3. **豆包会不会在文本里回 `tool_calls`**：抓一次它自主调工具（搜索/绘图）的流，确认是否真的没有任何结构化工具事件。
 4. **云电脑的进度事件**：跑一次真实工作任务，把 `SSE_DEBUG` 打开，收集所有未知事件名。
-5. **上传接口到底存不存在**：在网页端手动传一个 PDF，抓包看有没有 upload 请求。有 → 附件能力的大门打开；没有 → §10 的边界成立。
+5. **上传接口到底存不存在**：✅ **已解决 — 存在**，是 ImageX 五步链路（prepare_upload →
+   ApplyImageUpload → TOS PUT → CommitImageUpload → pre_handle），已实现并真机跑通。
+   见 [doubao-attachment-protocol.md](doubao-attachment-protocol.md)。
 
 ---
 

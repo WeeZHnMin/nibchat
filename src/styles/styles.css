@@ -1468,3 +1468,133 @@ button {
     border-radius: 16px;
   }
 }
+
+/* ---- 风控横幅：把服务端的判定原样摆出来，不压成"接口异常" ---- */
+
+.risk-banner {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 0 14px 8px;
+  padding: 10px 10px 10px 13px;
+  border: 1px solid #f0d9a8;
+  border-radius: 12px;
+  background: #fdf6e7;
+}
+
+.risk-banner--error {
+  border-color: #f0c9c9;
+  background: #fdf0f0;
+}
+
+.risk-banner-main {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.risk-banner-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: #8a6516;
+}
+
+.risk-banner--error .risk-banner-title {
+  color: #b04a4a;
+}
+
+.risk-banner-message {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.55;
+  color: #6f5a2a;
+}
+
+.risk-banner--error .risk-banner-message {
+  color: #8a5555;
+}
+
+.risk-banner-meta {
+  margin: 0;
+  font-size: 9px;
+  line-height: 1.6;
+  color: #9a8a63;
+  overflow-wrap: anywhere;
+}
+
+.risk-banner--error .risk-banner-meta {
+  color: #a98b8b;
+}
+
+.risk-banner-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 2px;
+}
+
+.risk-banner-copy {
+  height: 24px;
+  padding: 0 9px;
+  font-size: 10px;
+}
+
+.risk-banner-close {
+  width: 22px;
+  height: 22px;
+  color: inherit;
+  font-size: 15px;
+  line-height: 1;
+}
+
+.risk-banner-close:hover {
+  background: rgba(0, 0, 0, 0.06);
+}
+
+.risk-banner .plain-button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+@media (prefers-color-scheme: dark) {
+  .risk-banner {
+    border-color: #4a3d22;
+    background: #241f14;
+  }
+
+  .risk-banner--error {
+    border-color: #4a2a2a;
+    background: #241618;
+  }
+
+  .risk-banner-title {
+    color: #d9b06a;
+  }
+
+  .risk-banner--error .risk-banner-title {
+    color: #e08585;
+  }
+
+  .risk-banner-message {
+    color: #c8b48a;
+  }
+
+  .risk-banner--error .risk-banner-message {
+    color: #cf9c9c;
+  }
+
+  .risk-banner-meta {
+    color: #9c8f70;
+  }
+
+  .risk-banner--error .risk-banner-meta {
+    color: #a88585;
+  }
+
+  .risk-banner-close:hover {
+    background: rgba(255, 255, 255, 0.08);
+  }
+}

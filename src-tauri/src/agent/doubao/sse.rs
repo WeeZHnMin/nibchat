@@ -2,6 +2,9 @@ use serde_json::Value;
 
 pub const BLOCK_THINKING: i64 = 10040;
 
+/// 生成 / 编辑图片的 block（`content.creation_block`）。
+pub const BLOCK_CREATION: i64 = 2074;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BlockDelta {
     pub block_type: i64,
@@ -228,6 +231,113 @@ pub fn citations_of(name: &str, data: &str) -> Vec<Citation> {
         }
         _ => {}
     }
+    out
+}
+
+/// 豆包生成 / 编辑出来的图片。
+///
+/// 真机抓包（2026-11-30 23:59，让豆包把绿底图改成红底）拿到的形状：
+///
+/// ```jsonc
+/// {"block_type": 2074, "content": {"creation_block": {"creations": [{
+///   "type": 1, "id": "40640750751124482",
+///   "gen_detail": {"task_type": 2},
+///   "image": {"key": "tos-cn-i-a9rns2rl98/rc_gen_image/<hash>.jpeg",
+///             "image_thumb": {"url": "https://p11-flow-imagex-sign.byteimg.com/…",
+///                             "width": 1792, "height": 1344,
+///                             "url_formats": {"heic": "…"}}}}]}}}
+/// ```
+///
+/// 两个必须记住的点：
+/// 1. **生成中是两段**：先来一个只有 `placeholder` 的 block（有宽高、有"Seedream 5.0 Flash"
+///    文案，但没有 `key`），几十秒后才补上真实 `key` + `image_thumb.url`。所以「没有 key」
+///    不等于失败，只是还没生成完。
+/// 2. `image.key` 是**永久**的（TOS 对象键），`image_thumb.url` 是带签名的临时地址。
+///    长期可用性要靠 key，快速显示可以用 url。
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CreationImage {
+    /// TOS 永久对象键，同时充当去重标识。
+    pub key: String,
+    /// 带签名的缩略图地址。
+    pub url: String,
+    pub width: i64,
+    pub height: i64,
+    pub format: String,
+    /// 生成用的工具名（`image_edit` / 文生图等），来自 `ext.ai_creation_tool_list`，
+    /// 拿不到时为空。
+    pub tool: String,
+}
+
+/// 从事件里捞出这次新出现的图片。
+///
+/// 只认已经有 `image.key` 的（生成中的 placeholder 会被跳过——宽高有了但图还没有，
+/// 这时候塞给前端只会得到一张破图）。
+pub fn creation_images(name: &str, data: &str) -> Vec<CreationImage> {
+    let Some(value) = parse(data) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+
+    let mut scan = |blocks: &Vec<Value>| {
+        for block in blocks {
+            if block["block_type"].as_i64() != Some(BLOCK_CREATION) {
+                continue;
+            }
+            let Some(creations) = block["content"]["creation_block"]["creations"].as_array() else {
+                continue;
+            };
+            for creation in creations {
+                let image = &creation["image"];
+                let key = image["key"].as_str().unwrap_or("");
+                if key.is_empty() {
+                    // 生成中：只有 placeholder，跳过。
+                    continue;
+                }
+                let thumb = &image["image_thumb"];
+                let url = thumb["url"].as_str().unwrap_or("").to_string();
+                if url.is_empty() {
+                    continue;
+                }
+                out.push(CreationImage {
+                    key: key.to_string(),
+                    url,
+                    // image_ori 有时没有，退回 placeholder 也不可靠，所以用 thumb 自带的。
+                    width: thumb["width"].as_i64().unwrap_or(0),
+                    height: thumb["height"].as_i64().unwrap_or(0),
+                    format: image["image_thumb"]["url_formats"]
+                        .as_object()
+                        .map(|_| "jpeg".to_string())
+                        .unwrap_or_else(|| "jpeg".to_string()),
+                    tool: String::new(),
+                });
+            }
+        }
+    };
+
+    match name {
+        "STREAM_MSG_NOTIFY" => {
+            if let Some(blocks) = value["content"]["content_block"].as_array() {
+                scan(blocks);
+            }
+        }
+        "STREAM_CHUNK" => {
+            if let Some(ops) = value["patch_op"].as_array() {
+                for op in ops {
+                    if op["patch_object"].as_i64() != Some(1)
+                        || op["patch_type"].as_i64() != Some(1)
+                    {
+                        continue;
+                    }
+                    if let Some(blocks) = op["patch_value"]["content_block"].as_array() {
+                        scan(blocks);
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+
     out
 }
 

@@ -1,4 +1,6 @@
-use serde_json::json;
+use serde_json::{json, Value};
+
+use super::upload::{Kind, UploadBatch, Uploaded};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum Mode {
@@ -49,6 +51,8 @@ impl Mode {
 pub struct TurnIds {
     pub local_message_id: String,
     pub block_id: String,
+    /// 附件消息（block_type 10052）自己的 block_id。有附件时才会用到。
+    pub attachment_block_id: String,
     pub unique_key: String,
 }
 
@@ -57,6 +61,7 @@ impl TurnIds {
         Self {
             local_message_id: crate::agent::doubao::util::uuid4(),
             block_id: crate::agent::doubao::util::uuid4(),
+            attachment_block_id: crate::agent::doubao::util::uuid4(),
             unique_key: crate::agent::doubao::util::uuid4(),
         }
     }
@@ -89,7 +94,86 @@ fn local_permissions() -> serde_json::Value {
     )
 }
 
-pub fn build_body(turn: &Turn, ids: &TurnIds) -> String {
+/// 单个附件在 `attachment_block.attachments` 里的形状。
+///
+/// 图片与文档是**两套互斥**的字段，不能互相补空：
+/// - 图片：`type:1` + `image{name,uri,image_ori}`，`parse_state:0`
+/// - 文档：`type:3` + `file{uri,url,file_type,name,size}`，`parse_state:1`
+///
+/// 两个容易写错的地方（都是照抄抓包，别自己推）：
+/// 1. 文档的 `file.file_type` 是 **0**，不是 pre_handle 里的 1/2——那是两套编号。
+/// 2. `image_ori` 里的宽高格式来自 CommitImageUpload 的 PluginResult；
+///    拿不到时填 0/空串，服务端认这个形状（抓包里 url 本来就是空串）。
+fn attachment_item(item: &Uploaded) -> Value {
+    match item.kind {
+        Kind::Image => {
+            let image = item.image.clone().unwrap_or_default();
+            json!({
+                "type": Kind::Image.attachment_type(),
+                "identifier": item.identifier,
+                "image": {
+                    "name": item.name,
+                    "uri": item.store_uri,
+                    "image_ori": {
+                        "url": "",
+                        "width": image.width,
+                        "height": image.height,
+                        "format": image.format,
+                        "url_formats": {},
+                    },
+                },
+                "parse_state": 0,
+                "review_state": 1,
+                "upload_status": 1,
+                "progress": 100,
+                "src": "",
+            })
+        }
+        Kind::Document => json!({
+            "type": Kind::Document.attachment_type(),
+            "identifier": item.identifier,
+            "file": {
+                "uri": item.store_uri,
+                "url": "",
+                "file_type": 0,
+                "name": item.name,
+                "size": item.size,
+            },
+            "parse_state": 1,
+            "review_state": 1,
+            "upload_status": 1,
+            "progress": 100,
+            "src": "",
+        }),
+    }
+}
+
+/// 附件消息：`block_type: 10052`，整条消息只为承载附件。
+///
+/// 它的 `local_message_id` 必须复用 `UploadBatch.local_message_id`——那是 pre_handle
+/// 用过的同一个值，两边对不上服务端就认不出这些文件已经预处理过了。
+fn attachment_message(batch: &UploadBatch, block_id: &str) -> Value {
+    json!({
+        "local_message_id": batch.local_message_id,
+        "content_block": [{
+            "block_type": 10052,
+            "content": {
+                "attachment_block": {
+                    "attachments": batch.items.iter().map(attachment_item).collect::<Vec<Value>>(),
+                },
+                "pc_event_block": "",
+            },
+            "block_id": block_id,
+            "parent_id": "",
+            "meta_info": [],
+            "extra_info": {},
+            "append_fields": [],
+        }],
+        "message_status": 0,
+    })
+}
+
+pub fn build_body(turn: &Turn, ids: &TurnIds, attachments: &UploadBatch) -> String {
     let first_turn = turn.conversation_id.is_empty();
     let key = turn.mode.model_item_key();
 
@@ -112,7 +196,13 @@ pub fn build_body(turn: &Turn, ids: &TurnIds) -> String {
         })
     };
 
-    let messages = json!([{
+    // 有附件时 messages 是两条：附件消息在前、文本消息在后（抓包确认的顺序）。
+    // 没有附件时保持原来的一条，避免给纯文本链路引入任何形状变化。
+    let mut messages: Vec<Value> = Vec::new();
+    if !attachments.is_empty() {
+        messages.push(attachment_message(attachments, &ids.attachment_block_id));
+    }
+    messages.push(json!({
         "local_message_id": ids.local_message_id,
         "content_block": [{
             "block_type": 10000,
@@ -132,12 +222,16 @@ pub fn build_body(turn: &Turn, ids: &TurnIds) -> String {
             "append_fields": [],
         }],
         "message_status": 0,
-    }]);
+    }));
+
+    // collect_id 与 ext.collection_id 是真 uuid，且**两处同值**。
+    // 以前这里都是空串，抓包显示真实流量从不发空串。
+    let collection_id = crate::agent::doubao::util::uuid4();
 
     let mut option = json!({
         "send_message_scene": "",
         "create_time_ms": turn.now_ms,
-        "collect_id": "",
+        "collect_id": collection_id.clone(),
         "is_audio": false,
         "answer_with_suggest": false,
         "agent_mode": 2,
@@ -228,7 +322,8 @@ pub fn build_body(turn: &Turn, ids: &TurnIds) -> String {
             }))
             .unwrap_or_default()
         },
-        "collection_id": "",
+        // 与 option.collect_id 同一个值。
+        "collection_id": collection_id,
         "is_finish": "1",
         "commerce_credit_config_enable": "0",
     });
@@ -250,13 +345,20 @@ pub fn build_body(turn: &Turn, ids: &TurnIds) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use super::super::upload::ImageMeta;
 
     fn ids() -> TurnIds {
         TurnIds {
             local_message_id: "msg-1".into(),
             block_id: "blk-1".into(),
+            attachment_block_id: "blk-att-1".into(),
             unique_key: "uniq-1".into(),
         }
+    }
+
+    /// 无附件的批次：用来把「纯文本链路形状不变」这件事钉住。
+    fn none() -> UploadBatch {
+        UploadBatch::default()
     }
 
     fn first_turn() -> Turn<'static> {
@@ -272,12 +374,45 @@ mod tests {
         }
     }
 
+    fn batch_with(items: Vec<Uploaded>) -> UploadBatch {
+        UploadBatch {
+            local_message_id: "att-msg-1".into(),
+            items,
+        }
+    }
+
+    fn image_item() -> Uploaded {
+        Uploaded {
+            kind: Kind::Image,
+            name: "shot.png".into(),
+            identifier: "id-img".into(),
+            store_uri: "tos-cn-i-a9rns2rl98/a.png".into(),
+            size: 68,
+            image: Some(ImageMeta {
+                width: 540,
+                height: 666,
+                format: "png".into(),
+            }),
+        }
+    }
+
+    fn document_item() -> Uploaded {
+        Uploaded {
+            kind: Kind::Document,
+            name: "notes.txt".into(),
+            identifier: "id-doc".into(),
+            store_uri: "tos-cn-i-ik7evvg4ik/b.txt".into(),
+            size: 194,
+            image: None,
+        }
+    }
+
     #[test]
     fn text_lands_in_the_only_message() {
-        let body = build_body(&first_turn(), &ids());
+        let body = build_body(&first_turn(), &ids(), &none());
         let value: serde_json::Value = serde_json::from_str(&body).unwrap();
         let messages = value["messages"].as_array().unwrap();
-        assert_eq!(messages.len(), 1, "协议只发一条新消息");
+        assert_eq!(messages.len(), 1, "无附件时协议只发一条新消息");
         assert_eq!(messages[0]["content_block"][0]["block_type"], 10000);
         assert_eq!(
             messages[0]["content_block"][0]["content"]["text_block"]["text"],
@@ -288,7 +423,7 @@ mod tests {
     #[test]
     fn first_turn_asks_server_to_create_conversation() {
         let value: serde_json::Value =
-            serde_json::from_str(&build_body(&first_turn(), &ids())).unwrap();
+            serde_json::from_str(&build_body(&first_turn(), &ids(), &none())).unwrap();
         assert_eq!(value["option"]["need_create_conversation"], true);
         assert_eq!(value["client_meta"]["conversation_id"], "");
         assert!(value["client_meta"]["local_conversation_id"]
@@ -310,7 +445,8 @@ mod tests {
             last_message_index: Some(7),
             ..first_turn()
         };
-        let value: serde_json::Value = serde_json::from_str(&build_body(&turn, &ids())).unwrap();
+        let value: serde_json::Value =
+            serde_json::from_str(&build_body(&turn, &ids(), &none())).unwrap();
         assert_eq!(value["option"]["need_create_conversation"], false);
         assert_eq!(value["client_meta"]["conversation_id"], "conv-9");
         assert_eq!(value["client_meta"]["last_section_id"], "sec-9");
@@ -327,7 +463,8 @@ mod tests {
             mode: Mode::Expert,
             ..first_turn()
         };
-        let value: serde_json::Value = serde_json::from_str(&build_body(&turn, &ids())).unwrap();
+        let value: serde_json::Value =
+            serde_json::from_str(&build_body(&turn, &ids(), &none())).unwrap();
         assert_eq!(value["option"]["need_deep_think"], 3);
         assert_eq!(value["option"]["model_config"]["model_item_key"], "3");
         assert_eq!(value["option"]["aggregate_params"]["model_item_key"], "3");
@@ -336,6 +473,105 @@ mod tests {
             "3"
         );
         assert_eq!(value["ext"]["use_deep_think"], "3");
+    }
+
+    // ---------------------------------------------------------------- 附件
+
+    #[test]
+    fn attachments_add_a_second_message_before_the_text_one() {
+        let batch = batch_with(vec![document_item()]);
+        let value: serde_json::Value =
+            serde_json::from_str(&build_body(&first_turn(), &ids(), &batch)).unwrap();
+        let messages = value["messages"].as_array().unwrap();
+
+        assert_eq!(messages.len(), 2, "有附件时是两条消息");
+        // 附件在前、文本在后（抓包确认的顺序）
+        assert_eq!(messages[0]["content_block"][0]["block_type"], 10052);
+        assert_eq!(messages[1]["content_block"][0]["block_type"], 10000);
+        assert_eq!(
+            messages[1]["content_block"][0]["content"]["text_block"]["text"],
+            "你好"
+        );
+    }
+
+    #[test]
+    fn attachment_message_reuses_the_upload_local_message_id() {
+        let batch = batch_with(vec![document_item()]);
+        let value: serde_json::Value =
+            serde_json::from_str(&build_body(&first_turn(), &ids(), &batch)).unwrap();
+        // 必须复用 pre_handle 用过的那个 id，否则服务端对不上预处理过的文件。
+        assert_eq!(value["messages"][0]["local_message_id"], "att-msg-1");
+        assert_eq!(value["messages"][0]["content_block"][0]["block_id"], "blk-att-1");
+    }
+
+    #[test]
+    fn document_attachment_uses_file_shape() {
+        let batch = batch_with(vec![document_item()]);
+        let value: serde_json::Value =
+            serde_json::from_str(&build_body(&first_turn(), &ids(), &batch)).unwrap();
+        let item = &value["messages"][0]["content_block"][0]["content"]["attachment_block"]
+            ["attachments"][0];
+
+        assert_eq!(item["type"], 3, "文档在 attachment_block 里是 type 3");
+        assert_eq!(item["identifier"], "id-doc");
+        assert_eq!(item["file"]["uri"], "tos-cn-i-ik7evvg4ik/b.txt");
+        assert_eq!(item["file"]["name"], "notes.txt");
+        assert_eq!(item["file"]["size"], 194);
+        // 这里是 0，与 pre_handle 的 file_type(1/2) 不是同一套编号。
+        assert_eq!(item["file"]["file_type"], 0);
+        assert_eq!(item["parse_state"], 1);
+        assert_eq!(item["review_state"], 1);
+        assert_eq!(item["upload_status"], 1);
+        assert_eq!(item["progress"], 100);
+        assert_eq!(item["src"], "");
+        assert!(item.get("image").is_none(), "文档不该带 image 字段");
+    }
+
+    #[test]
+    fn image_attachment_uses_image_shape_with_real_dimensions() {
+        let batch = batch_with(vec![image_item()]);
+        let value: serde_json::Value =
+            serde_json::from_str(&build_body(&first_turn(), &ids(), &batch)).unwrap();
+        let item = &value["messages"][0]["content_block"][0]["content"]["attachment_block"]
+            ["attachments"][0];
+
+        assert_eq!(item["type"], 1, "图片在 attachment_block 里是 type 1");
+        assert_eq!(item["identifier"], "id-img");
+        assert_eq!(item["image"]["name"], "shot.png");
+        assert_eq!(item["image"]["uri"], "tos-cn-i-a9rns2rl98/a.png");
+        // 宽高来自 CommitImageUpload 的 PluginResult
+        assert_eq!(item["image"]["image_ori"]["width"], 540);
+        assert_eq!(item["image"]["image_ori"]["height"], 666);
+        assert_eq!(item["image"]["image_ori"]["format"], "png");
+        assert_eq!(item["image"]["image_ori"]["url"], "");
+        assert_eq!(item["parse_state"], 0, "图片的 parse_state 是 0，文档才是 1");
+        assert!(item.get("file").is_none(), "图片不该带 file 字段");
+    }
+
+    #[test]
+    fn mixed_attachments_keep_their_order() {
+        let batch = batch_with(vec![image_item(), document_item()]);
+        let value: serde_json::Value =
+            serde_json::from_str(&build_body(&first_turn(), &ids(), &batch)).unwrap();
+        let list = value["messages"][0]["content_block"][0]["content"]["attachment_block"]
+            ["attachments"]
+            .as_array()
+            .unwrap();
+        assert_eq!(list.len(), 2);
+        assert_eq!(list[0]["type"], 1);
+        assert_eq!(list[1]["type"], 3);
+    }
+
+    #[test]
+    fn collect_id_and_collection_id_are_the_same_real_uuid() {
+        let value: serde_json::Value =
+            serde_json::from_str(&build_body(&first_turn(), &ids(), &none())).unwrap();
+        let collect = value["option"]["collect_id"].as_str().unwrap();
+        let collection = value["ext"]["collection_id"].as_str().unwrap();
+
+        assert!(!collect.is_empty(), "真实流量从不发空串");
+        assert_eq!(collect, collection, "两处必须同值");
+        assert_eq!(collect.len(), 36, "应该是 uuid 形状");
     }
 
     #[test]

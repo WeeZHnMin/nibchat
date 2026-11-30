@@ -147,12 +147,35 @@ function partImageUrl(part) {
 export function renderImagePart(part) {
   const figure = document.createElement("figure");
   figure.className = "generated-image";
+
   const url = partImageUrl(part);
-  if (!url) {
-    figure.classList.add("media-error");
-    figure.textContent = part.alt || "图片无法显示";
+  // 下载失败 / 没有本地数据：只给占位符。
+  // 按约定 UI 里不放 CDN 链接，所以这里没有「打开链接」之类的退路可选。
+  const unavailable = part.failed === true || !url;
+
+  if (unavailable) {
+    const placeholder = document.createElement("div");
+    placeholder.className = "image-placeholder";
+    const icon = document.createElement("span");
+    icon.className = "image-placeholder-icon";
+    icon.textContent = "🖼";
+    icon.setAttribute("aria-hidden", "true");
+    const text = document.createElement("span");
+    text.textContent = part.failed
+      ? "图片没能下载到本地"
+      : "图片不可用";
+    placeholder.append(icon, text);
+    figure.append(placeholder);
+
+    const caption = document.createElement("figcaption");
+    const label = document.createElement("span");
+    label.className = "image-label";
+    label.textContent = part.name || part.alt || "图片";
+    caption.append(label);
+    figure.append(caption);
     return figure;
   }
+
   const preview = document.createElement("button");
   preview.type = "button";
   preview.className = "image-preview-button";
@@ -165,10 +188,28 @@ export function renderImagePart(part) {
   preview.addEventListener("click", () => {
     showImagePreview(url, image.alt, part.name || "image.png");
   });
+
+  // 数据在本地也可能坏掉（base64 截断、磁盘文件缺失），同样退到占位符。
+  image.addEventListener("error", () => {
+    figure.replaceChildren();
+    const placeholder = document.createElement("div");
+    placeholder.className = "image-placeholder";
+    const icon = document.createElement("span");
+    icon.className = "image-placeholder-icon";
+    icon.textContent = "🖼";
+    icon.setAttribute("aria-hidden", "true");
+    const text = document.createElement("span");
+    text.textContent = "图片渲染失败";
+    placeholder.append(icon, text);
+    figure.append(placeholder);
+  });
+
   const caption = document.createElement("figcaption");
   const label = document.createElement("span");
+  label.className = "image-label";
   label.textContent = part.name || part.alt || "图片";
   caption.append(label);
+
   figure.append(preview, caption);
   return figure;
 }

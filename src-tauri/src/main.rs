@@ -78,6 +78,8 @@ fn main() {
             agent::doubao::turn::doubao_send_chat,
             agent::doubao::turn::doubao_status,
             agent::doubao::turn::doubao_catch_up_preview,
+            agent::doubao::risk::doubao_risk_state,
+            agent::doubao::risk::doubao_clear_risk,
         ])
         .run(tauri::generate_context!())
         .expect("error while running NibChat");

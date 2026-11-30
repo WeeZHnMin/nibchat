@@ -6,6 +6,10 @@
  * 登录完成后重载页面拦截 /web/r/token 拿到 strData，解密出设备指纹，
  * 连同 cookie / localStorage / UA 一起写入 --out 指定的 json。
  *
+ * cookie 存两份：`cookies`（name→value，Rust 侧拼 Cookie 头用）与
+ * `cookie_details`（含 domain/path/secure/httpOnly/sameSite/expires，
+ * 应用内验证窗口注入 WebView2 用）。旧字段结构不变，向后兼容。
+ *
  * 用法：
  *   node scripts/doubao-login.mjs --out <identity.json>
  *   node scripts/doubao-login.mjs --selftest
@@ -175,6 +179,83 @@ class CDP {
   }
 }
 
+/**
+ * 把 CDP 的 cookie 列表拆成两份并存的数据：
+ *
+ *   cookies        : name -> value，**旧格式，保持不变**
+ *   cookie_details : name -> {value, domain, path, secure, httpOnly, sameSite, expires, session}
+ *
+ * 为什么要多一份明细：应用内验证窗口要把登录态注入 WebView2（Tauri 的 set_cookie），
+ * 那需要 domain/path/secure 这些属性，而旧的扁平表把它们全丢了。
+ *
+ * 为什么不直接改 cookies 的结构：Rust 侧 `Identity::cookie_header` 是把 map 里
+ * 的字符串值拼成 `Cookie:` 请求头，改成嵌套对象会让它拼出空头 —— 等于把登录态弄没。
+ *
+ * 同名 cookie 存在于不同 domain/path（如 `.doubao.com` 与 `www.doubao.com`）时，
+ * 扁平表只能留一个，这与浏览器实际发的 Cookie 头一致；明细表同样后者覆盖前者。
+ */
+function collectCookies(cdpCookies) {
+  const cookies = {};
+  const details = {};
+  for (const cookie of cdpCookies || []) {
+    const domain = (cookie.domain || '').toLowerCase();
+    if (!domain.includes('doubao')) continue;
+    if (!cookie.name) continue;
+
+    const value = cookie.value ?? '';
+    cookies[cookie.name] = value;
+    details[cookie.name] = {
+      value,
+      domain: cookie.domain || '',
+      path: cookie.path || '/',
+      secure: Boolean(cookie.secure),
+      httpOnly: Boolean(cookie.httpOnly),
+      // CDP 给的是 "Strict" / "Lax" / "None"，可能缺省（旧 cookie 常见）
+      sameSite: cookie.sameSite || '',
+      expires: typeof cookie.expires === 'number' ? cookie.expires : -1,
+      session: Boolean(cookie.session),
+    };
+  }
+  return { cookies, details };
+}
+
+function selftestCookies() {
+  const { cookies, details } = collectCookies([
+    {
+      name: 'sessionid',
+      value: 'abc',
+      domain: '.doubao.com',
+      path: '/',
+      secure: true,
+      httpOnly: true,
+      sameSite: 'None',
+      expires: 1893456000,
+      session: false,
+    },
+    { name: 'xmst', value: 'tok', domain: 'www.doubao.com', path: '/', secure: true, session: true },
+    { name: 'tracker', value: 'z', domain: '.example.com', path: '/' },
+    { name: '', value: 'empty', domain: '.doubao.com', path: '/' },
+  ]);
+
+  if (cookies.sessionid !== 'abc') throw new Error('cookie 扁平表丢了 sessionid');
+  if (cookies.xmst !== 'tok') throw new Error('cookie 扁平表丢了 xmst');
+  if ('tracker' in cookies) throw new Error('非 doubao 域不该被采集');
+  if ('empty' in cookies) throw new Error('空名 cookie 不该被采集');
+
+  if (details.sessionid.domain !== '.doubao.com') throw new Error('domain 未采到');
+  if (details.sessionid.httpOnly !== true) throw new Error('httpOnly 未采到');
+  if (details.sessionid.secure !== true) throw new Error('secure 未采到');
+  if (details.sessionid.sameSite !== 'None') throw new Error('sameSite 未采到');
+  if (details.sessionid.expires !== 1893456000) throw new Error('expires 未采到');
+  if (details.xmst.expires !== -1) throw new Error('会话 cookie 的 expires 应为 -1');
+  if (details.xmst.path !== '/') throw new Error('缺省 path 应兜底成 /');
+
+  // 关键不变量：扁平表与明细表的值必须一致，否则 Cookie 头与 set_cookie 会各说各话。
+  for (const [name, value] of Object.entries(cookies)) {
+    if (details[name].value !== value) throw new Error(`cookie ${name} 两份值不一致`);
+  }
+}
+
 function selftest() {
   const rc4Hex = rc4(Buffer.from([0xab]), Buffer.from('hello world')).toString('hex');
   if (rc4Hex !== '93886c17f96304373e10b6') {
@@ -185,6 +266,7 @@ function selftest() {
   if (!dec.equals(expect)) {
     throw new Error('b64_s1_decode 自检失败');
   }
+  selftestCookies();
   console.log('selftest OK');
 }
 
@@ -352,11 +434,8 @@ async function main() {
     await cdp.call('Page.reload');
     const strData = await captureStrData(cdp);
 
-    const cookies = {};
     const r1 = await cdp.call('Network.getAllCookies');
-    for (const c of r1.cookies || []) {
-      if ((c.domain || '').toLowerCase().includes('doubao')) cookies[c.name] = c.value;
-    }
+    const { cookies, details: cookieDetails } = collectCookies(r1.cookies);
 
     const r2 = await cdp.call('Runtime.evaluate', {
       expression:
@@ -401,6 +480,9 @@ async function main() {
 
     const identity = {
       cookies,
+      // 与 cookies 并存的明细（domain/path/secure/httpOnly/sameSite/expires）。
+      // Rust 侧旧代码只读 cookies，忽略这个键；应用内验证窗口读它来注入 WebView2。
+      cookie_details: cookieDetails,
       device: {
         ...CONST_DEVICE,
         web_id,

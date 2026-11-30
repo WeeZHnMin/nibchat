@@ -17,7 +17,18 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 rusqlite = { version = "0.32", features = ["bundled"] }
 uuid = { version = "1", features = ["v4"] }
-reqwest = { version = "0.13", default-features = false, features = ["json", "stream", "rustls", "charset"] }
+# TLS 后端用 rustls + ring，**不用** native-tls。
+#
+# 原因（真机实测，2026-11-30）：reqwest 0.13.5 + native-tls 在 Windows 上发 HTTPS
+# 大 body 会损坏数据 —— TOS 直传返回 {"code":4007,"message":"Mismatch CRC32"}，
+# 而同一份字节用 curl（同样是 SChannel）发是成功的，纯 HTTP 下 reqwest 也完全正确。
+# 也就是说 body 组装没问题，问题出在 native-tls 那条写路径上。
+#
+# 用 rustls-no-provider 而不是 rustls：后者会拉 aws-lc-rs / aws-lc-sys，
+# 在 MSVC 上编译很重且曾经踩过 D8050/LNK1104。ring 是纯 Rust + 少量汇编，能过。
+# provider 在 util::install_crypto_provider() 里用 Once 装一次。
+reqwest = { version = "0.13", default-features = false, features = ["json", "stream", "rustls-no-provider", "charset"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
 futures-util = "0.3"
 regex = "1"
 base64 = "0.21"
@@ -28,6 +39,16 @@ pdfium-render = "0.9"
 # PDF 内嵌图片：pdfium 不导出原始图像流，这里直接读对象树
 lopdf = "0.42"
 zip = { version = "9", default-features = false, features = ["deflate"] }
+
+# 附件上传（豆包 ImageX/TOS 链路）要的三件套：
+# - sha256/HMAC：AWS SigV4 签名（top/v1 的 ApplyImageUpload / CommitImageUpload）
+# - md5：pre_handle 的 file.md5
+# - crc32：TOS PUT 的 content-crc32
+# 三个都已在依赖树里（transitive），提升为直接依赖不会引入新的编译单元。
+# 只用了 sha2 一个哈希库；hmac 没加依赖，算法在 upload.rs 里手写了 20 行。
+sha2 = "0.10"
+md-5 = "0.10"
+crc32fast = "1"
 
 tokio = { version = "1", features = ["sync", "process", "io-util", "rt", "time"] }
 rmcp = { version = "3", default-features = false, features = [
@@ -53,3 +74,10 @@ codegen-units = 1
 lto = true
 opt-level = "s"
 strip = true
+
+# 只给依赖关掉调试信息。
+# dev 配置默认带 debug info，cc-rs 会因此给 C 源码（sqlite3、aws-lc 之类）
+# 加 -Z7，而 MSVC 在命令行过长时会直接报 D8050（“未能将命令行放入调试记录中”），
+# 干净构建必挂。我们自己的 crate 仍然保留调试信息。
+[profile.dev.package."*"]
+debug = false
