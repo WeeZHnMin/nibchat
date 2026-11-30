@@ -4,4 +4,4 @@ Allow: /
 # 内部设计文档不需要被索引，落地页才是入口
 Disallow: /*.md$
 
-Sitemap: https://weezhnmin.github.io/nibchat/sitemap.xml
+Sitemap: https://ethical-pink-h0m9qez5.edgeone.dev/sitemap.xml
