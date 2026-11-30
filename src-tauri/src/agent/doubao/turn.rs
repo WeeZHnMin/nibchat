@@ -240,6 +240,9 @@ async fn run(
 
     let mut sent_chars = 0usize;
     let mut seen: Vec<String> = Vec::new();
+    // 连续「一块都没执行成功」的轮数。第一次先回灌原因让模型自己纠正，
+    // 连续两次才停——否则模型连自己错在哪都看不到，只能由用户手动换个说法。
+    let mut stalled = 0usize;
     // 附件只随第一轮一起发：后续轮次是工具结果回灌，再发一遍会重复登记同一批文件。
     let empty_batch = UploadBatch::default();
 
@@ -332,14 +335,47 @@ async fn run(
         }
 
         if outcome.executed == 0 {
-            emit_delta(
-                &app,
-                &stream_id,
-                "\n\n（模型在重复同样的工具调用，先停在这里。可以换个说法让我继续。）",
+            stalled += 1;
+
+            // `run_blocks` 已经把每个块被拒的原因写进 results（重复 / 不可用 / 解析失败）。
+            // 第一次先把它回灌给模型，让它自己换做法；连续两轮空转才停。
+            if stalled >= 2 {
+                let reason = outcome
+                    .results
+                    .first()
+                    .map(|(name, text)| {
+                        let brief: String = text.chars().take(60).collect();
+                        format!("{name}：{brief}")
+                    })
+                    .unwrap_or_else(|| "没有可执行的有效调用".to_string());
+                emit_delta(
+                    &app,
+                    &stream_id,
+                    &format!(
+                        "\n\n（连续两轮的工具调用都没能执行，先停在这里。最近一次的原因：{reason}）"
+                    ),
+                );
+                save_session(&app, &conversation_id, chat.session(), &user_id)?;
+                return Ok(());
+            }
+
+            prompt = tools::format_results(&outcome.results, MAX_ROUNDS - round - 1);
+            if !outcome.parse_errors.is_empty() {
+                prompt.push_str("\n\n【格式错误】\n");
+                prompt.push_str(&outcome.parse_errors.join("\n"));
+                prompt.push_str(
+                    "\n请只输出合法的 nibchat-tool 块，一行 JSON，例如：\n\n```nibchat-tool\n{\"name\":\"read_file\",\"args\":{\"path\":\"README.md\"}}\n```",
+                );
+            }
+            prompt.push_str(
+                "\n\n（上面这些调用一条都没执行，原因见每条结果。请改用清单里有的工具、换个参数，或者直接回答。）",
             );
             save_session(&app, &conversation_id, chat.session(), &user_id)?;
-            return Ok(());
+            continue;
         }
+
+        // 有执行成功的，空转计数清零。
+        stalled = 0;
 
         prompt = tools::format_results(&outcome.results, MAX_ROUNDS - round - 1);
 
@@ -765,13 +801,20 @@ where
             return outcome;
         }
 
-        let intent = match tools::parse(block) {
+        let mut intent = match tools::parse(block) {
             Ok(intent) => intent,
             Err(error) => {
                 outcome.parse_errors.push(error);
                 continue;
             }
         };
+
+        // 模型经常照抄 list_tools 返回的 `server__tool` 形式（如 shell__read_file），
+        // 而白名单里是不带前缀的短名。这里做一次归一化，否则它会一直撞"不可用"。
+        let prefix = format!("{}__", tools::SERVER);
+        if let Some(stripped) = intent.name.strip_prefix(&prefix) {
+            intent.name = stripped.to_string();
+        }
 
         if !tools::EXPOSED.contains(&intent.name.as_str()) {
             outcome.results.push((
@@ -837,7 +880,8 @@ fn emit_tool_pending(app: &AppHandle, stream_id: &str, id: &str, name: &str, not
     );
 }
 
-fn emit_delta(app: &AppHandle, stream_id: &str, text: &str) {    if text.is_empty() {
+fn emit_delta(app: &AppHandle, stream_id: &str, text: &str) {
+    if text.is_empty() {
         return;
     }
     let _ = app.emit(
@@ -1602,6 +1646,32 @@ mod tests {
         assert_eq!(ran, 1, "重复调用与未暴露的工具都不该执行");
         assert_eq!(outcome.executed, 1);
         assert_eq!(outcome.results.len(), 3, "每个块都要有一条回灌结果");
+    }
+
+    /// 模型从 list_tools 抄来的 `shell__read_file` 应该被当成 `read_file` 执行，
+    /// 不然它会一直撞「这个工具在当前链路不可用」。
+    #[test]
+    fn server_prefixed_tool_name_is_normalized() {
+        let blocks = vec![(
+            "id-1".into(),
+            r#"{"name":"shell__read_file","args":{"path":"a.txt"}}"#.to_string(),
+        )];
+        let mut seen = Vec::new();
+        let mut ran: Vec<String> = Vec::new();
+
+        let outcome = tauri::async_runtime::block_on(run_blocks(
+            &blocks,
+            &mut seen,
+            &|| true,
+            |_id, intent| {
+                ran.push(intent.name.clone());
+                async { "ok".to_string() }
+            },
+        ));
+
+        assert_eq!(ran, vec!["read_file".to_string()], "前缀应被去掉");
+        assert_eq!(outcome.executed, 1);
+        assert!(outcome.results[0].1 == "ok");
     }
 
     #[test]
