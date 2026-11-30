@@ -3,19 +3,6 @@ use std::collections::HashSet;
 use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager};
 
-pub const READ_ONLY_TOOLS: [&str; 10] = [
-    "read_file",
-    "list_dir",
-    "search",
-    "workspace_info",
-    "list_tools",
-    "read_binary_info",
-    "read_document",
-    "extract_pdf_images",
-    "render_pdf_pages",
-    "read_media_file",
-];
-
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ApprovalMode {
@@ -140,31 +127,23 @@ fn needs_confirmation_every_time(tool: &str, server: &str) -> bool {
     server == crate::tools::mcp::BUILTIN_SERVER && ALWAYS_CONFIRM_TOOLS.contains(&tool)
 }
 
-fn is_read_only(tool: &str, server: &str) -> bool {
-    if server == crate::tools::mcp::BUILTIN_SERVER && READ_ONLY_TOOLS.contains(&tool) {
-        return true;
-    }
-    tool.starts_with("read_")
-        || tool.starts_with("list_")
-        || tool.starts_with("get_")
-        || tool.starts_with("search")
-        || tool == "memory__search_nodes"
-        || tool == "memory__open_nodes"
-        || tool == "memory__read_graph"
-}
-
+/// 审批决策。
+///
+/// **只有「全部允许」才跳过审批**。`每次询问` / `会话内记住` 下，所有工具都要先问过用户，
+/// 包括 `read_file` / `read_document` 这类读取工具——否则它们会绕开审批静默执行，
+/// 在路径边界已经放开的前提下等于"模型能静默读整块磁盘"。
 pub(crate) fn decide(inner: &Inner, tool: &str, server: &str) -> Decision {
+    if inner.mode == ApprovalMode::Always {
+        return Decision::Allow;
+    }
     if needs_confirmation_every_time(tool, server) {
         return Decision::Ask;
     }
-    if is_read_only(tool, server) {
-        return Decision::Allow;
-    }
     let key = permission_key(server, tool);
     let allowed = match inner.mode {
-        ApprovalMode::Always => true,
         ApprovalMode::Session => inner.session_allowed.contains(&key),
         ApprovalMode::Ask => inner.always_allowed.contains(&key),
+        ApprovalMode::Always => true,
     };
     if allowed {
         Decision::Allow
@@ -429,20 +408,41 @@ pub fn set_approval_mode(app: AppHandle, mode: ApprovalMode) -> Result<Permissio
 mod tests {
     use super::*;
 
+    /// 读取类工具不再免审批：Ask / Session 下它们同样要先问过用户。
     #[test]
-    fn read_only_tools_skip_approval() {
-        assert!(is_read_only("read_file", "shell"));
-        assert!(is_read_only("list_dir", "shell"));
-        assert!(is_read_only("search", "shell"));
-        assert!(is_read_only("extract_pdf_images", "shell"));
-        assert!(is_read_only("render_pdf_pages", "shell"));
-        assert!(is_read_only("read_binary_info", "shell"));
-        assert!(is_read_only("read_document", "shell"));
+    fn read_tools_also_require_approval() {
+        let inner = fresh(ApprovalMode::default());
+        for tool in [
+            "read_file",
+            "list_dir",
+            "search",
+            "read_document",
+            "read_media_file",
+            "render_pdf_pages",
+            "extract_pdf_images",
+            "workspace_info",
+            "list_tools",
+        ] {
+            assert_eq!(
+                decide(&inner, tool, "shell"),
+                Decision::Ask,
+                "{tool} 也必须确认"
+            );
+        }
+    }
 
-        assert!(is_read_only("read_text_file", "filesystem"));
-        assert!(!is_read_only("write_file", "shell"));
-        assert!(!is_read_only("run_command", "shell"));
-        assert!(!is_read_only("edit_file", "shell"));
+    /// 只有 Always 才全放行。
+    #[test]
+    fn only_always_mode_bypasses_everything() {
+        let always = fresh(ApprovalMode::Always);
+        for tool in ["read_file", "write_file", "run_command", "delete_files"] {
+            assert_eq!(decide(&always, tool, "shell"), Decision::Allow, "{tool}");
+        }
+
+        let ask = fresh(ApprovalMode::Ask);
+        for tool in ["read_file", "write_file", "run_command"] {
+            assert_eq!(decide(&ask, tool, "shell"), Decision::Ask, "{tool}");
+        }
     }
 
     #[test]
@@ -560,19 +560,11 @@ mod tests {
     }
 
     #[test]
-    fn only_read_only_tools_bypass_by_default() {
-        let inner = fresh(ApprovalMode::default());
-        for tool in READ_ONLY_TOOLS {
-            assert_eq!(decide(&inner, tool, "shell"), Decision::Allow, "{tool} 应免确认");
-        }
-    }
-
-    #[test]
     fn external_write_tools_require_approval() {
         let inner = fresh(ApprovalMode::default());
         assert_eq!(decide(&inner, "create_entities", "memory"), Decision::Ask);
-        assert_eq!(decide(&inner, "search_nodes", "memory"), Decision::Allow);
-        assert_eq!(decide(&inner, "read_text_file", "filesystem"), Decision::Allow);
+        assert_eq!(decide(&inner, "search_nodes", "memory"), Decision::Ask);
+        assert_eq!(decide(&inner, "read_text_file", "filesystem"), Decision::Ask);
         assert_eq!(decide(&inner, "write_file", "filesystem"), Decision::Ask);
     }
 
@@ -627,8 +619,9 @@ mod tests {
     }
 
     #[test]
-    fn delete_is_not_treated_as_read_only() {
-        assert!(!is_read_only("delete_files", "shell"));
+    fn delete_requires_approval() {
+        let inner = fresh(ApprovalMode::default());
+        assert_eq!(decide(&inner, "delete_files", "shell"), Decision::Ask);
     }
 
     #[test]
