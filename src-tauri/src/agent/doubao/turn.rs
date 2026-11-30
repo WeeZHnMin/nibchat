@@ -724,7 +724,7 @@ async fn execute_tool(app: &AppHandle, stream_id: &str, intent: &Intent) -> (Str
         Ok(()) => {
             // 传 sink：read_media_file / render_pdf_pages 不直接返回图片，
             // 而是把路径塞进队列，由下一轮 take_queued_media 上传成 attachment。
-            let media = crate::agent::chat::StreamMedia::new(app.clone(), stream_id.to_string());
+            let media = crate::agent::media::StreamMedia::new(app.clone(), stream_id.to_string());
             let result = app
                 .state::<McpManager>()
                 .call_with_media(
@@ -757,7 +757,7 @@ async fn take_queued_media(
     chat: &mut Chat,
 ) -> Result<Option<UploadBatch>, String> {
     let paths = app
-        .state::<crate::agent::chat::QueuedImages>()
+        .state::<crate::agent::media::QueuedImages>()
         .take(stream_id);
     if paths.is_empty() {
         return Ok(None);

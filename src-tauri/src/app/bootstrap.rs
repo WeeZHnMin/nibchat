@@ -13,7 +13,7 @@ pub fn initialize(app: &AppHandle) -> Result<(), String> {
     app.manage(crate::agent::models::ModelSettings::load(app));
     app.manage(crate::agent::chat::ActiveStreams::default());
     app.manage(crate::agent::chat::QueuedInput::default());
-    app.manage(crate::agent::chat::QueuedImages::default());
+    app.manage(crate::agent::media::QueuedImages::default());
     app.manage(crate::tools::mcp::McpManager::new(workspace));
     app.manage(crate::agent::permissions::Permissions::load(app));
     app.manage(crate::agent::doubao::risk::RiskState::default());

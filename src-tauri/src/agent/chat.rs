@@ -2,6 +2,7 @@ use crate::tools::mcp::{self, McpManager};
 use crate::agent::models;
 use crate::agent::providers::{self, ChatMessage, ContentPart, ProviderConfig, StreamEvent, ToolCall};
 use crate::app::storage::Storage;
+use super::media::{QueuedImages, StreamMedia};
 use super::projection::build_messages;
 use super::text::truncate;
 use serde::Serialize;
@@ -16,9 +17,6 @@ pub struct ActiveStreams(Mutex<Vec<String>>);
 
 #[derive(Default)]
 pub struct QueuedInput(Mutex<std::collections::HashMap<String, Vec<String>>>);
-
-#[derive(Default)]
-pub struct QueuedImages(Mutex<std::collections::HashMap<String, Vec<String>>>);
 
 impl ActiveStreams {
     pub fn register(&self, stream_id: &str) -> Result<(), String> {
@@ -40,51 +38,6 @@ impl ActiveStreams {
             .lock()
             .map(|active| active.iter().any(|item| item == stream_id))
             .unwrap_or(false)
-    }
-}
-
-impl QueuedImages {
-    pub(crate) fn push(&self, stream_id: &str, path: String) {
-        if let Ok(mut map) = self.0.lock() {
-            map.entry(stream_id.to_string()).or_default().push(path);
-        }
-    }
-
-    pub(crate) fn take(&self, stream_id: &str) -> Vec<String> {
-        self.0
-            .lock()
-            .ok()
-            .and_then(|mut map| map.remove(stream_id))
-            .unwrap_or_default()
-    }
-
-    fn drop_stream(&self, stream_id: &str) {
-        if let Ok(mut map) = self.0.lock() {
-            map.remove(stream_id);
-        }
-    }
-}
-
-/// 工具加载出来的图片先入队，由各链路在**下一轮**自行消费：
-/// - OpenAI 链路读成 `image_url`（多模态入参）
-/// - 豆包链路没有多模态通道，读出来走 `upload_all` 变成 attachment
-pub(crate) struct StreamMedia {
-    app: AppHandle,
-    stream_id: String,
-}
-
-impl StreamMedia {
-    pub(crate) fn new(app: AppHandle, stream_id: String) -> Self {
-        Self { app, stream_id }
-    }
-}
-
-impl crate::tools::mcp::files::MediaSink for StreamMedia {
-    fn attach_image(&self, path: &str) -> Result<(), String> {
-        self.app
-            .state::<QueuedImages>()
-            .push(&self.stream_id, path.to_string());
-        Ok(())
     }
 }
 
@@ -341,10 +294,7 @@ async fn run_turn(
             .await
             {
                 Ok(()) => {
-                    let media = StreamMedia {
-                        app: app.clone(),
-                        stream_id: stream_id.clone(),
-                    };
+                    let media = StreamMedia::new(app.clone(), stream_id.clone());
                     app.state::<McpManager>()
                         .call_with_media(&app, server, tool, arguments, Some(&media))
                         .await
