@@ -32,7 +32,8 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "std"
 futures-util = "0.3"
 regex = "1"
 base64 = "0.21"
-image = { version = "0.25", default-features = false, features = ["png"] }
+# read_media_file 需要校验并读取 jpeg/gif/webp，只有 png 解码器会直接报"不是有效的图片"。
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
 calamine = "0.38"
 # PDF 文字提取：pdfium 对中文 PDF 的编码支持远好于 pdf-extract
 pdfium-render = "0.9"

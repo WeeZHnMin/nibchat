@@ -44,13 +44,13 @@ impl ActiveStreams {
 }
 
 impl QueuedImages {
-    fn push(&self, stream_id: &str, path: String) {
+    pub(crate) fn push(&self, stream_id: &str, path: String) {
         if let Ok(mut map) = self.0.lock() {
             map.entry(stream_id.to_string()).or_default().push(path);
         }
     }
 
-    fn take(&self, stream_id: &str) -> Vec<String> {
+    pub(crate) fn take(&self, stream_id: &str) -> Vec<String> {
         self.0
             .lock()
             .ok()
@@ -65,9 +65,18 @@ impl QueuedImages {
     }
 }
 
-struct StreamMedia {
+/// 工具加载出来的图片先入队，由各链路在**下一轮**自行消费：
+/// - OpenAI 链路读成 `image_url`（多模态入参）
+/// - 豆包链路没有多模态通道，读出来走 `upload_all` 变成 attachment
+pub(crate) struct StreamMedia {
     app: AppHandle,
     stream_id: String,
+}
+
+impl StreamMedia {
+    pub(crate) fn new(app: AppHandle, stream_id: String) -> Self {
+        Self { app, stream_id }
+    }
 }
 
 impl crate::tools::mcp::files::MediaSink for StreamMedia {
@@ -86,7 +95,7 @@ impl QueuedInput {
         }
     }
 
-    fn take(&self, stream_id: &str) -> Vec<String> {
+    pub(crate) fn take(&self, stream_id: &str) -> Vec<String> {
         self.0
             .lock()
             .ok()

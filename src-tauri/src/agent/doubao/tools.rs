@@ -2,7 +2,7 @@ use serde_json::{json, Value};
 
 pub const SERVER: &str = "shell";
 
-pub const EXPOSED: [&str; 13] = [
+pub const EXPOSED: [&str; 17] = [
     "read_file",
     "list_dir",
     "search",
@@ -16,6 +16,12 @@ pub const EXPOSED: [&str; 13] = [
     "delete_files",
     "run_command",
     "run_shell",
+    // 与 OpenAI 链路一视同仁：图片类工具靠 MediaSink 把图交给下一轮，
+    // 豆包没有 image_url 通道，但会在下一轮把它们上传成 attachment。
+    "read_media_file",
+    "render_pdf_pages",
+    "add_mcp_server",
+    "remove_mcp_server",
 ];
 
 pub const MAX_TOTAL_RESULT_CHARS: usize = 60_000;
@@ -51,6 +57,8 @@ pub fn manifest() -> String {
 - read_document(path)                 解析 PDF / Word / Excel / 纯文本
 - extract_pdf_images(path)            把 PDF 里的内嵌图片导出成文件
 - list_tools()                        列出所有可用工具
+- read_media_file(path)               把一张图片加载进对话，图片会在下一步作为附件发给你
+- render_pdf_pages(path, start_page?, end_page?, dpi?)  把 PDF 页面渲染成图片（同上，最多 8 页）
 
 需要用户确认（会弹窗）：
 - write_file(path, content)           覆盖写入整个文件（不超过 2MB）
@@ -58,6 +66,11 @@ pub fn manifest() -> String {
 - delete_files(paths[], recursive?)   删除文件或目录，不可恢复
 - run_command(command, cwd?)          @@RUN_COMMAND@@，30 秒超时
 - run_shell(command, cwd?)            @@RUN_SHELL@@，30 秒超时
+- add_mcp_server(name, command, args?, env?)  添加一个外部 MCP 工具服务
+- remove_mcp_server(name)             移除一个外部 MCP 工具服务
+
+图片类工具（read_media_file / render_pdf_pages）调用后，图不会出现在这次工具结果里，
+而是会在**下一轮**作为附件发给你——那时你才真正看得到画面。所以调用完先别急着下结论。
 
 如果你已经能直接回答，就不要再调用工具。"#
         .replace("@@RUN_COMMAND@@", RUN_COMMAND_HINT)
@@ -161,11 +174,14 @@ mod tests {
         assert!(text.contains("需要用户确认"));
     }
 
+    /// 图片类工具也开放了，但走的是「下一轮作为附件上传」，不是多模态入参。
+    /// manifest 必须把这一点写清楚，否则模型会以为调用完就能看到图。
     #[test]
-    fn manifest_excludes_image_only_tools() {
+    fn manifest_explains_media_tools_arrive_next_turn() {
         let text = manifest();
-        assert!(!text.contains("- read_media_file("));
-        assert!(!text.contains("- render_pdf_pages("));
+        assert!(text.contains("- read_media_file("));
+        assert!(text.contains("- render_pdf_pages("));
+        assert!(text.contains("下一轮"), "要说清图片是下一轮才出现");
     }
 
     #[test]

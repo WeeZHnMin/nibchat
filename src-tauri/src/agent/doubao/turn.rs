@@ -251,7 +251,14 @@ async fn run(
             return Ok(());
         }
 
-        let round_attachments = if round == 0 { &uploaded } else { &empty_batch };
+        // 上一轮工具可能加载了图片（read_media_file / render_pdf_pages）：
+        // 取队列 → 上传 → 本轮作为附件发出去。
+        let media_batch = take_queued_media(&app, &stream_id, &mut chat).await?;
+        let round_attachments = if round == 0 {
+            &uploaded
+        } else {
+            media_batch.as_ref().unwrap_or(&empty_batch)
+        };
         let round_result = stream_round(
             &app,
             &mut chat,
@@ -656,9 +663,18 @@ async fn execute_tool(app: &AppHandle, stream_id: &str, intent: &Intent) -> (Str
         .await;
     match granted {
         Ok(()) => {
+            // 传 sink：read_media_file / render_pdf_pages 不直接返回图片，
+            // 而是把路径塞进队列，由下一轮 take_queued_media 上传成 attachment。
+            let media = crate::agent::chat::StreamMedia::new(app.clone(), stream_id.to_string());
             let result = app
                 .state::<McpManager>()
-                .call_with_media(app, tools::SERVER, &intent.name, intent.args.clone(), None)
+                .call_with_media(
+                    app,
+                    tools::SERVER,
+                    &intent.name,
+                    intent.args.clone(),
+                    Some(&media),
+                )
                 .await;
             match result {
                 Ok(text) => (text, None),
@@ -670,6 +686,47 @@ async fn execute_tool(app: &AppHandle, stream_id: &str, intent: &Intent) -> (Str
             Some(message),
         ),
     }
+}
+
+/// 把上一轮工具加载的图片读出来上传，供本轮作为附件发出。
+///
+/// 这是 `MediaSink` 在豆包链路的消费端：OpenAI 把队列读成 `image_url`，
+/// 豆包没有多模态入参，只能走 attachment uri。
+async fn take_queued_media(
+    app: &AppHandle,
+    stream_id: &str,
+    chat: &mut Chat,
+) -> Result<Option<UploadBatch>, String> {
+    let paths = app
+        .state::<crate::agent::chat::QueuedImages>()
+        .take(stream_id);
+    if paths.is_empty() {
+        return Ok(None);
+    }
+
+    let root = app.state::<McpManager>().workspace();
+    let mut attachments: Vec<Attachment> = Vec::new();
+    for path in paths {
+        let Ok(target) = crate::tools::mcp::files::resolve(&root, &path) else {
+            continue;
+        };
+        let Ok(bytes) = std::fs::read(&target) else {
+            continue;
+        };
+        if bytes.is_empty() {
+            continue;
+        }
+        let name = target
+            .file_name()
+            .map(|value| value.to_string_lossy().to_string())
+            .unwrap_or_else(|| "image.png".to_string());
+        attachments.push(Attachment { name, bytes });
+    }
+
+    if attachments.is_empty() {
+        return Ok(None);
+    }
+    chat.upload(&attachments).await.map(Some)
 }
 
 struct BlockOutcome {
@@ -1523,9 +1580,10 @@ mod tests {
         let blocks = vec![
             duplicate.clone(),
             duplicate,
+            // 外部 MCP 工具名（server__tool）永远不在白名单里，用它验证"未暴露工具被拒"。
             (
                 "id-x".into(),
-                r#"{"name":"add_mcp_server","args":{}}"#.to_string(),
+                r#"{"name":"memory__search_nodes","args":{}}"#.to_string(),
             ),
         ];
         let mut seen = Vec::new();
