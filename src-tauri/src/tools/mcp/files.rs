@@ -312,6 +312,15 @@ fn read_binary_info(root: &Path, args: &Value) -> Result<String, String> {
     Ok(lines.join("\n"))
 }
 
+/// 把工具传入的路径解析成真实路径。
+///
+/// **边界已放开**（用户明确要求）：接受绝对路径，也允许 `..` 上溯越过工作目录。
+/// 也就是说模型能读写整块磁盘，弹窗只保护"写/删/执行"这类破坏性动作，
+/// 读取类工具（read_file / read_document / read_media_file / render_pdf_pages …）
+/// 不再受工作目录约束。
+///
+/// 仍然拦 `Prefix` / `RootDir`：那是 Windows 的 `C:` 盘符段或 `\` 根，
+/// 出现在"相对路径"的 components 里说明写法本身有问题（绝对路径已在上方提前返回）。
 pub fn resolve(root: &Path, value: &str) -> Result<PathBuf, String> {
     let trimmed = value.trim();
     if trimmed.is_empty() {
@@ -319,32 +328,21 @@ pub fn resolve(root: &Path, value: &str) -> Result<PathBuf, String> {
     }
     let raw = Path::new(trimmed);
     if raw.is_absolute() {
-        return Err("请使用相对于工作目录的路径，不要传绝对路径".into());
+        return Ok(raw.to_path_buf());
     }
-    let mut parts: Vec<Component> = Vec::new();
+
+    let mut target = root.to_path_buf();
     for component in raw.components() {
         match component {
-            Component::Normal(part) => parts.push(Component::Normal(part)),
+            Component::Normal(part) => target.push(part),
             Component::CurDir => {}
             Component::ParentDir => {
-                if parts.pop().is_none() {
-                    return Err("路径超出工作目录范围".into());
-                }
+                target.pop();
             }
             Component::Prefix(_) | Component::RootDir => {
                 return Err("非法路径".into());
             }
         }
-    }
-    let mut target = root.to_path_buf();
-    for part in parts {
-        target.push(part);
-    }
-    let check = target
-        .ancestors()
-        .any(|ancestor| ancestor == root);
-    if !check {
-        return Err("路径超出工作目录范围".into());
     }
     Ok(target)
 }
@@ -898,13 +896,21 @@ mod tests {
         dir
     }
 
+    /// 边界已放开：绝对路径与 `..` 上溯都允许。
     #[test]
-    fn rejects_paths_outside_root() {
+    fn accepts_paths_outside_root() {
         let root = temp_root("escape");
-        assert!(resolve(&root, "../secret.txt").is_err());
-        assert!(resolve(&root, "a/../../b").is_err());
-        assert!(resolve(&root, "C:\\Windows\\win.ini").is_err());
+        assert!(resolve(&root, "../secret.txt").is_ok());
+        assert!(resolve(&root, "a/../../b").is_ok());
+        assert!(resolve(&root, "C:\\Windows\\win.ini").is_ok());
         assert!(resolve(&root, "src/main.rs").is_ok());
+
+        // `..` 要真的把目录抬出去，而不是留在原地
+        let escaped = resolve(&root, "../x.txt").unwrap();
+        assert_eq!(escaped.parent().unwrap(), root.parent().unwrap());
+        assert_eq!(escaped.file_name().unwrap(), "x.txt");
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
@@ -1119,11 +1125,18 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    /// 边界放开后，delete_files 不再以"超出工作目录"拒绝，
+    /// 是否执行交给审批弹窗把关。
     #[test]
-    fn delete_rejects_paths_outside_workspace() {
+    fn delete_no_longer_blocks_paths_outside_workspace() {
         let root = temp_root("delete-escape");
-        let out = call(&root, "delete_files", &json!({ "paths": ["../secret.txt"] })).unwrap();
-        assert!(out.contains("超出工作目录"), "{out}");
+        let out = call(
+            &root,
+            "delete_files",
+            &json!({ "paths": ["../definitely-missing-file.txt"] }),
+        )
+        .unwrap();
+        assert!(!out.contains("超出工作目录"), "{out}");
         let _ = std::fs::remove_dir_all(&root);
     }
 
