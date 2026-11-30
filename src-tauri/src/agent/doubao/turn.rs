@@ -369,8 +369,12 @@ struct ImagePayload {
     data: String,
     /// 本地相对路径，留着给「打开本地文件」这类后续能力用。
     path: String,
+    /// 实际落盘的像素尺寸（真实值）。
     width: i64,
     height: i64,
+    /// 服务端声明的原图尺寸。比 `width/height` 大就说明我们只拿到了缩略图。
+    origin_width: i64,
+    origin_height: i64,
     format: String,
     /// 下载/落盘失败。
     failed: bool,
@@ -394,17 +398,24 @@ fn spawn_image_download(
         pending.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
 
         let payload = match outcome {
-            Ok((path, data)) => ImagePayload {
-                stream_id,
-                key: image.key,
-                data,
-                path,
-                width: image.width,
-                height: image.height,
-                format: image.format,
-                failed: false,
-                error: String::new(),
-            },
+            Ok((path, data, actual)) => {
+                let (width, height) = actual
+                    .map(|(w, h)| (w as i64, h as i64))
+                    .unwrap_or((image.width, image.height));
+                ImagePayload {
+                    stream_id,
+                    key: image.key,
+                    data,
+                    path,
+                    width,
+                    height,
+                    origin_width: image.width,
+                    origin_height: image.height,
+                    format: image.format,
+                    failed: false,
+                    error: String::new(),
+                }
+            }
             Err(error) => {
                 eprintln!("[doubao] 图片下载失败，界面将显示占位：{error}");
                 ImagePayload {
@@ -412,8 +423,10 @@ fn spawn_image_download(
                     key: image.key,
                     data: String::new(),
                     path: String::new(),
-                    width: image.width,
-                    height: image.height,
+                    width: 0,
+                    height: 0,
+                    origin_width: image.width,
+                    origin_height: image.height,
                     format: image.format,
                     failed: true,
                     error,
@@ -427,7 +440,7 @@ fn spawn_image_download(
 async fn download_image(
     app: &AppHandle,
     image: &sse::CreationImage,
-) -> Result<(String, String), String> {
+) -> Result<(String, String, Option<(u32, u32)>), String> {
     use base64::Engine;
 
     super::util::install_crypto_provider();
@@ -456,7 +469,10 @@ async fn download_image(
     crate::tools::mcp::uploads::prune(&root, 50);
 
     let data = base64::engine::general_purpose::STANDARD.encode(&bytes);
-    Ok((path, data))
+    // 实际拿到的像素尺寸：`image_thumb.url` 指向的是缩略图模板，通常远小于服务端
+    // 声明的原图尺寸（实测 288x384 vs 1344x1792），这里以真实字节为准。
+    let actual = super::util::image_size(&bytes);
+    Ok((path, data, actual))
 }
 
 async fn stream_round(

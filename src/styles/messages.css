@@ -538,6 +538,17 @@
   color: inherit;
 }
 
+.image-size {
+  flex: 0 0 auto;
+  color: #aaa;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 只拿到缩略图时用醒目一点的色，提醒这张图分辨率不足。 */
+.image-size--preview {
+  color: #b8860b;
+}
+
 .media-action {
   padding: 3px 7px;
   border: 0;

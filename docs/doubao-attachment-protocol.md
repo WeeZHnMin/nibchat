@@ -355,14 +355,36 @@ rustls::crypto::ring::default_provider().install_default().ok();
 | 位置 | 做法 |
 |---|---|
 | `sse.rs` | `CreationImage` + `creation_images()`，只认已经有 `image.key` 的（placeholder 跳过） |
-| `client.rs` | `Acc.images` 按 key 去重；`send_streaming` 新增 `on_image` 回调，每批 chunk 消费完只推新增的那几张 |
-| `turn.rs` | 收到就发 `chat://image`（带远端 URL，立刻可见）→ 后台下载 → 落盘到 `uploads/` → 再发 `chat://image-local`（带 base64 与相对路径） |
-| `chat.js` | `rememberImage` 按 key 索引，第二次事件原地替换而不是再插一张 |
-| `partImageUrl` | 优先 `part.data`（离线可用），否则 `part.url` |
+| `client.rs` | `Acc.images` 按 key 去重；`send_streaming` 新增 `on_image` 回调，每批 chunk 只推新增的 |
+| `turn.rs` | 下载到 `uploads/` → 发 `chat://image`（带 base64 与相对路径）。界面只用本地渲染 |
+| `chat.js` | `rememberImage` 按 key 索引，重复事件原地更新，不再插第二张 |
+| `media.js` | 只认 `part.data`；下载失败或数据为空 → 占位符。刻意不暴露 CDN 签名地址 |
 
-**已知边界**：如果图片下载慢于这一轮流结束，`chat://image-local` 会落在 `stream.done()` 之后，
-此时 `pushImage` 因为 `finished` 而丢弃它——界面仍用远端 URL 显示（有效期很长），本地文件也已落盘，
-只是 parts 里没有内嵌 base64。要彻底解决得在 `done()` 前等待在途下载。
+**为什么只能拿到缩略图（已知限制）**
+
+`creation_block` 只下发 `image_thumb.url`，模板是 `~tplv-a9rns2rl98-cthumb_lwm3.png`，
+实测下载得到 288×384 / 384×288。而 `image_thumb.width/height` 写的是**原图尺寸**
+（如 1344×1792）——两者不一致，直接采信会误导。
+
+网页端另有一个 `~tplv-a9rns2rl98-cgen_wm0.png` 的地址（实测 1792×1344），但
+**不在任何我们能拿到的接口里**：
+
+| 来源 | 含 `cgen_wm0` |
+|---|---|
+| 实时 SSE 的 `creation_block` | 否 |
+| `/im/chain/single`（历史消息） | 否 |
+| `/im/conversation/batch_get`（会话批量） | 否 |
+| 前端 JS bundle 的模板名字面量 | 否 |
+| 点开图片时的新请求 | 无（URL 早已在页面数据里） |
+
+签名严格绑定模板：把 `cgen_wm0` 的 URL 换成 `cthumb_lwm3`、或删掉 `~tplv-` 后缀，
+都返回 **403**。所以从现有接口推导不出原图地址。
+
+**当前做法**：照旧下载缩略图，但 `CreationImage.width/height` 记**实际下载到的**
+像素（`util::image_size` 解文件头，不采信服务端声明值），前端据此标注
+「预览图 W×H（原图 W×H）」，避免用户拿去打印。
+
+**如果以后要原图**：需要抓「首次进入会话」的初始化响应，或找到 ImageX 的下载签名接口。
 
 ---
 

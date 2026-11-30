@@ -477,6 +477,10 @@ export function createAssistantStream({ detached = false, charDelayMs = 0 } = {}
       // 同一张图重复下发：原地更新，不要再插一张。
       existing.part.data = payload.data || existing.part.data;
       existing.part.path = payload.path || existing.part.path;
+      existing.part.width = payload.width || existing.part.width;
+      existing.part.height = payload.height || existing.part.height;
+      existing.part.originWidth = payload.originWidth || existing.part.originWidth;
+      existing.part.originHeight = payload.originHeight || existing.part.originHeight;
       existing.part.failed = Boolean(payload.failed);
       existing.part.error = payload.error || "";
       const next = renderImagePart(existing.part);
@@ -503,6 +507,9 @@ export function createAssistantStream({ detached = false, charDelayMs = 0 } = {}
       alt: "豆包生成的图片",
       width: payload.width || 0,
       height: payload.height || 0,
+      // 服务端声明的原图尺寸；比实际大说明我们只拿到了缩略图。
+      originWidth: payload.originWidth || 0,
+      originHeight: payload.originHeight || 0,
       failed: Boolean(payload.failed),
       error: payload.error || "",
     };

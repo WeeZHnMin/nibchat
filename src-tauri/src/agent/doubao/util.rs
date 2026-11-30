@@ -13,6 +13,40 @@ pub fn install_crypto_provider() {
     });
 }
 
+/// 读图片的像素尺寸（只解析文件头，不解码像素）。
+///
+/// 项目里的 `image` crate 只开了 `png` feature，而豆包生成图是 jpeg，
+/// 所以这里手写：PNG 取 IHDR，JPEG 找 SOF 段。拿不到就返回 None。
+pub fn image_size(bytes: &[u8]) -> Option<(u32, u32)> {
+    const PNG_MAGIC: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
+    if bytes.len() > 24 && bytes[..8] == PNG_MAGIC {
+        let width = u32::from_be_bytes([bytes[16], bytes[17], bytes[18], bytes[19]]);
+        let height = u32::from_be_bytes([bytes[20], bytes[21], bytes[22], bytes[23]]);
+        return (width > 0 && height > 0).then_some((width, height));
+    }
+
+    if bytes.len() < 4 || bytes[0] != 0xFF || bytes[1] != 0xD8 {
+        return None;
+    }
+    let mut i = 2usize;
+    while i + 9 < bytes.len() {
+        if bytes[i] != 0xFF {
+            i += 1;
+            continue;
+        }
+        let marker = bytes[i + 1];
+        // SOF0..SOF15，但 0xC4(DHT) / 0xC8(JPG) / 0xCC(DAC) 不是 SOF
+        if (0xC0..=0xCF).contains(&marker) && !matches!(marker, 0xC4 | 0xC8 | 0xCC) {
+            let height = ((bytes[i + 5] as u32) << 8) | bytes[i + 6] as u32;
+            let width = ((bytes[i + 7] as u32) << 8) | bytes[i + 8] as u32;
+            return (width > 0 && height > 0).then_some((width, height));
+        }
+        let len = ((bytes[i + 2] as u32) << 8) | bytes[i + 3] as u32;
+        i += 2 + len as usize;
+    }
+    None
+}
+
 pub fn now_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -304,6 +338,27 @@ mod tests {
 
     fn hex(bytes: &[u8]) -> String {
         bytes.iter().map(|b| format!("{b:02x}")).collect()
+    }
+
+    /// 只解析文件头。生成图是 jpeg（`image` crate 没开 jpeg feature），
+    /// 用户上传的是 png，两种都要认。
+    #[test]
+    fn image_size_reads_png_and_jpeg_headers() {
+        use base64::Engine;
+        let png = base64::engine::general_purpose::STANDARD
+            .decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")
+            .expect("内置 PNG 应能解码");
+        assert_eq!(image_size(&png), Some((1, 1)));
+
+        // 最小 SOF0：precision=8，height=0x0003，width=0x0004
+        let jpeg = [
+            0xFF, 0xD8, // SOI
+            0xFF, 0xC0, 0x00, 0x0B, 0x08, 0x00, 0x03, 0x00, 0x04, 0x03, // SOF0
+        ];
+        assert_eq!(image_size(&jpeg), Some((4, 3)));
+
+        assert_eq!(image_size(b"not an image"), None);
+        assert_eq!(image_size(&[]), None);
     }
 
     #[test]

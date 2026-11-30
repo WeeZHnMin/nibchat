@@ -210,6 +210,22 @@ export function renderImagePart(part) {
   label.textContent = part.name || part.alt || "图片";
   caption.append(label);
 
+  // 尺寸说明。`image_thumb.url` 指向缩略图模板，通常远小于服务端声明的原图，
+  // 这种时候必须让用户知道手里这张不能拿去打印。
+  const width = Number(part.width) || 0;
+  const height = Number(part.height) || 0;
+  const originWidth = Number(part.originWidth) || 0;
+  const originHeight = Number(part.originHeight) || 0;
+  if (width > 0 && height > 0) {
+    const isPreview = originWidth > 0 && width * height < originWidth * originHeight;
+    const size = document.createElement("span");
+    size.className = isPreview ? "image-size image-size--preview" : "image-size";
+    size.textContent = isPreview
+      ? `预览图 ${width}×${height}（原图 ${originWidth}×${originHeight}）`
+      : `${width}×${height}`;
+    caption.append(size);
+  }
+
   figure.append(preview, caption);
   return figure;
 }
