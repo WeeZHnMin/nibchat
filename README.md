@@ -1,6 +1,6 @@
 # NibChat
 
-**把你的电脑变成 AI 智能体——不用 API Key，扫码登录网页版豆包就能用。**
+**轻量 AI 智能体——不用 API Key，扫码登录网页版豆包就能用。**
 
 [![release](https://img.shields.io/github/v/release/WeeZHnMin/nibchat?color=7ee0b8&label=最新版本)](https://github.com/WeeZHnMin/nibchat/releases)
 [![build](https://github.com/WeeZHnMin/nibchat/actions/workflows/release.yml/badge.svg)](https://github.com/WeeZHnMin/nibchat/actions/workflows/release.yml)

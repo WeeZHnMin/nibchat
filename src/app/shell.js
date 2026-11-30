@@ -19,7 +19,7 @@ export function renderShell() {
         <div class="empty-state" id="empty-state">
           <span class="empty-mark">NibChat</span>
           <span class="empty-rule" aria-hidden="true"></span>
-          <span class="empty-tagline">把你的电脑变成 AI 智能体</span>
+          <span class="empty-tagline">读文件 · 跑命令</span>
         </div>
       </section>
       <section class="history-view" id="history-view" aria-label="历史会话" tabindex="-1" hidden>
