@@ -1,7 +1,7 @@
 import { copyText } from "../ui/clipboard";
 import { showContextMenu } from "../ui/context-menu";
 import { renderMarkdown } from "../render/markdown";
-import { renderCitationsPart, renderFilePart, renderFolderPart, renderImagePart } from "../render/media";
+import { renderCitationsPart, renderFilePart, renderFolderPart, renderImagePart, renderMusicPart } from "../render/media";
 
 function getConversation() {
   return document.querySelector("#conversation");
@@ -144,6 +144,7 @@ function renderPart(part, role) {
     return block.element;
   }
   if (part.type === "image") return renderImagePart(part);
+  if (part.type === "music") return renderMusicPart(part);
   if (part.type === "file") return renderFilePart(part);
   if (part.type === "folder") return renderFolderPart(part);
   if (part.type === "citations") return renderCitationsPart(part);
@@ -261,6 +262,10 @@ function timelineToParts(entries) {
         // 这样重开历史时即使签名 URL 过期，data 还能显示。
         return { ...entry.part };
       }
+      if (entry.kind === "music") {
+        // 只留本地路径和元数据；音频字节不落 parts，重开时按 path 直接播。
+        return { ...entry.part };
+      }
       return { type: "tool", ...entry.record };
     })
     .filter(Boolean);
@@ -295,6 +300,7 @@ export function createAssistantStream({ detached = false, charDelayMs = 0 } = {}
   /// 生成出来的图片：key -> { element, part }。同一张图会来两次事件
   /// （先是远端 URL，后是本地 base64），靠这个索引原地更新而不是再插一张。
   const imageIndex = new Map();
+const musicIndex = new Map();
   let reasoningEntry = null;
   let textEntry = null;
   let pendingCitations = [];
@@ -540,6 +546,60 @@ export function createAssistantStream({ detached = false, charDelayMs = 0 } = {}
     }
   }
 
+  /// 豆包生成的歌曲。
+  ///
+  /// 后端把音频落到本地后推过来，界面用 `path` 播放（离线可用）。
+  /// 下载失败时 `failed` 为 true、`path` 为空，卡片改成"未保存到本地"。
+  function rememberMusic(payload) {
+    const key = payload?.videoId;
+    if (!key) return;
+
+    const existing = musicIndex.get(key);
+    if (existing) {
+      existing.part.path = payload.path || existing.part.path;
+      existing.part.absPath = payload.absPath || existing.part.absPath;
+      existing.part.cover = payload.cover || existing.part.cover;
+      existing.part.failed = Boolean(payload.failed);
+      existing.part.error = payload.error || "";
+      const next = renderMusicPart(existing.part);
+      existing.element.replaceWith(next);
+      existing.element = next;
+      const entry = timeline.find(
+        (item) => item.kind === "music" && item.part === existing.part,
+      );
+      if (entry) entry.element = next;
+      return;
+    }
+
+    closeReasoning();
+    settleText();
+    reasoningEntry = null;
+
+    const part = {
+      type: "music",
+      videoId: key,
+      title: payload.title || "未命名",
+      lyric: payload.lyric || "",
+      cover: payload.cover || "",
+      path: payload.path || "",
+      // 播放要用绝对路径（convertFileSrc 只认绝对路径）。
+      absPath: payload.absPath || "",
+      duration: payload.duration || 0,
+      failed: Boolean(payload.failed),
+      error: payload.error || "",
+    };
+    const card = renderMusicPart(part);
+    hidePlaceholder();
+    content.append(card);
+    timeline.push({ kind: "music", element: card, part });
+    musicIndex.set(key, { element: card, part });
+
+    if (!frame) {
+      const stick = shouldStickToBottom();
+      if (stick) scrollToBottom("auto");
+    }
+  }
+
   function rememberToolCall(payload) {
     const key = payload.id || `tool_${toolSeq.value++}`;
     const existing = toolIndex.get(key);
@@ -665,6 +725,11 @@ export function createAssistantStream({ detached = false, charDelayMs = 0 } = {}
       if (finished) return;
 
       rememberImage(payload);
+    },
+    pushMusic(payload) {
+      if (finished) return;
+
+      rememberMusic(payload);
     },
     get isFinished() {
       return finished;

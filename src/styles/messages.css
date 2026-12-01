@@ -609,6 +609,91 @@
   opacity: 0.55;
 }
 
+/* 生成歌曲的卡片 */
+.generated-music {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 12px 0;
+  padding: 12px;
+  border: 1px solid #e6e6e6;
+  border-radius: 14px;
+  background: #fff;
+}
+
+.music-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.music-cover {
+  width: 56px;
+  height: 56px;
+  border-radius: 10px;
+  object-fit: cover;
+  flex: 0 0 auto;
+  background: #f2f2f2;
+}
+
+.music-meta {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.music-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: #171717;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.music-duration {
+  font-size: 11px;
+  color: #9a9a9a;
+  font-variant-numeric: tabular-nums;
+}
+
+.music-player {
+  width: 100%;
+  height: 34px;
+}
+
+.music-unavailable {
+  padding: 10px 12px;
+  border: 1px dashed #d5d5d5;
+  border-radius: 10px;
+  color: #999;
+  background: #fafafa;
+  font-size: 11px;
+  text-align: center;
+}
+
+.music-lyric {
+  font-size: 11px;
+  color: #6b6b6b;
+}
+
+.music-lyric summary {
+  cursor: pointer;
+  color: #9a9a9a;
+  user-select: none;
+}
+
+.music-lyric pre {
+  margin: 8px 0 0;
+  max-height: 240px;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  line-height: 1.7;
+  font: inherit;
+}
+
 .image-label {
   color: inherit;
 }
@@ -1038,4 +1123,11 @@
 
 @media (prefers-color-scheme: dark) {
   .folder-tree { background: #161717; color: #bbb; }
+  .generated-music { border-color: #2a2b2b; background: #121313; }
+  .music-title { color: #ececec; }
+  .music-duration { color: #6e6e6e; }
+  .music-unavailable { border-color: #333434; background: #171818; color: #6e6e6e; }
+  .music-lyric { color: #a8a8a8; }
+  .music-lyric summary { color: #6e6e6e; }
+  .music-cover { background: #1d1e1e; }
 }

@@ -1,9 +1,13 @@
+use base64::Engine as _;
 use serde_json::Value;
 
 pub const BLOCK_THINKING: i64 = 10040;
 
 /// 生成 / 编辑图片的 block（`content.creation_block`）。
 pub const BLOCK_CREATION: i64 = 2074;
+
+/// 生成歌曲：`lyrics_to_songs_music_block`。
+pub const BLOCK_MUSIC: i64 = 10075;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BlockDelta {
@@ -227,6 +231,118 @@ pub fn citations_of(name: &str, data: &str) -> Vec<Citation> {
                 for op in ops {
                     if op["patch_object"].as_i64() != Some(1)
                         || op["patch_type"].as_i64() != Some(1)
+                    {
+                        continue;
+                    }
+                    if let Some(blocks) = op["patch_value"]["content_block"].as_array() {
+                        scan(blocks);
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+    out
+}
+
+/// 豆包生成的歌曲（`block_type: 10075` 的 `lyrics_to_songs_music_block`）。
+///
+/// 分两段到达：先只有 `title` + `unique_task_id`，后续 patch 才补上 `lyric`、
+/// `cover` 和 `video_model`。没有 `video_model` 说明还在生成，不能当失败。
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MusicTrack {
+    pub title: String,
+    pub lyric: String,
+    /// 封面图地址（512x512）。
+    pub cover: String,
+    /// 视频 ID，同时用作落盘文件名。
+    pub video_id: String,
+    /// 已解码的下载地址。网页版把它 base64 编在 `main_url` 里。
+    pub url: String,
+    /// 时长（秒）。
+    pub duration: i64,
+}
+
+/// 从事件里捞出这次出现的歌曲。
+///
+/// 字段是**分批**到达的：先 `title`，再 `lyric` + `cover`，最后才是 `vid` +
+/// `video_model`（含下载地址）。所以这里不要求 `video_model` 必须存在，
+/// 空字段交给调用方按 `video_id` 合并——否则最后一次 patch 不带 cover，
+/// 会把前面拿到的封面覆盖成空。
+pub fn music_tracks(name: &str, data: &str) -> Vec<MusicTrack> {
+    let Some(value) = parse(data) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+
+    let mut scan = |blocks: &Vec<Value>| {
+        for block in blocks {
+            if block["block_type"].as_i64() != Some(BLOCK_MUSIC) {
+                continue;
+            }
+            let Some(contents) = block["content"]["lyrics_to_songs_music_block"]
+                ["lyrics_to_songs_music_content"]
+                .as_object()
+            else {
+                continue;
+            };
+            for item in contents.values() {
+                let title = item["title"].as_str().unwrap_or("");
+                if title.is_empty() {
+                    // 连标题都没有的帧没有信息量。
+                    continue;
+                }
+
+                // 下载地址藏在 video_model 里，且 main_url 是 base64。
+                let video_model = item["video_model"].as_str().unwrap_or("");
+                let mut video_id = item["vid"].as_str().unwrap_or("").to_string();
+                let mut url = String::new();
+                let mut duration = 0i64;
+                if !video_model.is_empty() {
+                    if let Ok(model) = serde_json::from_str::<Value>(video_model) {
+                        if video_id.is_empty() {
+                            video_id = model["video_id"].as_str().unwrap_or("").to_string();
+                        }
+                        duration = model["video_duration"].as_i64().unwrap_or(0);
+                        if let Some(main_url) = model["video_list"]["video_1"]["main_url"].as_str() {
+                            if let Ok(bytes) =
+                                base64::engine::general_purpose::STANDARD.decode(main_url)
+                            {
+                                if let Ok(decoded) = String::from_utf8(bytes) {
+                                    url = decoded;
+                                }
+                            }
+                        }
+                    }
+                }
+
+                out.push(MusicTrack {
+                    title: title.to_string(),
+                    lyric: item["lyric"].as_str().unwrap_or("").to_string(),
+                    cover: item["cover"]["image_thumb"]["url"]
+                        .as_str()
+                        .unwrap_or("")
+                        .to_string(),
+                    video_id,
+                    url,
+                    duration,
+                });
+            }
+        }
+    };
+
+    match name {
+        "STREAM_MSG_NOTIFY" => {
+            if let Some(blocks) = value["content"]["content_block"].as_array() {
+                scan(blocks);
+            }
+        }
+        "STREAM_CHUNK" => {
+            if let Some(ops) = value["patch_op"].as_array() {
+                for op in ops {
+                    if op["patch_object"].as_i64() != Some(1)
+                        || op["patch_type"].as_i64() != Some(2)
                     {
                         continue;
                     }

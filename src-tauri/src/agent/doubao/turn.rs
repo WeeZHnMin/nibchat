@@ -452,6 +452,94 @@ struct ImagePayload {
     error: String,
 }
 
+#[derive(Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct MusicPayload {
+    stream_id: String,
+    video_id: String,
+    title: String,
+    lyric: String,
+    /// 封面图地址（远端，前端直接当 <img> 用）。
+    cover: String,
+    /// 本地相对路径，留作记录。
+    path: String,
+    /// 本地绝对路径。前端要 `convertFileSrc` 才能播，所以必须给绝对路径。
+    abs_path: String,
+    duration: i64,
+    failed: bool,
+    error: String,
+}
+
+/// 把生成好的歌下载到 uploads，然后推一条 `chat://music`。
+///
+/// 这里**同步等下载**而不是像图片那样后台跑：一首歌 5~6 MB，等它落盘再收尾
+/// 才不会让事件落在 `chat://done` 之后被前端丢掉。生成本来就要几分钟，
+/// 多等十几秒换一个能离线播放的本地文件是值得的。
+async fn download_and_emit_music(app: &AppHandle, stream_id: &str, track: &sse::MusicTrack) {
+    let outcome = download_music(app, track).await;
+    let payload = match outcome {
+        Ok((path, abs_path)) => MusicPayload {
+            stream_id: stream_id.to_string(),
+            video_id: track.video_id.clone(),
+            title: track.title.clone(),
+            lyric: track.lyric.clone(),
+            cover: track.cover.clone(),
+            path,
+            abs_path,
+            duration: track.duration,
+            failed: false,
+            error: String::new(),
+        },
+        Err(error) => {
+            eprintln!("[doubao] 音乐下载失败，只能在线播放：{error}");
+            MusicPayload {
+                stream_id: stream_id.to_string(),
+                video_id: track.video_id.clone(),
+                title: track.title.clone(),
+                lyric: track.lyric.clone(),
+                cover: track.cover.clone(),
+                path: String::new(),
+                abs_path: String::new(),
+                duration: track.duration,
+                failed: true,
+                error,
+            }
+        }
+    };
+    let _ = app.emit("chat://music", payload);
+}
+
+async fn download_music(
+    app: &AppHandle,
+    track: &sse::MusicTrack,
+) -> Result<(String, String), String> {
+    super::util::install_crypto_provider();
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(180))
+        .build()
+        .map_err(|error| error.to_string())?;
+    let response = client
+        .get(&track.url)
+        .header(reqwest::header::REFERER, "https://www.doubao.com/")
+        .send()
+        .await
+        .map_err(|error| format!("下载失败：{error}"))?;
+    if !response.status().is_success() {
+        return Err(format!("下载返回 {}", response.status()));
+    }
+    let bytes = response.bytes().await.map_err(|error| error.to_string())?;
+    if bytes.is_empty() {
+        return Err("下载到 0 字节".into());
+    }
+
+    let root = app.state::<McpManager>().workspace();
+    // 用 video_id 命名：同一首歌重复下发也只保留一份。
+    let relative =
+        crate::tools::mcp::uploads::save(&root, &format!("music-{}.m4a", track.video_id), &bytes)?;
+    let absolute = root.join(&relative).to_string_lossy().to_string();
+    Ok((relative, absolute))
+}
+
 /// 把豆包生成的图片下载到本地 uploads，然后把 base64 推给前端。
 ///
 /// 界面只用本地渲染（不暴露 CDN 签名地址），所以下载失败时只能显示占位符。
@@ -705,6 +793,15 @@ async fn stream_round(
             }
             _ => {}
         }
+    }
+
+    // 歌曲：一次生成一首，等下载落盘再推事件，避免被 chat://done 抢先。
+    // 只处理拿到下载地址的那些——没有 url 说明还在生成。
+    for track in &outcome.music {
+        if track.url.is_empty() {
+            continue;
+        }
+        download_and_emit_music(app, stream_id, track).await;
     }
 
     let _ = outcome.answer_finished;

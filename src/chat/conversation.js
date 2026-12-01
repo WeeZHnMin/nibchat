@@ -194,6 +194,13 @@ export function createConversationRunner({
         stream.pushImage(event.payload);
       }),
     );
+    // 生成歌曲：后端已经下载到本地，事件里带绝对路径，前端用 asset 协议播放。
+    unlisten.push(
+      await listen("chat://music", (event) => {
+        if (event.payload?.streamId !== streamId) return;
+        stream.pushMusic(event.payload);
+      }),
+    );
     unlisten.push(
       await listen("chat://tool-call", (event) => {
         if (event.payload?.streamId !== streamId) return;

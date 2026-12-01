@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { showContextMenu } from "../ui/context-menu";
 
@@ -235,6 +235,91 @@ export function formatFileSize(size) {
   const units = ["B", "KB", "MB", "GB"];
   const index = Math.min(Math.floor(Math.log(size) / Math.log(1024)), units.length - 1);
   return `${(size / 1024 ** index).toFixed(index ? 1 : 0)} ${units[index]}`;
+}
+
+/// 生成歌曲的卡片：封面 + 标题 + 时长 + 本地播放器 + 歌词折叠。
+///
+/// 音频只从本地文件播（`asset://`），所以离线也能听。没落盘时给明确提示，
+/// 不暴露远端签名地址——那条链接几天后就会失效。
+export function renderMusicPart(part) {
+  const card = document.createElement("figure");
+  card.className = "generated-music";
+
+  const head = document.createElement("div");
+  head.className = "music-head";
+
+  if (part.cover) {
+    const cover = document.createElement("img");
+    cover.className = "music-cover";
+    cover.src = part.cover;
+    cover.alt = "";
+    cover.loading = "lazy";
+    cover.referrerPolicy = "no-referrer";
+    head.append(cover);
+  }
+
+  const meta = document.createElement("div");
+  meta.className = "music-meta";
+  const title = document.createElement("div");
+  title.className = "music-title";
+  title.textContent = part.title || "未命名";
+  meta.append(title);
+  if (part.duration > 0) {
+    const total = document.createElement("div");
+    total.className = "music-duration";
+    const minutes = Math.floor(part.duration / 60);
+    const seconds = String(part.duration % 60).padStart(2, "0");
+    total.textContent = `${minutes}:${seconds}`;
+    meta.append(total);
+  }
+  head.append(meta);
+  card.append(head);
+
+  const source = part.absPath ? safeAssetUrl(part.absPath) : "";
+  if (part.failed || !source) {
+    const note = document.createElement("div");
+    note.className = "music-unavailable";
+    note.textContent = part.failed ? "没能保存到本地，无法播放" : "音频还在准备";
+    card.append(note);
+  } else {
+    const audio = document.createElement("audio");
+    audio.className = "music-player";
+    audio.controls = true;
+    audio.preload = "metadata";
+    audio.src = source;
+    audio.addEventListener("error", () => {
+      audio.replaceWith(
+        Object.assign(document.createElement("div"), {
+          className: "music-unavailable",
+          textContent: "音频文件读不出来",
+        }),
+      );
+    });
+    card.append(audio);
+  }
+
+  if (part.lyric) {
+    const details = document.createElement("details");
+    details.className = "music-lyric";
+    const summary = document.createElement("summary");
+    summary.textContent = "歌词";
+    const body = document.createElement("pre");
+    body.textContent = part.lyric;
+    details.append(summary, body);
+    card.append(details);
+  }
+
+  return card;
+}
+
+/// 本地绝对路径 → asset 协议 URL。非 Tauri 环境（浏览器调试）返回空串。
+function safeAssetUrl(path) {
+  if (typeof path !== "string" || !path) return "";
+  try {
+    return convertFileSrc(path);
+  } catch {
+    return "";
+  }
 }
 
 export function renderFilePart(part) {

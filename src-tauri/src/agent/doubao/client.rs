@@ -57,6 +57,10 @@ pub struct Outcome {
     #[allow(dead_code)]
     pub images: Vec<sse::CreationImage>,
 
+    /// 这一轮生成出来的歌曲（`lyrics_to_songs_music_block`）。
+    #[allow(dead_code)]
+    pub music: Vec<sse::MusicTrack>,
+
     /// 读流是被 `should_continue()` 叫停的（用户点了停止），不是服务端正常结束。
     /// 这种情况下正文为空是预期内的，不能当成"接口变更"。
     pub interrupted: bool,
@@ -80,6 +84,9 @@ struct Acc {
 
     /// 生成出来的图片，按 key 去重（同一个 patch 会重复下发）。
     images: Vec<sse::CreationImage>,
+
+    /// 生成出来的歌曲，按 video_id 去重。
+    music: Vec<sse::MusicTrack>,
 
     risk: Option<RiskEvent>,
 }
@@ -426,6 +433,7 @@ impl Chat {
             end_type: acc.end_type,
             answer_finished: acc.answer_finished,
             images: acc.images,
+            music: acc.music,
             interrupted,
         })
     }
@@ -482,6 +490,31 @@ impl Chat {
                 for image in sse::creation_images(&event.name, &event.data) {
                     if !acc.images.iter().any(|existing| existing.key == image.key) {
                         acc.images.push(image);
+                    }
+                }
+                // 生成的歌曲。字段分多帧到达，按歌名合并：非空才覆盖，
+                // 否则最后一帧不带 cover 会把前面拿到的封面抹掉。
+                for track in sse::music_tracks(&event.name, &event.data) {
+                    if let Some(existing) =
+                        acc.music.iter_mut().find(|item| item.title == track.title)
+                    {
+                        if !track.lyric.is_empty() {
+                            existing.lyric = track.lyric;
+                        }
+                        if !track.cover.is_empty() {
+                            existing.cover = track.cover;
+                        }
+                        if !track.video_id.is_empty() {
+                            existing.video_id = track.video_id;
+                        }
+                        if !track.url.is_empty() {
+                            existing.url = track.url;
+                        }
+                        if track.duration > 0 {
+                            existing.duration = track.duration;
+                        }
+                    } else {
+                        acc.music.push(track);
                     }
                 }
             }
