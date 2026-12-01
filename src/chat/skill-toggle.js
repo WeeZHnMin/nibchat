@@ -26,6 +26,19 @@ export function currentSkill() {
   return load();
 }
 
+/// 调用方最后一次告诉我们的协议。`initSkillToggle` 依赖它判断要不要设默认值，
+/// 否则「先拿到配置、后初始化按钮」的顺序会把显示状态又覆盖回隐藏。
+let knownProtocol = null;
+
+/// 技能只有豆包链路支持。切到 OpenAI 协议时把按钮整个收起来，
+/// 让工具栏自然让位给「目录」——那里不该出现一个按了也没用的按钮。
+export function syncSkillVisibility(protocol) {
+  knownProtocol = protocol;
+  const button = document.querySelector("#skill-toggle");
+  if (!button) return;
+  button.hidden = protocol !== "doubao";
+}
+
 export function initSkillToggle() {
   const button = document.querySelector("#skill-toggle");
   if (!button) return;
@@ -84,4 +97,6 @@ export function initSkillToggle() {
   });
 
   render();
+  // 协议还没确定时先按 OpenAI 藏起来；拿到配置后 syncSkillVisibility 会纠正。
+  if (knownProtocol == null) syncSkillVisibility("openai");
 }

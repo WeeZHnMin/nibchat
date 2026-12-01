@@ -8,7 +8,7 @@ import { appendMessage, clearConversation, createAssistantStream } from "./chat/
 import { initApprovalDialog } from "./chat/approval-dialog";
 import { initRiskBanner } from "./chat/risk-banner";
 import { initPermissionToggle } from "./chat/permission-toggle";
-import { initSkillToggle } from "./chat/skill-toggle";
+import { initSkillToggle, syncSkillVisibility } from "./chat/skill-toggle";
 import { initWorkspaceToggle } from "./chat/workspace-toggle";
 import { initComposer } from "./chat/composer";
 import { installGlobalContextMenuGuard } from "./ui/context-menu";
@@ -46,6 +46,7 @@ const composer = initComposer({
   onListModels: () => invoke("list_saved_models"),
 
   onProviderChange: (provider) => {
+    syncSkillVisibility(provider.protocol);
     void history
       .setProvider({ ...provider, conversationId: history.currentId })
       .catch((error) => console.error("切换协议失败:", error));
@@ -86,6 +87,7 @@ void invoke("get_model_config")
     const provider = { protocol: view.protocol, mode: view.doubao?.mode ?? "fast" };
     composer.setProvider(provider);
     history.setDraftProvider(provider);
+    syncSkillVisibility(provider.protocol);
   })
   .catch(() => {});
 
@@ -101,6 +103,7 @@ history.onEnter = (conversationId) => {
   const provider = history.providerOf(conversationId);
   composer.setProvider(provider);
   history.setDraftProvider(provider);
+  syncSkillVisibility(provider.protocol);
 };
 const settings = initSettings(manager);
 manager.register(history).register(settings);
