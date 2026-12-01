@@ -548,14 +548,17 @@ const musicIndex = new Map();
 
   /// 豆包生成的歌曲。
   ///
-  /// 后端把音频落到本地后推过来，界面用 `path` 播放（离线可用）。
-  /// 下载失败时 `failed` 为 true、`path` 为空，卡片改成"未保存到本地"。
+  /// 后端会在多个时间点推同一个 part：先是只有标题（占位）、再补歌词和封面、
+  /// 最后带本地路径。所以 key 用歌名——首帧往往还没有 videoId。
   function rememberMusic(payload) {
-    const key = payload?.videoId;
+    const key = payload?.title || payload?.videoId;
     if (!key) return;
 
     const existing = musicIndex.get(key);
     if (existing) {
+      existing.part.videoId = payload.videoId || existing.part.videoId;
+      existing.part.lyric = payload.lyric || existing.part.lyric;
+      existing.part.duration = payload.duration || existing.part.duration;
       existing.part.path = payload.path || existing.part.path;
       existing.part.absPath = payload.absPath || existing.part.absPath;
       existing.part.cover = payload.cover || existing.part.cover;
@@ -577,7 +580,8 @@ const musicIndex = new Map();
 
     const part = {
       type: "music",
-      videoId: key,
+      // 首帧常常还没有 videoId，先留空，后续推送再补。
+      videoId: payload.videoId || "",
       title: payload.title || "未命名",
       lyric: payload.lyric || "",
       cover: payload.cover || "",

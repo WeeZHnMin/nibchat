@@ -746,6 +746,28 @@ async fn stream_round(
             );
         };
 
+        // 歌曲：字段一到就推一次，让前端先把卡片画出来。歌要写两分钟，
+        // 全等下载完再显示会让用户以为卡住了。下载完会再推一次带本地路径的。
+        let music_app = app.clone();
+        let music_id = stream_id.to_string();
+        let mut on_music = move |track: &sse::MusicTrack| {
+            let _ = music_app.emit(
+                "chat://music",
+                MusicPayload {
+                    stream_id: music_id.clone(),
+                    video_id: track.video_id.clone(),
+                    title: track.title.clone(),
+                    lyric: track.lyric.clone(),
+                    cover: track.cover.clone(),
+                    path: String::new(),
+                    abs_path: String::new(),
+                    duration: track.duration,
+                    failed: false,
+                    error: String::new(),
+                },
+            );
+        };
+
         let result = chat
             .send_streaming(
                 prompt,
@@ -756,6 +778,7 @@ async fn stream_round(
                 &mut on_reasoning,
                 &mut on_citations,
                 &mut on_image,
+                &mut on_music,
                 skill,
             )
             .await;

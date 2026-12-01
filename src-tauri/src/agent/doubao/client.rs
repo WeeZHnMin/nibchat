@@ -215,6 +215,7 @@ impl Chat {
         let mut think = |_chunk: &str| {};
         let mut cites = |_list: &[sse::Citation]| {};
         let mut images = |_image: &sse::CreationImage| {};
+        let mut music = |_track: &sse::MusicTrack| {};
         let error = match self
             .send_once(
                 text,
@@ -225,6 +226,7 @@ impl Chat {
                 &mut think,
                 &mut cites,
                 &mut images,
+                &mut music,
                 None,
             )
             .await
@@ -240,6 +242,7 @@ impl Chat {
         let mut think = |_chunk: &str| {};
         let mut cites = |_list: &[sse::Citation]| {};
         let mut images = |_image: &sse::CreationImage| {};
+        let mut music = |_track: &sse::MusicTrack| {};
         self.send_once(
             text,
             mode,
@@ -249,6 +252,7 @@ impl Chat {
             &mut think,
             &mut cites,
             &mut images,
+            &mut music,
             None,
         )
         .await
@@ -266,6 +270,7 @@ impl Chat {
         on_reasoning: &mut (dyn FnMut(&str) + Send),
         on_citations: &mut (dyn FnMut(&[sse::Citation]) + Send),
         on_image: &mut (dyn FnMut(&sse::CreationImage) + Send),
+        on_music: &mut (dyn FnMut(&sse::MusicTrack) + Send),
         skill: Option<u16>,
     ) -> Result<Outcome, String> {
         self.send_once(
@@ -277,6 +282,7 @@ impl Chat {
             on_reasoning,
             on_citations,
             on_image,
+            on_music,
             skill,
         )
         .await
@@ -293,6 +299,7 @@ impl Chat {
         on_reasoning: &mut (dyn FnMut(&str) + Send),
         on_citations: &mut (dyn FnMut(&[sse::Citation]) + Send),
         on_image: &mut (dyn FnMut(&sse::CreationImage) + Send),
+        on_music: &mut (dyn FnMut(&sse::MusicTrack) + Send),
         skill: Option<u16>,
     ) -> Result<Outcome, String> {
         let started = now_ms();
@@ -374,12 +381,16 @@ impl Chat {
 
             let images_before = acc.images.len();
             for event in parser.feed(&chunk) {
-                for (is_reasoning, delta) in self.consume(&event, &mut acc) {
+                let mut music_out: Vec<sse::MusicTrack> = Vec::new();
+                for (is_reasoning, delta) in self.consume(&event, &mut acc, &mut music_out) {
                     if is_reasoning {
                         on_reasoning(&delta);
                     } else {
                         on_delta(&delta);
                     }
+                }
+                for track in &music_out {
+                    on_music(track);
                 }
             }
             // 图片在一批 chunk 消费完之后才推：acc.images 是去重后的累积列表，
@@ -396,12 +407,16 @@ impl Chat {
         }
         if let Some(event) = parser.finish() {
             let images_before = acc.images.len();
-            for (is_reasoning, delta) in self.consume(&event, &mut acc) {
+            let mut music_out: Vec<sse::MusicTrack> = Vec::new();
+            for (is_reasoning, delta) in self.consume(&event, &mut acc, &mut music_out) {
                 if is_reasoning {
                     on_reasoning(&delta);
                 } else {
                     on_delta(&delta);
                 }
+            }
+            for track in &music_out {
+                on_music(track);
             }
             if acc.images.len() > images_before {
                 for image in &acc.images[images_before..] {
@@ -447,7 +462,15 @@ impl Chat {
         })
     }
 
-    fn consume(&mut self, event: &sse::Event, acc: &mut Acc) -> Vec<(bool, String)> {
+    /// `music_out` 收集这一批里有更新的歌曲。歌曲是合并去重的，列表长度
+    /// 不会因为「补了封面 / 拿到下载地址」而增长，所以不能像图片那样靠
+    /// 对比 len 判断新增——直接由这里交出去。
+    fn consume(
+        &mut self,
+        event: &sse::Event,
+        acc: &mut Acc,
+        music_out: &mut Vec<sse::MusicTrack>,
+    ) -> Vec<(bool, String)> {
         *acc.events.entry(event.name.clone()).or_insert(0) += 1;
         if std::env::var("NIBCHAT_DOUBAO_DEBUG").is_ok() {
             let sample: String = event.data.chars().take(1200).collect();
@@ -503,28 +526,33 @@ impl Chat {
                 }
                 // 生成的歌曲。字段分多帧到达，按歌名合并：非空才覆盖，
                 // 否则最后一帧不带 cover 会把前面拿到的封面抹掉。
+                // 合并完立刻推一次，让前端能先画出「正在生成」的卡片 ——
+                // 歌要写两分钟，全等下载完用户会以为卡死了。
                 for track in sse::music_tracks(&event.name, &event.data) {
-                    if let Some(existing) =
+                    let merged = if let Some(existing) =
                         acc.music.iter_mut().find(|item| item.title == track.title)
                     {
                         if !track.lyric.is_empty() {
-                            existing.lyric = track.lyric;
+                            existing.lyric = track.lyric.clone();
                         }
                         if !track.cover.is_empty() {
-                            existing.cover = track.cover;
+                            existing.cover = track.cover.clone();
                         }
                         if !track.video_id.is_empty() {
-                            existing.video_id = track.video_id;
+                            existing.video_id = track.video_id.clone();
                         }
                         if !track.url.is_empty() {
-                            existing.url = track.url;
+                            existing.url = track.url.clone();
                         }
                         if track.duration > 0 {
                             existing.duration = track.duration;
                         }
+                        existing.clone()
                     } else {
-                        acc.music.push(track);
-                    }
+                        acc.music.push(track.clone());
+                        track
+                    };
+                    music_out.push(merged);
                 }
             }
 
@@ -829,6 +857,7 @@ mod tests {
             &mut think,
             &mut cites,
             &mut |_image: &sse::CreationImage| {},
+            &mut |_track: &sse::MusicTrack| {},
             None,
         ))
         .expect("请求失败");
@@ -884,6 +913,7 @@ mod tests {
             &mut think,
             &mut |_list: &[sse::Citation]| {},
             &mut |_image: &sse::CreationImage| {},
+            &mut |_track: &sse::MusicTrack| {},
             None,
         ))
         .expect("发送失败");
@@ -965,6 +995,7 @@ mod tests {
             &mut think,
             &mut |_list: &[sse::Citation]| {},
             &mut |_image: &sse::CreationImage| {},
+            &mut |_track: &sse::MusicTrack| {},
             None,
         ))
         .expect("发送失败");
@@ -1020,6 +1051,7 @@ mod tests {
                 &mut on_reasoning,
                 &mut |_list: &[sse::Citation]| {},
             &mut |_image: &sse::CreationImage| {},
+            &mut |_track: &sse::MusicTrack| {},
             None,
             ))
             .expect("第二轮失败");
