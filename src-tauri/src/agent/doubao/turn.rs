@@ -92,7 +92,11 @@ pub struct DoubaoStatus {
 }
 
 #[tauri::command]
-pub async fn doubao_send_chat(app: AppHandle, conversation_id: String) -> Result<String, String> {
+pub async fn doubao_send_chat(
+    app: AppHandle,
+    conversation_id: String,
+    skill: Option<u16>,
+) -> Result<String, String> {
     let (protocol, doubao_mode) = app
         .state::<Storage>()
         .conversation_provider(&conversation_id)?
@@ -116,6 +120,7 @@ pub async fn doubao_send_chat(app: AppHandle, conversation_id: String) -> Result
             parts,
             id.clone(),
             doubao_mode,
+            skill,
         )
         .await;
         handle.state::<ActiveStreams>().unregister(&id);
@@ -185,6 +190,7 @@ async fn run(
     parts: serde_json::Value,
     stream_id: String,
     doubao_mode: Option<String>,
+    skill: Option<u16>,
 ) -> Result<(), String> {
     let mode = doubao_mode
         .as_deref()
@@ -284,6 +290,8 @@ async fn run(
             round_attachments,
             &stream_id,
             round,
+            // 技能只在第一轮生效：后续轮次是工具结果回灌，再带一次会被当成新的技能调用。
+            if round == 0 { skill } else { None },
         )
         .await?;
 
@@ -546,6 +554,7 @@ async fn stream_round(
     attachments: &UploadBatch,
     stream_id: &str,
     round: usize,
+    skill: Option<u16>,
 ) -> Result<Round, String> {
     let mut filter = ToolFilter::new();
     let mut blocks: Vec<(String, String)> = Vec::new();
@@ -652,6 +661,7 @@ async fn stream_round(
                 &mut on_reasoning,
                 &mut on_citations,
                 &mut on_image,
+                skill,
             )
             .await;
 

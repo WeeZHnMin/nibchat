@@ -8,6 +8,7 @@ import { appendMessage, clearConversation, createAssistantStream } from "./chat/
 import { initApprovalDialog } from "./chat/approval-dialog";
 import { initRiskBanner } from "./chat/risk-banner";
 import { initPermissionToggle } from "./chat/permission-toggle";
+import { initSkillToggle } from "./chat/skill-toggle";
 import { initWorkspaceToggle } from "./chat/workspace-toggle";
 import { initComposer } from "./chat/composer";
 import { installGlobalContextMenuGuard } from "./ui/context-menu";
@@ -128,6 +129,7 @@ initWorkspaceSettings();
 initApprovalDialog();
 initRiskBanner();
 initPermissionToggle();
+initSkillToggle();
 initWorkspaceToggle();
 
 document.addEventListener("keydown", (event) => manager.handleKeyDown(event), true);

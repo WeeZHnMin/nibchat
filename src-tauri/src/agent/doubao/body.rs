@@ -75,8 +75,34 @@ pub struct Turn<'a> {
     pub section_id: &'a str,
     pub last_message_index: Option<i64>,
     pub mode: Mode,
+    /// 选中的技能 `skill_type`（音乐生成 = 9）。None 表示普通对话。
+    pub skill: Option<u16>,
     pub now_ms: u64,
     pub now_sec: u64,
+}
+
+/// 技能对应的 `chat_ability.ability_type`。
+///
+/// 目前只确认了音乐生成（9 → 2005）。图片（3）和视频（17）的取值还没抓到，
+/// 先返回 None——那样就只发 `ext.input_skill`，不带 `chat_ability`，
+/// 至少不会因为编错数值把请求搞坏。
+fn ability_type(skill: u16) -> Option<u16> {
+    match skill {
+        9 => Some(2005),
+        _ => None,
+    }
+}
+
+/// 技能的结构化参数。六个字段都允许留空，让模型从自然语言里解析。
+fn skill_variables() -> serde_json::Value {
+    json!({
+        "theme": "",
+        "generation_type": "",
+        "mood": "",
+        "genre": "",
+        "gender": "",
+        "lyric": "",
+    })
 }
 
 const LOCAL_PERMISSIONS: [&str; 3] = [
@@ -327,14 +353,41 @@ pub fn build_body(turn: &Turn, ids: &TurnIds, attachments: &UploadBatch) -> Stri
         ext["conversation_init_option"] = json!("{\"need_ack_conversation\":true}");
     }
 
-    json!({
+    let mut body = json!({
         "client_meta": client_meta,
         "messages": messages,
         "option": option,
         "user_context": [],
         "ext": ext,
-    })
-    .to_string()
+    });
+
+    // 技能请求：`input_skill` 是字符串形式的 JSON，`chat_ability.ability_param`
+    // 里的 `instruction` 又是一层转义 JSON——网页版真实流量就这样两层嵌套，
+    // 照抄才能被服务端认成「技能调用」而不是普通对话。
+    if let Some(skill) = turn.skill {
+        let variables = skill_variables();
+        body["ext"]["input_skill"] = json!(
+            json!({
+                "skill_id": skill.to_string(),
+                "skill_type": skill,
+                "variables": variables,
+            })
+            .to_string()
+        );
+        if let Some(kind) = ability_type(skill) {
+            body["chat_ability"] = json!({
+                "ability_type": kind,
+                "ability_param": json!({
+                    "key": "",
+                    "instruction_type": 1,
+                    "instruction": variables.to_string(),
+                })
+                .to_string(),
+            });
+        }
+    }
+
+    body.to_string()
 }
 
 #[cfg(test)]
@@ -364,6 +417,7 @@ mod tests {
             section_id: "",
             last_message_index: None,
             mode: Mode::Fast,
+            skill: None,
             now_ms: 1_700_000_000_000,
             now_sec: 1_700_000_000,
         }

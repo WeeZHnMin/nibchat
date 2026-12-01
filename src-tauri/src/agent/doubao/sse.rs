@@ -125,6 +125,13 @@ pub fn block_deltas(name: &str, data: &str) -> Vec<BlockDelta> {
     let mut push_blocks = |blocks: &Vec<Value>| {
         for block in blocks {
             let block_type = block["block_type"].as_i64().unwrap_or(0);
+            // 识别过的类型：10000 文本 / 10040 思考 / 10101 引用 / 10052 附件 / 2074 生成图。
+            // 其余类型的原文打出来，用于确认音乐、图片等新技能的 block 结构。
+            if !matches!(block_type, 10000 | 10040 | 10101 | 10052 | 2074) {
+                let raw = block.to_string();
+                let brief: String = raw.chars().take(1200).collect();
+                eprintln!("[doubao-sse] 未识别 block_type={block_type} 原文: {brief}");
+            }
             let text = block["content"]["text_block"]["text"]
                 .as_str()
                 .or_else(|| block["content"]["thinking_block"]["text"].as_str())

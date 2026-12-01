@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { createAssistantStream } from "./chat";
+import { currentSkill } from "./skill-toggle";
 
 const DOUBAO_CHAR_DELAY_MS = 20;
 
@@ -233,7 +234,13 @@ export function createConversationRunner({
 
     try {
       const command = protocol === "doubao" ? "doubao_send_chat" : "send_chat";
-      streamId = await invoke(command, { conversationId });
+      const args = { conversationId };
+      // 技能只在豆包链路有意义；OpenAI 链路没有这个概念。
+      if (command === "doubao_send_chat") {
+        const skill = currentSkill();
+        if (skill != null) args.skill = skill;
+      }
+      streamId = await invoke(command, args);
     } catch (error) {
       fail(String(error));
       return;

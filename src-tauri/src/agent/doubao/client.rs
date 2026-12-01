@@ -209,6 +209,7 @@ impl Chat {
                 &mut think,
                 &mut cites,
                 &mut images,
+                None,
             )
             .await
         {
@@ -232,6 +233,7 @@ impl Chat {
             &mut think,
             &mut cites,
             &mut images,
+            None,
         )
         .await
         .map_err(|second| format!("{error}；重试后仍失败：{second}"))
@@ -248,6 +250,7 @@ impl Chat {
         on_reasoning: &mut (dyn FnMut(&str) + Send),
         on_citations: &mut (dyn FnMut(&[sse::Citation]) + Send),
         on_image: &mut (dyn FnMut(&sse::CreationImage) + Send),
+        skill: Option<u16>,
     ) -> Result<Outcome, String> {
         self.send_once(
             text,
@@ -258,6 +261,7 @@ impl Chat {
             on_reasoning,
             on_citations,
             on_image,
+            skill,
         )
         .await
     }
@@ -273,6 +277,7 @@ impl Chat {
         on_reasoning: &mut (dyn FnMut(&str) + Send),
         on_citations: &mut (dyn FnMut(&[sse::Citation]) + Send),
         on_image: &mut (dyn FnMut(&sse::CreationImage) + Send),
+        skill: Option<u16>,
     ) -> Result<Outcome, String> {
         let started = now_ms();
         let ids = TurnIds::fresh();
@@ -295,6 +300,7 @@ impl Chat {
                 section_id: &section_id,
                 last_message_index: last_index,
                 mode,
+                skill,
                 now_ms: started,
                 now_sec: now_sec(),
             },
@@ -781,6 +787,7 @@ mod tests {
             &mut think,
             &mut cites,
             &mut |_image: &sse::CreationImage| {},
+            None,
         ))
         .expect("请求失败");
 
@@ -835,6 +842,7 @@ mod tests {
             &mut think,
             &mut |_list: &[sse::Citation]| {},
             &mut |_image: &sse::CreationImage| {},
+            None,
         ))
         .expect("发送失败");
 
@@ -915,6 +923,7 @@ mod tests {
             &mut think,
             &mut |_list: &[sse::Citation]| {},
             &mut |_image: &sse::CreationImage| {},
+            None,
         ))
         .expect("发送失败");
 
@@ -969,6 +978,7 @@ mod tests {
                 &mut on_reasoning,
                 &mut |_list: &[sse::Citation]| {},
             &mut |_image: &sse::CreationImage| {},
+            None,
             ))
             .expect("第二轮失败");
         }
