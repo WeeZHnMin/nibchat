@@ -656,11 +656,23 @@ async fn stream_round(
     let mut open: Option<(String, bool, usize)> = None;
     let mut seq = 0usize;
 
+    // 技能请求的正文经常是服务端把用户原话原样回显一遍（音乐生成实测如此）。
+    // 那不是回答，直接推给前端就成了「卡片下面重复一遍提示词」。
+    // 所以先把文本攒起来，收尾时和 prompt 比对，完全一致就整段丢掉。
+    let defer_text = skill.is_some();
+    let mut deferred = String::new();
+
     let outcome: Outcome = {
         let mut on_delta = |chunk: &str| {
             for item in filter.push(chunk) {
                 match item {
-                    Chunk::Text(text) => emit_delta(app, stream_id, &text),
+                    Chunk::Text(text) => {
+                        if defer_text {
+                            deferred.push_str(&text);
+                        } else {
+                            emit_delta(app, stream_id, &text);
+                        }
+                    }
                     Chunk::Opened => {
                         let id = format!("tp_{round}_{seq}");
                         seq += 1;
@@ -813,7 +825,13 @@ async fn stream_round(
 
     for item in filter.finish() {
         match item {
-            Chunk::Text(text) => emit_delta(app, stream_id, &text),
+            Chunk::Text(text) => {
+                if defer_text {
+                    deferred.push_str(&text);
+                } else {
+                    emit_delta(app, stream_id, &text);
+                }
+            }
             Chunk::Block(block) => {
                 let id = open
                     .take()
@@ -823,6 +841,12 @@ async fn stream_round(
             }
             _ => {}
         }
+    }
+
+    // 技能请求缓冲下来的正文：和 prompt 一样就是服务端回显了用户原话，丢掉；
+    // 不一样说明模型确实说了点什么，补推给前端。
+    if defer_text && !deferred.trim().is_empty() && deferred.trim() != prompt.trim() {
+        emit_delta(app, stream_id, &deferred);
     }
 
     // 歌曲：一次生成一首，等下载落盘再推事件，避免被 chat://done 抢先。
