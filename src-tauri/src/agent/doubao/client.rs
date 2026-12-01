@@ -26,6 +26,10 @@ pub struct Session {
     pub conversation_id: String,
     pub section_id: String,
     pub last_index: Option<i64>,
+
+    /// 完整工具清单是否已经发过。技能请求不能带 manifest，所以不能用
+    /// 「会话是不是新的」来判断——那条路会让技能首发之后永远发不出清单。
+    pub tools_introduced: bool,
 }
 
 impl Session {
@@ -163,6 +167,11 @@ impl Chat {
 
     pub fn session(&self) -> &Session {
         &self.session
+    }
+
+    /// 拿到可变借用，用于标记「工具清单已发」这类一次性状态。
+    pub fn session_mut(&mut self) -> &mut Session {
+        &mut self.session
     }
 
     /// 上传附件，拿到可以放进 completion 的登记结果。

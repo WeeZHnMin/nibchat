@@ -213,19 +213,21 @@ async fn run(
     };
     let attachment_note = attachment_note(&parts, &uploaded);
 
-    let fresh_remote = chat.session().is_new();
+    // 工具清单要发，但只能用「还没介绍过」来判断，不能用「是不是新会话」：
+    // 新会话的第一条如果选了音乐/图片技能，那条请求带不了 manifest（专用模型会
+    // 把整段约定当正文复述）。之后会话已经不是新的，就再也没有机会补发了。
+    // 所以改成一次性标记：第一次「普通对话」时把清单发出去并置位。
+    let introduce_tools =
+        skill.is_none() && config.allow_tools && !chat.session().tools_introduced;
+
     let mut prompt = String::new();
-    // 技能请求（音乐 / 图片 / 视频）走的是服务端的专用模型，它不认识
-    // nibchat-tool 协议，把 manifest 塞进去会被当成正文原样复述出来。
-    // 所以只在普通对话里注入工具约定。
-    if skill.is_none() {
-        if fresh_remote && config.allow_tools {
-            prompt.push_str(&tools::manifest());
-            prompt.push_str("\n\n");
-        } else {
-            prompt.push_str(CAPABILITY_NOTE);
-            prompt.push_str("\n\n");
-        }
+    if introduce_tools {
+        prompt.push_str(&tools::manifest());
+        prompt.push_str("\n\n");
+        chat.session_mut().tools_introduced = true;
+    } else if skill.is_none() {
+        prompt.push_str(CAPABILITY_NOTE);
+        prompt.push_str("\n\n");
     }
     if let Some(block) = catch_up_block(&app, &conversation_id, &user_id, synced.as_deref())? {
         prompt.push_str(&block);
@@ -1389,6 +1391,7 @@ fn restore_session(
         conversation_id: saved.remote_id,
         section_id: saved.section_id,
         last_index: saved.last_index,
+        tools_introduced: saved.tools_introduced,
     });
     Ok(saved.synced_message_id)
 }
@@ -1409,6 +1412,7 @@ fn save_session(
         section_id: session.section_id.clone(),
         last_index: session.last_index,
         synced_message_id: Some(synced_message_id.to_string()),
+        tools_introduced: session.tools_introduced,
     })
 }
 

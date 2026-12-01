@@ -40,7 +40,7 @@ fn database_path(app: &AppHandle) -> Result<PathBuf, String> {
 }
 
 // 迁移只加表/加列，保证旧版本打开新库也能正常跑。
-const SCHEMA_VERSION: i64 = 3;
+const SCHEMA_VERSION: i64 = 4;
 
 fn migrate(connection: &Connection) -> Result<(), String> {
     let version: i64 = connection
@@ -83,6 +83,18 @@ fn migrate(connection: &Connection) -> Result<(), String> {
             .execute_batch(
                 "ALTER TABLE provider_sessions ADD COLUMN synced_message_id TEXT;
                  PRAGMA user_version = 3;",
+            )
+            .map_err(|error| error.to_string())?;
+    }
+
+    // 工具清单是否已经发给过豆包。用「新会话」判断不可靠：第一条消息可能是
+    // 音乐/图片技能请求（那种请求不能带 manifest），之后会话不再是新的，
+    // 就再也没有机会把完整工具清单发过去了。
+    if version < 4 {
+        connection
+            .execute_batch(
+                "ALTER TABLE provider_sessions ADD COLUMN tools_introduced INTEGER NOT NULL DEFAULT 0;
+                 PRAGMA user_version = 4;",
             )
             .map_err(|error| error.to_string())?;
     }
@@ -353,6 +365,9 @@ pub struct RemoteSession {
     pub last_index: Option<i64>,
 
     pub synced_message_id: Option<String>,
+
+    /// 完整工具清单是否已经发给过远端。只在普通对话时置位，技能请求不算。
+    pub tools_introduced: bool,
 }
 
 impl Storage {
@@ -372,7 +387,7 @@ impl Storage {
         let connection = self.connection.lock().map_err(|error| error.to_string())?;
         let mut statement = connection
             .prepare(
-                "SELECT conversation_id, provider, remote_id, section_id, last_index, synced_message_id
+                "SELECT conversation_id, provider, remote_id, section_id, last_index, synced_message_id, tools_introduced
                  FROM provider_sessions WHERE conversation_id = ?1",
             )
             .map_err(|error| error.to_string())?;
@@ -385,6 +400,7 @@ impl Storage {
                     section_id: row.get(3)?,
                     last_index: row.get(4)?,
                     synced_message_id: row.get(5)?,
+                    tools_introduced: row.get::<_, i64>(6)? != 0,
                 })
             })
             .map_err(|error| error.to_string())?;
@@ -401,14 +417,15 @@ impl Storage {
             .map_err(|error| error.to_string())?
             .execute(
                 "INSERT INTO provider_sessions
-                     (conversation_id, provider, remote_id, section_id, last_index, synced_message_id, created_at, updated_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7)
+                     (conversation_id, provider, remote_id, section_id, last_index, synced_message_id, tools_introduced, created_at, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8)
                  ON CONFLICT(conversation_id) DO UPDATE SET
                      provider = excluded.provider,
                      remote_id = excluded.remote_id,
                      section_id = excluded.section_id,
                      last_index = excluded.last_index,
                      synced_message_id = excluded.synced_message_id,
+                     tools_introduced = excluded.tools_introduced,
                      updated_at = excluded.updated_at",
                 params![
                     session.conversation_id,
@@ -417,6 +434,7 @@ impl Storage {
                     session.section_id,
                     session.last_index,
                     session.synced_message_id,
+                    if session.tools_introduced { 1 } else { 0 },
                     now
                 ],
             )
@@ -523,6 +541,7 @@ mod tests {
             section_id: "sec-1".into(),
             last_index: Some(4),
             synced_message_id: Some("m-4".into()),
+            tools_introduced: false,
         };
         storage.save_remote_session(&session).unwrap();
 
@@ -530,6 +549,7 @@ mod tests {
         assert_eq!(loaded.remote_id, "remote-1");
         assert_eq!(loaded.last_index, Some(4));
         assert_eq!(loaded.synced_message_id.as_deref(), Some("m-4"));
+        assert!(!loaded.tools_introduced, "默认还没介绍过工具");
 
         let updated = RemoteSession {
             last_index: Some(5),
