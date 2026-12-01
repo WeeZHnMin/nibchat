@@ -276,7 +276,10 @@ export function renderMusicPart(part) {
   card.append(head);
 
   const source = part.absPath ? safeAssetUrl(part.absPath) : "";
-  if (part.failed || !source) {
+  // 老记录只有相对的 `path`、没有 `absPath`（加这个字段之前存的）。
+  // 播放器要绝对路径，所以按需向主进程要一次工作目录再拼。
+  const legacyPath = !source && !part.failed ? part.path || "" : "";
+  if (part.failed || (!source && !legacyPath)) {
     const note = document.createElement("div");
     note.className = "music-unavailable";
     note.textContent = part.failed ? "没能保存到本地，无法播放" : "音频还在准备";
@@ -286,7 +289,11 @@ export function renderMusicPart(part) {
     audio.className = "music-player";
     audio.controls = true;
     audio.preload = "metadata";
-    audio.src = source;
+    if (source) {
+      audio.src = source;
+    } else {
+      void resolveLegacyAudio(audio, legacyPath);
+    }
     audio.addEventListener("error", () => {
       audio.replaceWith(
         Object.assign(document.createElement("div"), {
@@ -319,6 +326,23 @@ function safeAssetUrl(path) {
     return convertFileSrc(path);
   } catch {
     return "";
+  }
+}
+
+/// 老记录只有相对路径。向主进程要一次工作目录，拼成绝对路径后交给播放器。
+async function resolveLegacyAudio(audio, relative) {
+  try {
+    const root = await invoke("get_workspace");
+    const separator = String(root).includes("\\") ? "\\" : "/";
+    const tail = relative.replace(/[\\/]+/g, separator).replace(/^[\\/]+/, "");
+    audio.src = convertFileSrc(`${root}${separator}${tail}`);
+  } catch {
+    audio.replaceWith(
+      Object.assign(document.createElement("div"), {
+        className: "music-unavailable",
+        textContent: "找不到本地音频文件",
+      }),
+    );
   }
 }
 
