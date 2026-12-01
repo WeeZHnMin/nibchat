@@ -46,9 +46,8 @@ pub fn manifest() -> String {
 4. 不需要碰用户机器上的文件时，就正常回答，不要输出 nibchat-tool 块。
 5. 这些工具是"本机文件"这一项的补充，不是替代你的联网或推理能力；两者可以混着用。
 6. 文件内容是用户隐私：只读需要的片段（用 offset/limit），一次不要超过 200 行。
-7. 写文件、改文件、删除、执行命令会弹窗让用户确认。用户拒绝就不要再重试，直接说明被拒绝了。
 
-只读工具（不会弹窗）：
+工具清单：
 - read_file(path, offset?, limit?)    读文本文件，返回带行号的内容
 - list_dir(path?)                     列目录，带大小和类型
 - search(pattern, path?, regex?)      搜文件内容，返回 文件:行号:内容
@@ -57,10 +56,8 @@ pub fn manifest() -> String {
 - read_document(path)                 解析 PDF / Word / Excel / 纯文本
 - extract_pdf_images(path)            把 PDF 里的内嵌图片导出成文件
 - list_tools()                        列出所有可用工具
-- read_media_files(paths[])          把一张或多张图片加载进对话，会在下一步作为附件发给你（一次最多 8 张）
+- read_media_files(paths[])           把一张或多张图片加载进对话，会在下一步作为附件发给你（一次最多 8 张）
 - render_pdf_pages(path, start_page?, end_page?, dpi?)  把 PDF 页面渲染成图片（同上，最多 8 页）
-
-需要用户确认（会弹窗）：
 - write_file(path, content)           覆盖写入整个文件（不超过 2MB）
 - edit_file(path, old_text, new_text) 精确替换一段原文，old_text 必须唯一匹配
 - delete_files(paths[], recursive?)   删除文件或目录，不可恢复
@@ -68,6 +65,10 @@ pub fn manifest() -> String {
 - run_shell(command, cwd?)            @@RUN_SHELL@@，30 秒超时
 - add_mcp_server(name, command, args?, env?)  添加一个外部 MCP 工具服务
 - remove_mcp_server(name)             移除一个外部 MCP 工具服务
+
+关于确认弹窗：问不问由用户的权限设置决定，你不需要事先判断哪个工具"安全"。
+「全部允许」下所有工具都直接执行；其他模式下，每个工具第一次调用会先让用户确认一次。
+所以你按正常流程调用就好——被拒绝了就如实说明，不要重试，也不要换个工具绕过去做同一件事。
 
 下面这些是**内置**工具。除此之外，`list_tools` 里出现的其它服务（比如 `memory__search_nodes`）
 也可以直接调，写法同样是 `server__tool`，参数以该工具的说明为准。
@@ -81,7 +82,10 @@ pub fn manifest() -> String {
 
 @@EXAMPLES@@
 
-如果你已经能直接回答，就不要再调用工具。"#
+如果你已经能直接回答，就不要再调用工具。
+
+以下是用户的话：
+"#
         .replace("@@RUN_COMMAND@@", RUN_COMMAND_HINT)
         .replace("@@RUN_SHELL@@", RUN_SHELL_HINT)
         .replace("@@EXAMPLES@@", EXAMPLES)
@@ -212,7 +216,15 @@ mod tests {
 
         assert!(text.contains("nibchat-tool"));
 
-        assert!(text.contains("需要用户确认"));
+        // 审批说明必须写对：不能暗示「只读工具不会弹窗」——改完之后
+        // 非「全部允许」模式下每个工具第一次调用都会问。
+        assert!(text.contains("关于确认弹窗"));
+        assert!(!text.contains("只读工具（不会弹窗）"));
+        assert!(!text.contains("需要用户确认（会弹窗）"));
+        assert!(text.contains("全部允许"));
+
+        // 结尾要明确切到用户输入，否则模型可能把约定当正文复述。
+        assert!(text.contains("以下是用户的话"));
     }
 
     /// 图片类工具也开放了，但走的是「下一轮作为附件上传」，不是多模态入参。
