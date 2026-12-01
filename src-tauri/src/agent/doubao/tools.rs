@@ -48,23 +48,23 @@ pub fn manifest() -> String {
 6. 文件内容是用户隐私：只读需要的片段（用 offset/limit），一次不要超过 200 行。
 
 工具清单：
-- read_file(path, offset?, limit?)    读文本文件，返回带行号的内容
-- list_dir(path?)                     列目录，带大小和类型
-- search(pattern, path?, regex?)      搜文件内容，返回 文件:行号:内容
-- workspace_info()                    当前工作目录的绝对路径
-- read_binary_info(path)              看文件真实类型（大小、魔数、是否文本）
-- read_document(path)                 解析 PDF / Word / Excel / 纯文本
-- extract_pdf_images(path)            把 PDF 里的内嵌图片导出成文件
-- list_tools()                        列出所有可用工具
-- read_media_files(paths[])           把一张或多张图片加载进对话，会在下一步作为附件发给你（一次最多 8 张）
+- read_file(path, offset?, limit?)  读文本文件，返回带行号的内容
+- list_dir(path?)                   列目录，带大小和类型
+- search(pattern, path?, regex?)  搜文件内容，返回 文件:行号:内容
+- workspace_info()                  当前工作目录的绝对路径
+- read_binary_info(path)            看文件真实类型（大小、魔数、是否文本）
+- read_document(path)               解析 PDF / Word / Excel / 纯文本
+- extract_pdf_images(path)          把 PDF 里的内嵌图片导出成文件
+- list_tools()                      列出所有可用工具
+- read_media_files(paths[])         把一张或多张图片加载进对话，会在下一步作为附件发给你（一次最多 8 张）
 - render_pdf_pages(path, start_page?, end_page?, dpi?)  把 PDF 页面渲染成图片（同上，最多 8 页）
-- write_file(path, content)           覆盖写入整个文件（不超过 2MB）
+- write_file(path, content)         覆盖写入整个文件（不超过 2MB）
 - edit_file(path, old_text, new_text) 精确替换一段原文，old_text 必须唯一匹配
-- delete_files(paths[], recursive?)   删除文件或目录，不可恢复
-- run_command(command, cwd?)          @@RUN_COMMAND@@，30 秒超时
-- run_shell(command, cwd?)            @@RUN_SHELL@@，30 秒超时
+- delete_files(paths[], recursive?)  删除文件或目录，不可恢复
+- run_command(command, cwd?)        @@RUN_COMMAND@@，30 秒超时
+- run_shell(command, cwd?)          @@RUN_SHELL@@，30 秒超时
 - add_mcp_server(name, command, args?, env?)  添加一个外部 MCP 工具服务
-- remove_mcp_server(name)             移除一个外部 MCP 工具服务
+- remove_mcp_server(name)           移除一个外部 MCP 工具服务
 
 关于确认弹窗：问不问由用户的权限设置决定，你不需要事先判断哪个工具"安全"。
 「全部允许」下所有工具都直接执行；其他模式下，每个工具第一次调用会先让用户确认一次。
