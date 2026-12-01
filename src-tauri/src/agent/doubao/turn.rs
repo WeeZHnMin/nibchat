@@ -215,12 +215,17 @@ async fn run(
 
     let fresh_remote = chat.session().is_new();
     let mut prompt = String::new();
-    if fresh_remote && config.allow_tools {
-        prompt.push_str(&tools::manifest());
-        prompt.push_str("\n\n");
-    } else {
-        prompt.push_str(CAPABILITY_NOTE);
-        prompt.push_str("\n\n");
+    // 技能请求（音乐 / 图片 / 视频）走的是服务端的专用模型，它不认识
+    // nibchat-tool 协议，把 manifest 塞进去会被当成正文原样复述出来。
+    // 所以只在普通对话里注入工具约定。
+    if skill.is_none() {
+        if fresh_remote && config.allow_tools {
+            prompt.push_str(&tools::manifest());
+            prompt.push_str("\n\n");
+        } else {
+            prompt.push_str(CAPABILITY_NOTE);
+            prompt.push_str("\n\n");
+        }
     }
     if let Some(block) = catch_up_block(&app, &conversation_id, &user_id, synced.as_deref())? {
         prompt.push_str(&block);
