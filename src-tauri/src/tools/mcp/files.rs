@@ -128,7 +128,7 @@ const TOOLS: &str = r#"[
   },
   {
     "name": "extract_pdf_images",
-    "description": "把 PDF 里内嵌的图片导出成独立文件，返回每张图的路径和尺寸。用户问「这份 PDF 里的图是什么」「有没有插图」「看看图表」时先用它找出图片，再用 read_media_file 加载需要看的那张。",
+    "description": "把 PDF 里内嵌的图片导出成独立文件，返回每张图的路径和尺寸。用户问「这份 PDF 里的图是什么」「有没有插图」「看看图表」时先用它找出图片，再用 read_media_files 加载需要看的那张。",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -139,7 +139,7 @@ const TOOLS: &str = r#"[
   },
   {
     "name": "render_pdf_pages",
-    "description": "把 PDF 的指定页面渲染成图片，让你能像看截图一样看到版面、图表和扫描件。文字内容请先用 read_document；只有当文字提取不理想（扫描件、图文混排、需要看排版或图表）时才用这个。渲染后会立即作为图片出现在下一步，无需再调 read_media_file。一次最多 8 页，默认 150 DPI。",
+    "description": "把 PDF 的指定页面渲染成图片，让你能像看截图一样看到版面、图表和扫描件。文字内容请先用 read_document；只有当文字提取不理想（扫描件、图文混排、需要看排版或图表）时才用这个。渲染后会立即作为图片出现在下一步，无需再调 read_media_files。一次最多 8 页，默认 150 DPI。",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -152,14 +152,18 @@ const TOOLS: &str = r#"[
     }
   },
   {
-    "name": "read_media_file",
-    "description": "加载一张图片，使其真正出现在对话里供你查看内容。只用于已经存在的图片文件（例如 extract_pdf_images 导出的结果）。调用后这张图会在下一步可见，可以据此描述或分析。",
+    "name": "read_media_files",
+    "description": "把一张或多张图片加载进对话，让它们真正出现在你眼前。只用于已经存在的图片文件（例如 extract_pdf_images 导出的结果）。可以一次传多个路径，它们会在下一步一起出现；只看一张就只传一个。一次最多 8 张。",
     "inputSchema": {
       "type": "object",
       "properties": {
-        "path": { "type": "string", "description": "相对于工作目录的图片路径" }
+        "paths": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "相对于工作目录的图片路径数组，可以是 1 个也可以多个，最多 8 个"
+        }
       },
-      "required": ["path"]
+      "required": ["paths"]
     }
   }
 ]"#;
@@ -181,7 +185,7 @@ pub fn tool_names() -> Vec<&'static str> {
         "read_document",
         "extract_pdf_images",
         "render_pdf_pages",
-        "read_media_file",
+        "read_media_files",
     ]
 }
 
@@ -316,7 +320,7 @@ fn read_binary_info(root: &Path, args: &Value) -> Result<String, String> {
 ///
 /// **边界已放开**（用户明确要求）：接受绝对路径，也允许 `..` 上溯越过工作目录。
 /// 也就是说模型能读写整块磁盘，弹窗只保护"写/删/执行"这类破坏性动作，
-/// 读取类工具（read_file / read_document / read_media_file / render_pdf_pages …）
+/// 读取类工具（read_file / read_document / read_media_files / render_pdf_pages …）
 /// 不再受工作目录约束。
 ///
 /// 仍然拦 `Prefix` / `RootDir`：那是 Windows 的 `C:` 盘符段或 `\` 根，
@@ -745,7 +749,7 @@ pub fn call_with(
         "read_document" => read_document(root, args),
         "extract_pdf_images" => extract_pdf_images(root, args),
         "render_pdf_pages" => render_pdf_pages(root, args, media),
-        "read_media_file" => read_media_file(root, args, media),
+        "read_media_files" => read_media_files(root, args, media),
         other => Err(format!("未知文件工具: {other}")),
     }
 }
@@ -769,7 +773,7 @@ fn extract_pdf_images(root: &Path, args: &Value) -> Result<String, String> {
     }
 
     let mut lines = vec![format!(
-        "从 {path} 导出 {} 张图片，可用 read_media_file 加载查看：",
+        "从 {path} 导出 {} 张图片，可用 read_media_files 加载查看：",
         extracted.images.len()
     )];
     for image in &extracted.images {
@@ -845,19 +849,77 @@ fn render_pdf_pages(
     Ok(lines.join("\n"))
 }
 
-fn read_media_file(
+/// 一次最多加载多少张。批太大一方面是队列压力，另一方面模型也看不过来。
+const MAX_MEDIA_PER_CALL: usize = 8;
+
+fn read_media_files(
     root: &Path,
     args: &Value,
     media: Option<&(dyn MediaSink + 'static)>,
 ) -> Result<String, String> {
-    let path = args
-        .get("path")
-        .and_then(Value::as_str)
-        .ok_or("缺少 path 参数")?;
+    let paths: Vec<String> = args
+        .get("paths")
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(Value::as_str)
+                .map(|item| item.trim().to_string())
+                .filter(|item| !item.is_empty())
+                .collect()
+        })
+        .unwrap_or_default();
+    if paths.is_empty() {
+        return Err("缺少 paths 参数（图片路径数组，至少一个）".into());
+    }
+    if paths.len() > MAX_MEDIA_PER_CALL {
+        return Err(format!(
+            "一次最多加载 {MAX_MEDIA_PER_CALL} 张，当前传了 {} 张，请分批",
+            paths.len()
+        ));
+    }
+    let Some(sink) = media else {
+        return Err("当前环境不支持加载图片到对话".into());
+    };
+
+    let mut loaded: Vec<String> = Vec::new();
+    let mut failed: Vec<String> = Vec::new();
+    for path in &paths {
+        match load_one_image(root, path, sink) {
+            Ok((width, height)) => loaded.push(format!("- {path}（{width}x{height}）")),
+            Err(error) => failed.push(format!("- {path}：{error}")),
+        }
+    }
+
+    let mut out = if loaded.is_empty() {
+        "一张都没能加载。".to_string()
+    } else {
+        format!(
+            "已加载 {} 张，会在下一步一起出现在你眼前：\n{}",
+            loaded.len(),
+            loaded.join("\n")
+        )
+    };
+    if !failed.is_empty() {
+        out.push_str(&format!(
+            "\n\n失败 {} 个（这些看不到）：\n{}",
+            failed.len(),
+            failed.join("\n")
+        ));
+    }
+    Ok(out)
+}
+
+/// 校验单张图片并交给 sink，返回像素尺寸。
+fn load_one_image(
+    root: &Path,
+    path: &str,
+    sink: &(dyn MediaSink + 'static),
+) -> Result<(u32, u32), String> {
     let target = resolve(root, path)?;
-    let meta = std::fs::metadata(&target).map_err(|error| format!("无法读取 {path}: {error}"))?;
+    let meta = std::fs::metadata(&target).map_err(|error| format!("读不到：{error}"))?;
     if meta.is_dir() {
-        return Err(format!("{path} 是目录"));
+        return Err("这是个目录".into());
     }
     let extension = target
         .extension()
@@ -865,24 +927,15 @@ fn read_media_file(
         .unwrap_or("")
         .to_ascii_lowercase();
     if !matches!(extension.as_str(), "png" | "jpg" | "jpeg" | "gif" | "webp") {
-        return Err(format!(
-            "{path} 不是可加载的图片格式（支持 png/jpg/jpeg/gif/webp）"
-        ));
+        return Err("不是可加载的图片格式（支持 png/jpg/jpeg/gif/webp）".into());
     }
-
-    let bytes = std::fs::read(&target).map_err(|error| format!("无法读取 {path}: {error}"))?;
+    let bytes = std::fs::read(&target).map_err(|error| format!("读不到：{error}"))?;
     use image::GenericImageView;
     let (width, height) = image::load_from_memory(&bytes)
         .map(|image| image.dimensions())
-        .map_err(|error| format!("{path} 不是有效的图片：{error}"))?;
-
-    let Some(sink) = media else {
-        return Err("当前环境不支持加载图片到对话".into());
-    };
+        .map_err(|error| format!("不是有效的图片：{error}"))?;
     sink.attach_image(&relative(root, &target))?;
-    Ok(format!(
-        "已加载 {path}（{width}x{height}），这张图会在下一步出现，可以据此回答。"
-    ))
+    Ok((width, height))
 }
 
 #[cfg(test)]
@@ -1034,7 +1087,7 @@ mod tests {
     fn pdf_image_tools_are_registered() {
         let names = tool_names();
         assert!(names.contains(&"extract_pdf_images"));
-        assert!(names.contains(&"read_media_file"));
+        assert!(names.contains(&"read_media_files"));
     }
 
     struct RecordingSink(std::sync::Mutex<Vec<String>>);
@@ -1046,37 +1099,92 @@ mod tests {
     }
 
     #[test]
-    fn read_media_file_hands_the_image_to_the_sink() {
+    fn read_media_files_hands_images_to_the_sink() {
         let root = temp_root("media");
-        let png = image::DynamicImage::ImageRgb8(image::RgbImage::new(4, 4));
-        png.save(root.join("a.png")).unwrap();
+        image::DynamicImage::ImageRgb8(image::RgbImage::new(4, 4))
+            .save(root.join("a.png"))
+            .unwrap();
 
         let sink = RecordingSink(Default::default());
-        let out = call_with(&root, "read_media_file", &json!({ "path": "a.png" }), Some(&sink));
+        let out = call_with(
+            &root,
+            "read_media_files",
+            &json!({ "paths": ["a.png"] }),
+            Some(&sink),
+        );
         assert!(out.is_ok(), "{out:?}");
         assert_eq!(sink.0.lock().unwrap().as_slice(), ["a.png"]);
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    /// 一次多张：全部入队，只调一次就够。
     #[test]
-    fn read_media_file_rejects_non_images() {
-        let root = temp_root("media-bad");
-        std::fs::write(root.join("a.txt"), b"x").unwrap();
+    fn read_media_files_loads_a_batch_in_one_call() {
+        let root = temp_root("media-batch");
+        for name in ["a.png", "b.png", "c.png"] {
+            image::DynamicImage::ImageRgb8(image::RgbImage::new(4, 4))
+                .save(root.join(name))
+                .unwrap();
+        }
+
         let sink = RecordingSink(Default::default());
-        let error =
-            call_with(&root, "read_media_file", &json!({ "path": "a.txt" }), Some(&sink)).unwrap_err();
-        assert!(error.contains("不是可加载的图片"), "{error}");
-        assert!(sink.0.lock().unwrap().is_empty());
+        let out = call_with(
+            &root,
+            "read_media_files",
+            &json!({ "paths": ["a.png", "b.png", "c.png"] }),
+            Some(&sink),
+        )
+        .unwrap();
+
+        assert!(out.contains("已加载 3 张"), "{out}");
+        let queued = sink.0.lock().unwrap().clone();
+        assert_eq!(queued, vec!["a.png", "b.png", "c.png"]);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// 部分失败不影响其它张：好的照样入队，坏的单独报出来。
+    #[test]
+    fn read_media_files_skips_bad_ones_and_reports_them() {
+        let root = temp_root("media-partial");
+        image::DynamicImage::ImageRgb8(image::RgbImage::new(4, 4))
+            .save(root.join("ok.png"))
+            .unwrap();
+        std::fs::write(root.join("bad.txt"), b"x").unwrap();
+
+        let sink = RecordingSink(Default::default());
+        let out = call_with(
+            &root,
+            "read_media_files",
+            &json!({ "paths": ["ok.png", "bad.txt", "missing.png"] }),
+            Some(&sink),
+        )
+        .unwrap();
+
+        assert!(out.contains("已加载 1 张"), "{out}");
+        assert!(out.contains("失败 2 个"), "{out}");
+        assert!(out.contains("bad.txt"), "{out}");
+        assert!(out.contains("missing.png"), "{out}");
+        assert_eq!(sink.0.lock().unwrap().as_slice(), ["ok.png"]);
         let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
-    fn read_media_file_without_sink_is_refused() {
+    fn read_media_files_refuses_empty_paths() {
+        let root = temp_root("media-empty");
+        let sink = RecordingSink(Default::default());
+        let error =
+            call_with(&root, "read_media_files", &json!({ "paths": [] }), Some(&sink)).unwrap_err();
+        assert!(error.contains("paths"), "{error}");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn read_media_files_without_sink_is_refused() {
         let root = temp_root("media-nosink");
         image::DynamicImage::ImageRgb8(image::RgbImage::new(4, 4))
             .save(root.join("a.png"))
             .unwrap();
-        let error = call(&root, "read_media_file", &json!({ "path": "a.png" })).unwrap_err();
+        let error = call(&root, "read_media_files", &json!({ "paths": ["a.png"] })).unwrap_err();
         assert!(error.contains("不支持加载图片"), "{error}");
         let _ = std::fs::remove_dir_all(&root);
     }

@@ -18,7 +18,7 @@ pub const EXPOSED: [&str; 17] = [
     "run_shell",
     // 与 OpenAI 链路一视同仁：图片类工具靠 MediaSink 把图交给下一轮，
     // 豆包没有 image_url 通道，但会在下一轮把它们上传成 attachment。
-    "read_media_file",
+    "read_media_files",
     "render_pdf_pages",
     "add_mcp_server",
     "remove_mcp_server",
@@ -57,7 +57,7 @@ pub fn manifest() -> String {
 - read_document(path)                 解析 PDF / Word / Excel / 纯文本
 - extract_pdf_images(path)            把 PDF 里的内嵌图片导出成文件
 - list_tools()                        列出所有可用工具
-- read_media_file(path)               把一张图片加载进对话，图片会在下一步作为附件发给你
+- read_media_files(paths[])          把一张或多张图片加载进对话，会在下一步作为附件发给你（一次最多 8 张）
 - render_pdf_pages(path, start_page?, end_page?, dpi?)  把 PDF 页面渲染成图片（同上，最多 8 页）
 
 需要用户确认（会弹窗）：
@@ -72,7 +72,7 @@ pub fn manifest() -> String {
 下面这些是**内置**工具。除此之外，`list_tools` 里出现的其它服务（比如 `memory__search_nodes`）
 也可以直接调，写法同样是 `server__tool`，参数以该工具的说明为准。
 
-图片类工具（read_media_file / render_pdf_pages）调用后，图不会出现在这次工具结果里，
+图片类工具（read_media_files / render_pdf_pages）调用后，图不会出现在这次工具结果里，
 而是会在**下一轮**作为附件发给你——那时你才真正看得到画面。所以调用完先别急着下结论。
 
 @@EXAMPLES@@
@@ -216,7 +216,7 @@ mod tests {
     #[test]
     fn manifest_explains_media_tools_arrive_next_turn() {
         let text = manifest();
-        assert!(text.contains("- read_media_file("));
+        assert!(text.contains("- read_media_files("));
         assert!(text.contains("- render_pdf_pages("));
         assert!(text.contains("下一轮"), "要说清图片是下一轮才出现");
     }

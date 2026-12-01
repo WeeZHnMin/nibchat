@@ -1,6 +1,6 @@
 //! 跨链路共享的「工具加载图片」队列。
 //!
-//! MCP 的 `read_media_file` / `render_pdf_pages` 不直接返回图片，而是通过
+//! MCP 的 `read_media_files` / `render_pdf_pages` 不直接返回图片，而是通过
 //! `MediaSink::attach_image` 把路径写进这个队列，由**下一轮**自行消费：
 //!
 //! - OpenAI 链路读成 `image_url`，作为多模态入参

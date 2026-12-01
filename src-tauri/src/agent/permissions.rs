@@ -417,7 +417,7 @@ mod tests {
             "list_dir",
             "search",
             "read_document",
-            "read_media_file",
+            "read_media_files",
             "render_pdf_pages",
             "extract_pdf_images",
             "workspace_info",

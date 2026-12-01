@@ -268,7 +268,7 @@ async fn run(
             );
         }
 
-        // 上一轮工具可能加载了图片（read_media_file / render_pdf_pages）：
+        // 上一轮工具可能加载了图片（read_media_files / render_pdf_pages）：
         // 取队列 → 上传 → 本轮作为附件发出去。
         let media_batch = take_queued_media(&app, &stream_id, &mut chat).await?;
         let round_attachments = if round == 0 {
@@ -722,7 +722,7 @@ async fn execute_tool(app: &AppHandle, stream_id: &str, intent: &Intent) -> (Str
     .await;
     match granted {
         Ok(()) => {
-            // 传 sink：read_media_file / render_pdf_pages 不直接返回图片，
+            // 传 sink：read_media_files / render_pdf_pages 不直接返回图片，
             // 而是把路径塞进队列，由下一轮 take_queued_media 上传成 attachment。
             let media = crate::agent::media::StreamMedia::new(app.clone(), stream_id.to_string());
             let result = app
