@@ -4,6 +4,7 @@ import { REASONING_LEVELS, reasoningLabel } from "../settings/model-settings";
 import { showImagePreview } from "../render/media";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { captureWithSnippingTool, pixelsToFile } from "./clipboard-image";
+import { copyText } from "../ui/clipboard";
 
 function formatCount(value) {
   if (value >= 10000) return `${Math.round(value / 1000)}k`;
@@ -407,6 +408,37 @@ export function initComposer({
       historyIndex = -1;
       draft = "";
     }
+  });
+
+  // WebView2 不给原生右键菜单，输入框里选不了「复制 / 粘贴」。
+  // 这里补一个，和消息区那套一致。
+  input.addEventListener("contextmenu", (event) => {
+    event.preventDefault();
+
+    async function paste() {
+      // 不走 navigator.clipboard.readText()：它要求 document 有焦点，
+      // 右键菜单弹出时未必满足，实测直接抛 NotAllowedError。
+      const text = await invoke("read_clipboard_text").catch(() => "");
+      if (!text) return;
+      const start = input.selectionStart ?? input.value.length;
+      const end = input.selectionEnd ?? start;
+      input.setRangeText(text, start, end, "end");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.focus();
+    }
+
+    const selected = input.value.slice(input.selectionStart ?? 0, input.selectionEnd ?? 0);
+    const items = [];
+    if (selected) {
+      items.push({ label: "复制", action: () => void copyText(selected) });
+    }
+    items.push({ label: "粘贴", action: () => void paste() });
+    if (input.value) {
+      items.push({ label: "全选", action: () => input.select() });
+      items.push({ label: "清空", action: () => setText("") });
+    }
+
+    showContextMenu(event.clientX, event.clientY, items);
   });
 
   input.addEventListener("paste", async (event) => {

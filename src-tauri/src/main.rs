@@ -67,6 +67,8 @@ fn main() {
             agent::permissions::set_approval_mode,
             app::clipboard::clipboard_has_image,
             app::clipboard::read_clipboard_image,
+            app::clipboard::read_clipboard_text,
+            app::clipboard::copy_text_to_clipboard,
             app::clipboard::capture_with_snipping_tool,
             app::clipboard::copy_image_to_clipboard,
             app::open::open_external,

@@ -27,10 +27,117 @@ fn launch_snipping_tool() -> Result<(), String> {
     Err("当前平台还不支持截图，请把图片拖进窗口或粘贴".into())
 }
 
+/// 读剪贴板里的纯文本。没有文本就返回空串。
+///
+/// 不直接用 `navigator.clipboard.readText()`：它要求 document 处于焦点状态，
+/// 而右键菜单弹出的那一刻焦点未必还在页面上（实测报 NotAllowedError）。
+#[cfg(windows)]
+#[tauri::command]
+pub fn read_clipboard_text() -> Result<String, String> {
+    use windows_sys::Win32::Foundation::HANDLE;
+    use windows_sys::Win32::System::DataExchange::{
+        CloseClipboard, GetClipboardData, IsClipboardFormatAvailable, OpenClipboard,
+    };
+    use windows_sys::Win32::System::Memory::{GlobalLock, GlobalUnlock};
+
+    const CF_UNICODETEXT: u32 = 13;
+
+    struct Guard;
+    impl Drop for Guard {
+        fn drop(&mut self) {
+            unsafe { CloseClipboard() };
+        }
+    }
+
+    unsafe {
+        if IsClipboardFormatAvailable(CF_UNICODETEXT) == 0 {
+            return Ok(String::new());
+        }
+        if OpenClipboard(std::ptr::null_mut()) == 0 {
+            return Err("无法打开剪贴板".into());
+        }
+        let _guard = Guard;
+        let handle: HANDLE = GetClipboardData(CF_UNICODETEXT);
+        if handle.is_null() {
+            return Ok(String::new());
+        }
+        let wide = GlobalLock(handle) as *const u16;
+        if wide.is_null() {
+            return Ok(String::new());
+        }
+        let mut len = 0usize;
+        while *wide.add(len) != 0 {
+            len += 1;
+        }
+        let text = String::from_utf16_lossy(std::slice::from_raw_parts(wide, len));
+        GlobalUnlock(handle);
+        Ok(text)
+    }
+}
+
+/// 把纯文本写进剪贴板。
+#[cfg(windows)]
+#[tauri::command]
+pub fn copy_text_to_clipboard(text: String) -> Result<(), String> {
+    use windows_sys::Win32::Foundation::{GlobalFree, HANDLE};
+    use windows_sys::Win32::System::DataExchange::{
+        CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData,
+    };
+    use windows_sys::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
+
+    const CF_UNICODETEXT: u32 = 13;
+
+    struct Guard;
+    impl Drop for Guard {
+        fn drop(&mut self) {
+            unsafe { CloseClipboard() };
+        }
+    }
+
+    unsafe {
+        if OpenClipboard(std::ptr::null_mut()) == 0 {
+            return Err("无法打开剪贴板".into());
+        }
+        let _guard = Guard;
+
+        let wide: Vec<u16> = text.encode_utf16().chain(std::iter::once(0)).collect();
+        let handle = GlobalAlloc(GMEM_MOVEABLE, wide.len() * 2);
+        if handle.is_null() {
+            return Err("分配剪贴板内存失败".into());
+        }
+        let dst = GlobalLock(handle) as *mut u16;
+        if dst.is_null() {
+            GlobalFree(handle);
+            return Err("锁定剪贴板内存失败".into());
+        }
+        std::ptr::copy_nonoverlapping(wide.as_ptr(), dst, wide.len());
+        GlobalUnlock(handle);
+
+        EmptyClipboard();
+        if SetClipboardData(CF_UNICODETEXT, handle as HANDLE).is_null() {
+            GlobalFree(handle);
+            return Err("写入剪贴板失败".into());
+        }
+        // 写入成功后这块内存归系统所有，不能再自己释放。
+        Ok(())
+    }
+}
+
+#[cfg(not(windows))]
+#[tauri::command]
+pub fn read_clipboard_text() -> Result<String, String> {
+    Ok(String::new())
+}
+
+#[cfg(not(windows))]
+#[tauri::command]
+pub fn copy_text_to_clipboard(_text: String) -> Result<(), String> {
+    Err("当前平台还不支持写剪贴板".into())
+}
+
 #[tauri::command]
 pub fn clipboard_has_image() -> bool {
-    #[cfg(windows)]
-    unsafe {
+    #[cfg(windows)]    unsafe {
         use windows_sys::Win32::System::DataExchange::IsClipboardFormatAvailable;
         IsClipboardFormatAvailable(2) != 0
     }
