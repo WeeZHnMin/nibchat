@@ -110,13 +110,13 @@ function createToolBlock() {
   };
 }
 
-function scrollToAnchor(element) {
+function scrollToAnchor(element, behavior = "smooth") {
   requestAnimationFrame(() => {
     const conversation = getConversation();
     const delta =
       element.getBoundingClientRect().top - conversation.getBoundingClientRect().top;
     const target = Math.max(0, conversation.scrollTop + delta - 24);
-    conversation.scrollTo({ top: target, behavior: "smooth" });
+    conversation.scrollTo({ top: target, behavior });
   });
 }
 
@@ -280,6 +280,8 @@ export function createAssistantStream({ detached = false, charDelayMs = 0 } = {}
 
   let typing = [];
   let typer = 0;
+  // 是否已经把视线对齐到这条回复的开头。只对齐一次，之后不再自动滚动。
+  let anchored = false;
   let { element, content } = appendMessage({ role: "assistant", parts: [] }, { detached });
   element.classList.add("is-streaming");
 
@@ -640,13 +642,19 @@ const musicIndex = new Map();
   }
 
   const render = (enhance) => {
-    const stick = shouldStickToBottom();
     for (const entry of timeline) {
       if (entry.kind !== "text") continue;
       if (!enhance && entry !== textEntry) continue;
       entry.element.replaceChildren(renderMarkdown(entry.text, { enhance }));
     }
-    if (stick) scrollToBottom("auto");
+    // 流式期间不跟随最新内容：只在第一次渲染时把消息顶部对齐进来，
+    // 之后视线就停在回复的第一行，往下看由用户自己滚。
+    // 这样长回复滚动时不会每隔几十毫秒被拽回底部。
+    if (!anchored) {
+      anchored = true;
+      // 必须用 auto：smooth 会被紧随其后的内容重排打断，滚动根本不会发生。
+      scrollToAnchor(element, "auto");
+    }
   };
 
   const cancelPending = () => {
