@@ -96,6 +96,7 @@ pub async fn doubao_send_chat(
     app: AppHandle,
     conversation_id: String,
     skill: Option<u16>,
+    image_model: Option<String>,
 ) -> Result<String, String> {
     let (protocol, doubao_mode) = app
         .state::<Storage>()
@@ -121,6 +122,7 @@ pub async fn doubao_send_chat(
             id.clone(),
             doubao_mode,
             skill,
+            image_model,
         )
         .await;
         handle.state::<ActiveStreams>().unregister(&id);
@@ -191,6 +193,7 @@ async fn run(
     stream_id: String,
     doubao_mode: Option<String>,
     skill: Option<u16>,
+    image_model: Option<String>,
 ) -> Result<(), String> {
     let mode = doubao_mode
         .as_deref()
@@ -299,6 +302,7 @@ async fn run(
             round,
             // 技能只在第一轮生效：后续轮次是工具结果回灌，再带一次会被当成新的技能调用。
             if round == 0 { skill } else { None },
+            if round == 0 { image_model.as_deref() } else { None },
         )
         .await?;
 
@@ -650,6 +654,7 @@ async fn stream_round(
     stream_id: &str,
     round: usize,
     skill: Option<u16>,
+    image_model: Option<&str>,
 ) -> Result<Round, String> {
     let mut filter = ToolFilter::new();
     let mut blocks: Vec<(String, String)> = Vec::new();
@@ -792,6 +797,7 @@ async fn stream_round(
                 &mut on_image,
                 &mut on_music,
                 skill,
+                image_model,
             )
             .await;
 

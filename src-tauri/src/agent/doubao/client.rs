@@ -228,6 +228,7 @@ impl Chat {
                 &mut images,
                 &mut music,
                 None,
+                None,
             )
             .await
         {
@@ -254,6 +255,7 @@ impl Chat {
             &mut images,
             &mut music,
             None,
+            None,
         )
         .await
         .map_err(|second| format!("{error}；重试后仍失败：{second}"))
@@ -272,6 +274,7 @@ impl Chat {
         on_image: &mut (dyn FnMut(&sse::CreationImage) + Send),
         on_music: &mut (dyn FnMut(&sse::MusicTrack) + Send),
         skill: Option<u16>,
+        image_model: Option<&str>,
     ) -> Result<Outcome, String> {
         self.send_once(
             text,
@@ -284,6 +287,7 @@ impl Chat {
             on_image,
             on_music,
             skill,
+            image_model,
         )
         .await
     }
@@ -301,6 +305,7 @@ impl Chat {
         on_image: &mut (dyn FnMut(&sse::CreationImage) + Send),
         on_music: &mut (dyn FnMut(&sse::MusicTrack) + Send),
         skill: Option<u16>,
+        image_model: Option<&str>,
     ) -> Result<Outcome, String> {
         let started = now_ms();
         let ids = TurnIds::fresh();
@@ -324,6 +329,7 @@ impl Chat {
                 last_message_index: last_index,
                 mode,
                 skill,
+                image_model,
                 now_ms: started,
                 now_sec: now_sec(),
             },
@@ -859,6 +865,7 @@ mod tests {
             &mut |_image: &sse::CreationImage| {},
             &mut |_track: &sse::MusicTrack| {},
             None,
+            None,
         ))
         .expect("请求失败");
 
@@ -914,6 +921,7 @@ mod tests {
             &mut |_list: &[sse::Citation]| {},
             &mut |_image: &sse::CreationImage| {},
             &mut |_track: &sse::MusicTrack| {},
+            None,
             None,
         ))
         .expect("发送失败");
@@ -997,6 +1005,7 @@ mod tests {
             &mut |_image: &sse::CreationImage| {},
             &mut |_track: &sse::MusicTrack| {},
             None,
+            None,
         ))
         .expect("发送失败");
 
@@ -1052,6 +1061,7 @@ mod tests {
                 &mut |_list: &[sse::Citation]| {},
             &mut |_image: &sse::CreationImage| {},
             &mut |_track: &sse::MusicTrack| {},
+            None,
             None,
             ))
             .expect("第二轮失败");

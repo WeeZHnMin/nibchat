@@ -75,17 +75,18 @@ pub struct Turn<'a> {
     pub section_id: &'a str,
     pub last_message_index: Option<i64>,
     pub mode: Mode,
-    /// 选中的技能 `skill_type`（音乐生成 = 9）。None 表示普通对话。
+    /// 选中的技能 `skill_type`（音乐生成 = 9、图片生成 = 3）。None 表示普通对话。
     pub skill: Option<u16>,
+    /// 图片生成用的模型名，例如 `Seedream 5.0 Flash`。其它技能忽略。
+    pub image_model: Option<&'a str>,
     pub now_ms: u64,
     pub now_sec: u64,
 }
 
-/// 技能对应的 `chat_ability.ability_type`。
-///
-/// 目前只确认了音乐生成（9 → 2005）。图片（3）和视频（17）的取值还没抓到，
-/// 先返回 None——那样就只发 `ext.input_skill`，不带 `chat_ability`，
-/// 至少不会因为编错数值把请求搞坏。
+/// 图片生成默认模型。和豆包网页版一致，用户可以在技能菜单里换。
+pub const DEFAULT_IMAGE_MODEL: &str = "Seedream 5.0 Flash";
+
+/// 技能对应的 `chat_ability.ability_type`（音乐专用）。
 fn ability_type(skill: u16) -> Option<u16> {
     match skill {
         9 => Some(2005),
@@ -364,26 +365,50 @@ pub fn build_body(turn: &Turn, ids: &TurnIds, attachments: &UploadBatch) -> Stri
     // 技能请求：`input_skill` 是字符串形式的 JSON，`chat_ability.ability_param`
     // 里的 `instruction` 又是一层转义 JSON——网页版真实流量就这样两层嵌套，
     // 照抄才能被服务端认成「技能调用」而不是普通对话。
+    //
+    // 图片（3）和音乐（9）的结构互不兼容：
+    //   音乐   ability_type 2005，参数塞在 instruction，另需 ext.input_skill
+    //   图片   ability_type 3，再套一层 ability_param（内层 ability_type 1），不发 input_skill
     if let Some(skill) = turn.skill {
-        let variables = skill_variables();
-        body["ext"]["input_skill"] = json!(
-            json!({
-                "skill_id": skill.to_string(),
-                "skill_type": skill,
-                "variables": variables,
-            })
-            .to_string()
-        );
-        if let Some(kind) = ability_type(skill) {
+        if skill == 3 {
+            let model = turn.image_model.unwrap_or(DEFAULT_IMAGE_MODEL);
             body["chat_ability"] = json!({
-                "ability_type": kind,
+                "ability_type": 3,
                 "ability_param": json!({
-                    "key": "",
-                    "instruction_type": 1,
-                    "instruction": variables.to_string(),
+                    "ability_param": {
+                        "model": model,
+                        "ratio": "auto",
+                        "input_box_content": {
+                            // 服务端按这个字段理解「要画什么」。
+                            "user_input_content": turn.text,
+                            "reply_message_format": "生成图片：%s",
+                        },
+                    },
+                    "ability_type": 1,
                 })
                 .to_string(),
             });
+        } else {
+            let variables = skill_variables();
+            body["ext"]["input_skill"] = json!(
+                json!({
+                    "skill_id": skill.to_string(),
+                    "skill_type": skill,
+                    "variables": variables,
+                })
+                .to_string()
+            );
+            if let Some(kind) = ability_type(skill) {
+                body["chat_ability"] = json!({
+                    "ability_type": kind,
+                    "ability_param": json!({
+                        "key": "",
+                        "instruction_type": 1,
+                        "instruction": variables.to_string(),
+                    })
+                    .to_string(),
+                });
+            }
         }
     }
 
@@ -418,6 +443,7 @@ mod tests {
             last_message_index: None,
             mode: Mode::Fast,
             skill: None,
+            image_model: None,
             now_ms: 1_700_000_000_000,
             now_sec: 1_700_000_000,
         }

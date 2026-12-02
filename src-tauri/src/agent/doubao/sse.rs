@@ -397,18 +397,35 @@ pub fn creation_images(name: &str, data: &str) -> Vec<CreationImage> {
                     // 生成中：只有 placeholder，跳过。
                     continue;
                 }
-                let thumb = &image["image_thumb"];
-                let url = thumb["url"].as_str().unwrap_or("").to_string();
-                if url.is_empty() {
+                // 同一张图有多个变体，按质量降级取：
+                //   image_ori_raw     无水印原图（实测 4.79MB）
+                //   image_ori         带水印原图
+                //   image_preview     同 ori
+                //   image_thumb       缩略图（实测 133KB，差 37 倍）
+                // 原来取的是 thumb，存下来是糊的。
+                let pick = |field: &str| -> Option<(&str, i64, i64)> {
+                    let node = &image[field];
+                    let url = node["url"].as_str().filter(|u| !u.is_empty())?;
+                    Some((
+                        url,
+                        node["width"].as_i64().unwrap_or(0),
+                        node["height"].as_i64().unwrap_or(0),
+                    ))
+                };
+                let Some((url, width, height)) = pick("image_ori_raw")
+                    .or_else(|| pick("image_ori"))
+                    .or_else(|| pick("image_preview"))
+                    .or_else(|| pick("image_thumb"))
+                else {
                     continue;
-                }
+                };
                 out.push(CreationImage {
                     key: key.to_string(),
-                    url,
-                    width: thumb["width"].as_i64().unwrap_or(0),
-                    height: thumb["height"].as_i64().unwrap_or(0),
-                    // 生成图原图固定是 jpeg（缩略图才是 png，但落盘取原图）。
-                    format: "jpeg".to_string(),
+                    url: url.to_string(),
+                    width,
+                    height,
+                    // URL 模板后缀是 .png，`key` 却是 .jpeg；以模板为准。
+                    format: "png".to_string(),
                 });
             }
         }

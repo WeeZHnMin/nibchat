@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { createAssistantStream } from "./chat";
-import { currentSkill } from "./skill-toggle";
+import { currentImageModel, currentSkill } from "./skill-toggle";
 
 // 豆包 SSE 是整段推送，需要打字机把文字铺开才不显得突兀。
 // 10ms/字 ≈ 100 字/秒，肉眼已经跟不上；再快就只是在空转。
@@ -248,6 +248,8 @@ export function createConversationRunner({
       if (command === "doubao_send_chat") {
         const skill = currentSkill();
         if (skill != null) args.skill = skill;
+        const imageModel = currentImageModel();
+        if (imageModel) args.imageModel = imageModel;
       }
       streamId = await invoke(command, args);
     } catch (error) {
