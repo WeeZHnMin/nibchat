@@ -250,6 +250,10 @@ export function createConversationRunner({
         if (skill != null) args.skill = skill;
         const imageModel = currentImageModel();
         if (imageModel) args.imageModel = imageModel;
+        // 先把占位卡片摆出来：图片要 20 多秒才有回推，音乐要一分多钟，
+        // 这段空窗里界面什么都不显示会让人以为没发出去。
+        if (skill === 3) stream.pushSkillPlaceholder("image");
+        else if (skill === 9) stream.pushSkillPlaceholder("music");
       }
       streamId = await invoke(command, args);
     } catch (error) {

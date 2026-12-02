@@ -281,7 +281,7 @@ export function renderMusicPart(part) {
   meta.className = "music-meta";
   const title = document.createElement("div");
   title.className = "music-title";
-  title.textContent = part.title || "未命名";
+  title.textContent = part.pending ? "正在生成音乐…" : part.title || "未命名";
   meta.append(title);
   if (part.duration > 0) {
     const total = document.createElement("div");
@@ -293,6 +293,15 @@ export function renderMusicPart(part) {
   }
   head.append(meta);
   card.append(head);
+
+  // 还没落盘：先放一条灰掉的播放条，音频到了再换成真播放器。
+  if (part.pending) {
+    const bar = document.createElement("div");
+    bar.className = "music-pending";
+    bar.textContent = "音频生成中，完成后即可播放";
+    card.append(bar);
+    return card;
+  }
 
   const source = part.absPath ? safeAssetUrl(part.absPath) : "";
   // 老记录只有相对的 `path`、没有 `absPath`（加这个字段之前存的）。

@@ -634,6 +634,24 @@
   }
 }
 
+/* 音乐还没落盘时的灰条，和图片骨架保持同一套观感 */
+.music-pending {
+  padding: 10px 12px;
+  border-radius: 10px;
+  color: #999;
+  background: linear-gradient(100deg, #f7f7f7 30%, #fdfdfd 50%, #f7f7f7 70%);
+  background-size: 300% 100%;
+  font-size: 11px;
+  text-align: center;
+  animation: image-pending-sheen 1.6s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .music-pending {
+    animation: none;
+  }
+}
+
 /* 生成歌曲的卡片 */
 .generated-music {
   display: flex;

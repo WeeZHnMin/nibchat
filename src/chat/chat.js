@@ -265,6 +265,8 @@ function timelineToParts(entries) {
         return { ...entry.part };
       }
       if (entry.kind === "music") {
+        // 占位帧同理：只是过程状态，不落库。
+        if (entry.part.pending) return null;
         // 只留本地路径和元数据；音频字节不落 parts，重开时按 path 直接播。
         return { ...entry.part };
       }
@@ -493,7 +495,85 @@ const musicIndex = new Map();
   ///
   /// 后端下载到本地后一次性把 base64 推过来；下载失败时 `failed` 为 true、`data` 为空，
   /// 界面显示占位符。刻意不在 UI 里暴露 CDN 的签名地址。
+  /// 用户选了技能、消息刚发出去时，先在本地插一张占位卡片。
+  ///
+  /// 不等服务端：图片要 20 多秒才开始回推，音乐要一分多钟。这段空窗里
+  /// 界面上什么都没有，用户会以为没发出去。真内容到达后由
+  /// rememberImage / rememberMusic 认领这张卡片，就地换成真卡片。
+  let skillSlot = null;
+
+  function pushSkillPlaceholder(kind) {
+    if (finished || skillSlot) return;
+
+    const part =
+      kind === "image"
+        ? {
+            type: "image",
+            key: "__pending_image__",
+            data: "",
+            path: "",
+            name: "图片",
+            alt: "正在生成",
+            width: 0,
+            height: 0,
+            originWidth: 0,
+            originHeight: 0,
+            pending: true,
+            failed: false,
+            error: "",
+          }
+        : {
+            type: "music",
+            videoId: "",
+            title: "",
+            lyric: "",
+            cover: "",
+            path: "",
+            absPath: "",
+            duration: 0,
+            pending: true,
+            failed: false,
+            error: "",
+          };
+
+    const element = kind === "image" ? renderImagePart(part) : renderMusicPart(part);
+    closeReasoning();
+    settleText();
+    reasoningEntry = null;
+    hidePlaceholder();
+    content.append(element);
+    timeline.push({ kind, element, part });
+    skillSlot = { kind, element, part };
+  }
+
   function rememberImage(payload) {
+    // 第一张真图：吃掉本地占位，就地换掉，别再多插一张。
+    if (skillSlot?.kind === "image") {
+      const slot = skillSlot;
+      skillSlot = null;
+      Object.assign(slot.part, {
+        key: payload.key || slot.part.key,
+        data: payload.data || "",
+        path: payload.path || "",
+        width: payload.width || slot.part.width,
+        height: payload.height || slot.part.height,
+        originWidth: payload.originWidth || slot.part.originWidth,
+        originHeight: payload.originHeight || slot.part.originHeight,
+        pending: Boolean(payload.pending),
+        failed: Boolean(payload.failed),
+        error: payload.error || "",
+      });
+      const next = renderImagePart(slot.part);
+      slot.element.replaceWith(next);
+      slot.element = next;
+      const entry = timeline.find(
+        (item) => item.kind === "image" && item.part === slot.part,
+      );
+      if (entry) entry.element = next;
+      if (payload.key) imageIndex.set(payload.key, { element: next, part: slot.part });
+      return;
+    }
+
     const key = payload?.key || (payload?.data ? payload.data.slice(0, 32) : "");
     if (!key) return;
 
@@ -558,6 +638,34 @@ const musicIndex = new Map();
   /// 后端会在多个时间点推同一个 part：先是只有标题（占位）、再补歌词和封面、
   /// 最后带本地路径。所以 key 用歌名——首帧往往还没有 videoId。
   function rememberMusic(payload) {
+    // 第一首真歌：吃掉本地占位。之后同一首的多次推送走 musicIndex。
+    if (skillSlot?.kind === "music") {
+      const slot = skillSlot;
+      skillSlot = null;
+      Object.assign(slot.part, {
+        videoId: payload.videoId || "",
+        title: payload.title || "未命名",
+        lyric: payload.lyric || "",
+        cover: payload.cover || "",
+        path: payload.path || "",
+        absPath: payload.absPath || "",
+        duration: payload.duration || 0,
+        pending: Boolean(payload.pending),
+        failed: Boolean(payload.failed),
+        error: payload.error || "",
+      });
+      const next = renderMusicPart(slot.part);
+      slot.element.replaceWith(next);
+      slot.element = next;
+      const entry = timeline.find(
+        (item) => item.kind === "music" && item.part === slot.part,
+      );
+      if (entry) entry.element = next;
+      const slotKey = payload.title || payload.videoId;
+      if (slotKey) musicIndex.set(slotKey, { element: next, part: slot.part });
+      return;
+    }
+
     const key = payload?.title || payload?.videoId;
     if (!key) return;
 
@@ -743,6 +851,7 @@ const musicIndex = new Map();
 
       rememberCitations(sources);
     },
+    pushSkillPlaceholder,
     pushImage(payload) {
       if (finished) return;
 
