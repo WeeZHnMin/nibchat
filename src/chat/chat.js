@@ -669,7 +669,12 @@ const musicIndex = new Map();
 
   const queueRender = () => {
     if (finished || timer || frame) return;
-    const wait = Math.max(0, MIN_RENDER_INTERVAL - (performance.now() - lastRenderAt));
+    // 每帧都要把整段文本交给 marked.parse + DOMPurify，成本随长度线性上涨。
+    // 长文时适当拉长间隔：少刷几帧换流畅，比每 50ms 重解析一遍几千字更好。
+    const length = textEntry?.text.length ?? 0;
+    const interval =
+      length > 4_000 ? 110 : length > 2_000 ? 80 : MIN_RENDER_INTERVAL;
+    const wait = Math.max(0, interval - (performance.now() - lastRenderAt));
     if (wait > 0) {
       timer = window.setTimeout(() => {
         timer = 0;

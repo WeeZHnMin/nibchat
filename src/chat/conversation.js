@@ -3,7 +3,9 @@ import { listen } from "@tauri-apps/api/event";
 import { createAssistantStream } from "./chat";
 import { currentSkill } from "./skill-toggle";
 
-const DOUBAO_CHAR_DELAY_MS = 20;
+// 豆包 SSE 是整段推送，需要打字机把文字铺开才不显得突兀。
+// 10ms/字 ≈ 100 字/秒，肉眼已经跟不上；再快就只是在空转。
+const DOUBAO_CHAR_DELAY_MS = 10;
 
 export function createConversationRunner({
   history,
