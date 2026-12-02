@@ -10,6 +10,11 @@ const SKILLS = [
 
 const STORAGE_KEY = "nibchat.doubao.skill";
 
+let current = null;
+let buttonEl = null;
+let knownProtocol = null;
+let lastProtocol = null;
+
 function load() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -21,55 +26,57 @@ function load() {
   }
 }
 
-/// 当前选中的技能 type，null 表示普通对话。
-export function currentSkill() {
-  return load();
+function label() {
+  const found = SKILLS.find((item) => item.type === current);
+  return found ? found.label : "技能";
 }
 
-/// 调用方最后一次告诉我们的协议。`initSkillToggle` 依赖它判断要不要设默认值，
-/// 否则「先拿到配置、后初始化按钮」的顺序会把显示状态又覆盖回隐藏。
-let knownProtocol = null;
+function renderButton() {
+  if (!buttonEl) return;
+  buttonEl.textContent = label();
+  buttonEl.setAttribute("aria-pressed", String(current != null));
+  buttonEl.classList.toggle("is-open-mode", current != null);
+}
+
+function choose(type) {
+  current = type;
+  try {
+    if (type == null) localStorage.removeItem(STORAGE_KEY);
+    else localStorage.setItem(STORAGE_KEY, String(type));
+  } catch {
+    // localStorage 不可用时只影响「记住上次选择」，不影响本次会话。
+  }
+  renderButton();
+}
+
+/// 当前选中的技能 type，null 表示普通对话。
+export function currentSkill() {
+  return current;
+}
 
 /// 技能只有豆包链路支持。切到 OpenAI 协议时把按钮整个收起来，
 /// 让工具栏自然让位给「目录」——那里不该出现一个按了也没用的按钮。
+///
+/// 另外每次「进入豆包」都把技能清成「无技能」：上一次留下的音乐/图片
+/// 技能不该自动套到新的对话上，那会让用户莫名其妙收到一首歌。
+/// 只在协议真的发生变化时清，同协议内切模型不动它。
 export function syncSkillVisibility(protocol) {
   knownProtocol = protocol;
-  const button = document.querySelector("#skill-toggle");
-  if (!button) return;
-  button.hidden = protocol !== "doubao";
+  if (buttonEl) buttonEl.hidden = protocol !== "doubao";
+
+  if (protocol === "doubao" && lastProtocol !== "doubao") choose(null);
+  lastProtocol = protocol;
 }
 
 export function initSkillToggle() {
-  const button = document.querySelector("#skill-toggle");
-  if (!button) return;
+  buttonEl = document.querySelector("#skill-toggle");
+  if (!buttonEl) return;
 
-  let current = load();
-
-  function label() {
-    const found = SKILLS.find((item) => item.type === current);
-    return found ? found.label : "技能";
-  }
-
-  function render() {
-    button.textContent = label();
-    button.setAttribute("aria-pressed", String(current != null));
-    button.classList.toggle("is-open-mode", current != null);
-  }
-
-  function choose(type) {
-    current = type;
-    try {
-      if (type == null) localStorage.removeItem(STORAGE_KEY);
-      else localStorage.setItem(STORAGE_KEY, String(type));
-    } catch {
-      // localStorage 不可用时只影响"记住上次选择"，不影响本次会话。
-    }
-    render();
-  }
+  current = load();
 
   function openMenu() {
-    const rect = button.getBoundingClientRect();
-    button.setAttribute("aria-expanded", "true");
+    const rect = buttonEl.getBoundingClientRect();
+    buttonEl.setAttribute("aria-expanded", "true");
     const items = [{ label: "无技能", action: () => choose(null) }];
     for (const skill of SKILLS) {
       items.push({
@@ -82,21 +89,21 @@ export function initSkillToggle() {
     showContextMenu(rect.left, rect.top - 8, items, { placement: "above" });
     window.addEventListener(
       "pointerdown",
-      () => button.setAttribute("aria-expanded", "false"),
+      () => buttonEl.setAttribute("aria-expanded", "false"),
       { once: true },
     );
   }
 
-  button.addEventListener("click", () => {
-    if (button.getAttribute("aria-expanded") === "true") {
-      button.setAttribute("aria-expanded", "false");
+  buttonEl.addEventListener("click", () => {
+    if (buttonEl.getAttribute("aria-expanded") === "true") {
+      buttonEl.setAttribute("aria-expanded", "false");
       closeContextMenu();
       return;
     }
     openMenu();
   });
 
-  render();
+  renderButton();
   // 协议还没确定时先按 OpenAI 藏起来；拿到配置后 syncSkillVisibility 会纠正。
   if (knownProtocol == null) syncSkillVisibility("openai");
 }
