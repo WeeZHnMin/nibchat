@@ -148,6 +148,25 @@ export function renderImagePart(part) {
   const figure = document.createElement("figure");
   figure.className = "generated-image";
 
+  // 还在生成：按服务端给的宽高比先占住位置，图到了再原地换成真图。
+  if (part.pending) {
+    const pending = document.createElement("div");
+    pending.className = "image-placeholder is-pending";
+    const ratio = part.originWidth && part.originHeight
+      ? `${part.originWidth} / ${part.originHeight}`
+      : "16 / 9";
+    pending.style.aspectRatio = ratio;
+    const icon = document.createElement("span");
+    icon.className = "image-placeholder-icon";
+    icon.textContent = "🖼";
+    icon.setAttribute("aria-hidden", "true");
+    const text = document.createElement("span");
+    text.textContent = "正在生成图片…";
+    pending.append(icon, text);
+    figure.append(pending);
+    return figure;
+  }
+
   const url = partImageUrl(part);
   // 下载失败 / 没有本地数据：只给占位符。
   // 按约定 UI 里不放 CDN 链接，所以这里没有「打开链接」之类的退路可选。

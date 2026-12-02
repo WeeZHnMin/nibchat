@@ -609,6 +609,31 @@
   opacity: 0.55;
 }
 
+/* 还在生成：按服务端给的宽高比占位，避免图出来时页面跳一下 */
+.image-placeholder.is-pending {
+  min-height: 0;
+  border-style: solid;
+  border-color: #ececec;
+  background: linear-gradient(100deg, #f7f7f7 30%, #fdfdfd 50%, #f7f7f7 70%);
+  background-size: 300% 100%;
+  animation: image-pending-sheen 1.6s ease-in-out infinite;
+}
+
+@keyframes image-pending-sheen {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -100% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .image-placeholder.is-pending {
+    animation: none;
+  }
+}
+
 /* 生成歌曲的卡片 */
 .generated-music {
   display: flex;

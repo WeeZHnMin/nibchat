@@ -359,18 +359,25 @@ pub fn music_tracks(name: &str, data: &str) -> Vec<MusicTrack> {
 
 /// 豆包生成 / 编辑出来的图片（`block_type: 2074` 的 `creation_block`）。
 ///
-/// 生成分两段：先一个只有 `placeholder` 的 block（有宽高、没有 `key`），几十秒后才补上
-/// 真实的 `image.key` 与 `image_thumb.url`。所以「没有 key」等于还在生成，不是失败。
+/// 生成分两段：先一个只有 `placeholder` 的 block（有宽高、没有 `key`），
+/// 十几秒后才补上真实的 `image.key` 和下载地址。
+///
+/// 两段都往外发：第一段让前端先把占位卡片画出来（带上宽高比），第二段换成真图。
+/// 去重标识统一用 `creation.id`——它在两段里都一样，图还没出来时也有值。
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CreationImage {
-    /// TOS 永久对象键，同时充当去重标识。
-    pub key: String,
-    /// 带签名的缩略图地址。
+    /// 这次生成任务的 id，两段共用，拿它去重。
+    pub id: String,
+    /// TOS 永久对象键（落盘文件名用）。占位阶段为空。
+    pub file_key: String,
+    /// 已签名、可下载的地址。占位阶段为空。
     pub url: String,
     pub width: i64,
     pub height: i64,
     pub format: String,
+    /// 还在生成：只有尺寸，没有图。
+    pub pending: bool,
 }
 
 /// 从事件里捞出这次新出现的图片。
@@ -391,10 +398,30 @@ pub fn creation_images(name: &str, data: &str) -> Vec<CreationImage> {
                 continue;
             };
             for creation in creations {
+                let id = creation["id"].as_str().unwrap_or("");
+                if id.is_empty() {
+                    continue;
+                }
                 let image = &creation["image"];
                 let key = image["key"].as_str().unwrap_or("");
-                if key.is_empty() {
-                    // 生成中：只有 placeholder，跳过。
+
+                // 还没有图：先把尺寸交出去，前端据此画占位卡片。
+                if key.is_empty() || image["status"].as_i64().unwrap_or(0) < 2 {
+                    let placeholder = &image["placeholder"];
+                    let width = placeholder["width"].as_i64().unwrap_or(0);
+                    let height = placeholder["height"].as_i64().unwrap_or(0);
+                    if width <= 0 || height <= 0 {
+                        continue;
+                    }
+                    out.push(CreationImage {
+                        id: id.to_string(),
+                        file_key: String::new(),
+                        url: String::new(),
+                        width,
+                        height,
+                        format: "png".to_string(),
+                        pending: true,
+                    });
                     continue;
                 }
                 // 同一张图有多个变体，按质量降级取：
@@ -420,12 +447,14 @@ pub fn creation_images(name: &str, data: &str) -> Vec<CreationImage> {
                     continue;
                 };
                 out.push(CreationImage {
-                    key: key.to_string(),
+                    id: id.to_string(),
+                    file_key: key.to_string(),
                     url: url.to_string(),
                     width,
                     height,
                     // URL 模板后缀是 .png，`key` 却是 .jpeg；以模板为准。
                     format: "png".to_string(),
+                    pending: false,
                 });
             }
         }

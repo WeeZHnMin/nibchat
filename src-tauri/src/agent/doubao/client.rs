@@ -388,7 +388,8 @@ impl Chat {
             let images_before = acc.images.len();
             for event in parser.feed(&chunk) {
                 let mut music_out: Vec<sse::MusicTrack> = Vec::new();
-                for (is_reasoning, delta) in self.consume(&event, &mut acc, &mut music_out) {
+                let mut images_out: Vec<sse::CreationImage> = Vec::new();
+                for (is_reasoning, delta) in self.consume(&event, &mut acc, &mut music_out, &mut images_out) {
                     if is_reasoning {
                         on_reasoning(&delta);
                     } else {
@@ -397,6 +398,9 @@ impl Chat {
                 }
                 for track in &music_out {
                     on_music(track);
+                }
+                for image in &images_out {
+                    on_image(image);
                 }
             }
             // 图片在一批 chunk 消费完之后才推：acc.images 是去重后的累积列表，
@@ -414,7 +418,8 @@ impl Chat {
         if let Some(event) = parser.finish() {
             let images_before = acc.images.len();
             let mut music_out: Vec<sse::MusicTrack> = Vec::new();
-            for (is_reasoning, delta) in self.consume(&event, &mut acc, &mut music_out) {
+            let mut images_out: Vec<sse::CreationImage> = Vec::new();
+            for (is_reasoning, delta) in self.consume(&event, &mut acc, &mut music_out, &mut images_out) {
                 if is_reasoning {
                     on_reasoning(&delta);
                 } else {
@@ -476,6 +481,7 @@ impl Chat {
         event: &sse::Event,
         acc: &mut Acc,
         music_out: &mut Vec<sse::MusicTrack>,
+        images_out: &mut Vec<sse::CreationImage>,
     ) -> Vec<(bool, String)> {
         *acc.events.entry(event.name.clone()).or_insert(0) += 1;
         if std::env::var("NIBCHAT_DOUBAO_DEBUG").is_ok() {
@@ -525,9 +531,20 @@ impl Chat {
                     }
                 }
                 // 生成 / 编辑出来的图片。同一张图会被多个 patch 重复下发，按 key 去重。
+                // 同一张图会推两次：先占位（有尺寸、没图），再补真图。
+                // 后者要就地替换前者，前端才能从骨架切成图片。
                 for image in sse::creation_images(&event.name, &event.data) {
-                    if !acc.images.iter().any(|existing| existing.key == image.key) {
-                        acc.images.push(image);
+                    match acc.images.iter_mut().find(|item| item.id == image.id) {
+                        Some(existing) => {
+                            if existing.pending && !image.pending {
+                                *existing = image.clone();
+                                images_out.push(image);
+                            }
+                        }
+                        None => {
+                            acc.images.push(image.clone());
+                            images_out.push(image);
+                        }
                     }
                 }
                 // 生成的歌曲。字段分多帧到达，按歌名合并：非空才覆盖，

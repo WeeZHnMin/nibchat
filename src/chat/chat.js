@@ -258,6 +258,8 @@ function timelineToParts(entries) {
         return entry.sources.length ? { type: "citations", sources: entry.sources } : null;
       }
       if (entry.kind === "image") {
+        // 占位帧只是过程状态，别落库：重开历史时看到一张「正在生成」的卡片没意义。
+        if (entry.part.pending) return null;
         // 落到 parts 里的是快照：本地 base64（有的话）+ 远端地址都留着，
         // 这样重开历史时即使签名 URL 过期，data 还能显示。
         return { ...entry.part };
@@ -504,6 +506,7 @@ const musicIndex = new Map();
       existing.part.height = payload.height || existing.part.height;
       existing.part.originWidth = payload.originWidth || existing.part.originWidth;
       existing.part.originHeight = payload.originHeight || existing.part.originHeight;
+      existing.part.pending = Boolean(payload.pending);
       existing.part.failed = Boolean(payload.failed);
       existing.part.error = payload.error || "";
       const next = renderImagePart(existing.part);
@@ -533,6 +536,8 @@ const musicIndex = new Map();
       // 服务端声明的原图尺寸；比实际大说明我们只拿到了缩略图。
       originWidth: payload.originWidth || 0,
       originHeight: payload.originHeight || 0,
+      // 还在生成：先画占位卡片，图到了再原地替换。
+      pending: Boolean(payload.pending),
       failed: Boolean(payload.failed),
       error: payload.error || "",
     };

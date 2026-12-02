@@ -444,20 +444,22 @@ async fn run(
 #[serde(rename_all = "camelCase")]
 struct ImagePayload {
     stream_id: String,
-    /// TOS 对象键，前端拿它做去重。
+    /// 生成任务 id，前端拿它做去重（占位帧和真图共用）。
     key: String,
     /// 本地图片的 base64——**界面上的图只从这里渲染**。
     /// 下载失败时为空，前端据此显示占位符。
     data: String,
     /// 本地相对路径，留着给「打开本地文件」这类后续能力用。
     path: String,
-    /// 实际落盘的像素尺寸（真实值）。
+    /// 实际落盘的像素尺寸（真实值）。占位帧是服务端声明的尺寸。
     width: i64,
     height: i64,
     /// 服务端声明的原图尺寸。比 `width/height` 大就说明我们只拿到了缩略图。
     origin_width: i64,
     origin_height: i64,
     format: String,
+    /// 还在生成：只有尺寸，先让界面画出占位卡片。
+    pending: bool,
     /// 下载/落盘失败。
     failed: bool,
     error: String,
@@ -562,6 +564,28 @@ fn spawn_image_download(
     image: sse::CreationImage,
     pending: std::sync::Arc<std::sync::atomic::AtomicUsize>,
 ) {
+    // 占位帧：图还没出来，先把手上的尺寸推过去，界面据此画出占位卡片。
+    if image.pending {
+        let _ = app.emit(
+            "chat://image",
+            ImagePayload {
+                stream_id,
+                key: image.id,
+                data: String::new(),
+                path: String::new(),
+                width: image.width,
+                height: image.height,
+                origin_width: image.width,
+                origin_height: image.height,
+                format: image.format,
+                pending: true,
+                failed: false,
+                error: String::new(),
+            },
+        );
+        return;
+    }
+
     tauri::async_runtime::spawn(async move {
         let outcome = download_image(&app, &image).await;
         // 无论成败都要减计数，否则收尾会一直等到超时。
@@ -574,7 +598,7 @@ fn spawn_image_download(
                     .unwrap_or((image.width, image.height));
                 ImagePayload {
                     stream_id,
-                    key: image.key,
+                    key: image.id,
                     data,
                     path,
                     width,
@@ -582,6 +606,7 @@ fn spawn_image_download(
                     origin_width: image.width,
                     origin_height: image.height,
                     format: image.format,
+                    pending: false,
                     failed: false,
                     error: String::new(),
                 }
@@ -590,7 +615,7 @@ fn spawn_image_download(
                 eprintln!("[doubao] 图片下载失败，界面将显示占位：{error}");
                 ImagePayload {
                     stream_id,
-                    key: image.key,
+                    key: image.id,
                     data: String::new(),
                     path: String::new(),
                     width: 0,
@@ -598,6 +623,7 @@ fn spawn_image_download(
                     origin_width: image.width,
                     origin_height: image.height,
                     format: image.format,
+                    pending: false,
                     failed: true,
                     error,
                 }
@@ -634,7 +660,7 @@ async fn download_image(
 
     let root = app.state::<McpManager>().workspace();
     // 用 key 的尾段做文件名：同一张图不管下发几次，本地只有一份。
-    let tail = image.key.rsplit('/').next().unwrap_or("image");
+    let tail = image.file_key.rsplit('/').next().unwrap_or("image");
     let path = crate::tools::mcp::uploads::save(&root, &format!("doubao-{tail}"), &bytes)?;
     crate::tools::mcp::uploads::prune(&root, 50);
 
