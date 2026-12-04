@@ -149,7 +149,7 @@ export class TranslateView extends PanelView {
           </div>
           <div class="pane-foot">
             <span id="count">0 字</span>
-            <span>Ctrl+Enter 翻译</span>
+            <span>Enter 翻译 · Shift+Enter 换行</span>
           </div>
         </section>
 
@@ -174,7 +174,7 @@ export class TranslateView extends PanelView {
         <footer class="translate-footer">
           <button class="domain" id="domain">领域：通用 ▾</button>
           <span class="translate-spacer"></span>
-          <button class="primary" id="go" disabled>翻译 <kbd>Ctrl ↵</kbd></button>
+          <button class="primary" id="go" disabled>翻译 <kbd>↵</kbd></button>
         </footer>
       </div>
     `;
@@ -297,7 +297,16 @@ export class TranslateView extends PanelView {
     this.element.querySelector("#redo").addEventListener("click", () => void this.#translate());
     dom.go.addEventListener("click", () => void this.#translate());
 
-    // Ctrl+Enter 只在视图打开时生效，否则会和聊天界面的快捷键打架。
+    // 原文框里 Enter 直接翻译，Shift+Enter 才是换行。
+    // isComposing 必须挡掉：中文输入法选词时的回车不能当成提交。
+    dom.source.addEventListener("keydown", (event) => {
+      if (event.key !== "Enter" || event.shiftKey || event.ctrlKey) return;
+      if (event.isComposing || event.keyCode === 229) return;
+      event.preventDefault();
+      void this.#translate();
+    });
+
+    // Ctrl+Enter 仍然可用，给习惯旧键位的人留一条路。
     document.addEventListener("keydown", (event) => {
       if (!this.isOpen) return;
       if (event.ctrlKey && event.key === "Enter") {
@@ -405,7 +414,7 @@ export class TranslateView extends PanelView {
       this.#setOutput([`翻译失败：${error}`], null);
     } finally {
       this.#state.translating = false;
-      dom.go.innerHTML = "翻译 <kbd>Ctrl ↵</kbd>";
+      dom.go.innerHTML = "翻译 <kbd>↵</kbd>";
       this.#refresh();
     }
   }
