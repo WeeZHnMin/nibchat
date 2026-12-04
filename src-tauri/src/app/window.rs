@@ -28,6 +28,12 @@ pub fn toggle_main_window(window: &WebviewWindow) {
     }
 }
 
+/// 把窗口收进系统托盘（关闭按钮和 ESC 都走这条路）。
+#[tauri::command]
+pub fn hide_to_tray(window: tauri::Window) -> Result<(), String> {
+    window.hide().map_err(|error| error.to_string())
+}
+
 #[tauri::command]
 pub fn minimize_window(window: tauri::Window) -> Result<(), String> {
     window.minimize().map_err(|error| error.to_string())

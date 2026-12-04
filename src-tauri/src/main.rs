@@ -33,6 +33,7 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            app::window::hide_to_tray,
             app::window::minimize_window,
             app::window::toggle_always_on_top,
             app::shortcuts::get_shortcuts,

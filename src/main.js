@@ -121,7 +121,8 @@ manager.setBaseline(
         composer.focus();
         return true;
       }
-      if (window.__TAURI_INTERNALS__) void invoke("minimize_window");
+      // 藏到托盘，而不是最小化到任务栏——和关闭按钮的处理保持一致。
+      if (window.__TAURI_INTERNALS__) void invoke("hide_to_tray");
       return true;
     },
   }),
