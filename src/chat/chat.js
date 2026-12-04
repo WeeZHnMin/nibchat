@@ -1,6 +1,6 @@
 import { copyText } from "../ui/clipboard";
 import { showContextMenu } from "../ui/context-menu";
-import { renderMarkdown } from "../render/markdown";
+import { renderMarkdown, renderPlainWithMath } from "../render/markdown";
 import { renderCitationsPart, renderFilePart, renderFolderPart, renderImagePart, renderMusicPart } from "../render/media";
 
 function getConversation() {
@@ -125,7 +125,8 @@ function renderPart(part, role) {
     if (role === "user") {
       const text = document.createElement("div");
       text.className = "user-message-text";
-      text.textContent = part.text || "";
+      // 用户消息不按 Markdown 解释，但他手打的公式要能看见效果。
+      text.append(renderPlainWithMath(part.text || ""));
       return text;
     }
     return renderMarkdown(part.text);

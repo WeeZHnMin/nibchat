@@ -2,6 +2,7 @@ import { marked } from "marked";
 import markedKatex from "marked-katex-extension";
 import DOMPurify from "dompurify";
 import hljs from "highlight.js/lib/common";
+import katex from "katex";
 import { openResource, safeResourceUrl, showImagePreview } from "./media";
 
 marked.use(markedKatex({ throwOnError: false }));
@@ -183,6 +184,38 @@ function installMathCopy() {
     event.clipboardData.setData("text/plain", display ? `$$${tex}$$` : `$${tex}$`);
     event.preventDefault();
   });
+}
+
+/// 用户消息用：只把公式渲染出来，其余保持纯文本。
+///
+/// 用户输入不该按 Markdown 解释（`#`、`*` 会莫名其妙变成标题和列表），
+/// 但他手打的 LaTeX 确实希望看到效果，所以单独走一遍数学替换。
+export function renderPlainWithMath(text = "") {
+  const container = document.createElement("div");
+  const source = promoteMultilineMath(String(text));
+  const pattern = /\$\$([\s\S]+?)\$\$|\$([^$\n]+?)\$/g;
+
+  let last = 0;
+  let match;
+  while ((match = pattern.exec(source))) {
+    if (match.index > last) {
+      container.append(document.createTextNode(source.slice(last, match.index)));
+    }
+    const body = (match[1] ?? match[2]).trim();
+    const displayMode = match[1] !== undefined;
+    const holder = document.createElement("span");
+    try {
+      holder.innerHTML = katex.renderToString(body, { throwOnError: false, displayMode });
+    } catch {
+      holder.textContent = match[0];
+    }
+    container.append(holder);
+    last = pattern.lastIndex;
+  }
+  if (last < source.length) {
+    container.append(document.createTextNode(source.slice(last)));
+  }
+  return container;
 }
 
 export function renderMarkdown(text = "", { enhance = true } = {}) {
