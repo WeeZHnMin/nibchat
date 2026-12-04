@@ -83,6 +83,15 @@ pub(crate) async fn ask_doubao(app: &AppHandle, prompt: &str) -> Result<String, 
 }
 
 pub(crate) async fn ask_openai(app: &AppHandle, prompt: &str) -> Result<String, String> {
+    ask_openai_with_model(app, prompt, None).await
+}
+
+/// 允许调用方临时指定模型名（翻译页有自己的模型选择）。
+pub(crate) async fn ask_openai_with_model(
+    app: &AppHandle,
+    prompt: &str,
+    model: Option<&str>,
+) -> Result<String, String> {
     let config = models::snapshot(app)?;
     if config.api_key.is_empty() {
         return Err("还没配置 API Key".into());
@@ -90,7 +99,7 @@ pub(crate) async fn ask_openai(app: &AppHandle, prompt: &str) -> Result<String, 
     crate::agent::doubao::util::install_crypto_provider();
 
     let body = json!({
-        "model": config.model,
+        "model": model.unwrap_or(&config.model),
         "messages": [{ "role": "user", "content": prompt }],
         "stream": false,
         // 不设 max_tokens：deepseek-v4.1-flash 这类模型会先花额度推理，

@@ -208,6 +208,35 @@ impl Chat {
         }
     }
 
+    /// 带附件的非流式发送（翻译用）。不重试：翻译是用户主动点的，
+    /// 失败了让他再点一次比悄悄重发两条更清楚。
+    pub async fn send_with_attachments(
+        &mut self,
+        text: &str,
+        mode: Mode,
+        attachments: &UploadBatch,
+    ) -> Result<Outcome, String> {
+        let mut sink = |_chunk: &str| {};
+        let mut think = |_chunk: &str| {};
+        let mut cites = |_list: &[sse::Citation]| {};
+        let mut images = |_image: &sse::CreationImage| {};
+        let mut music = |_track: &sse::MusicTrack| {};
+        self.send_once(
+            text,
+            mode,
+            attachments,
+            &|| true,
+            &mut sink,
+            &mut think,
+            &mut cites,
+            &mut images,
+            &mut music,
+            None,
+            None,
+        )
+        .await
+    }
+
     // 只有「一个字都没收到」才刷新 token 重试，否则会在会话里留下两条消息。
     pub async fn send(&mut self, text: &str, mode: Mode) -> Result<Outcome, String> {
         let empty = UploadBatch::default();

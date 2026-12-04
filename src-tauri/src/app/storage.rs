@@ -15,6 +15,26 @@ pub struct Conversation {
     doubao_mode: Option<String>,
 }
 
+/// 一条翻译记录。图片只留张数——data URL 太大，存进去数据库会爆炸，
+/// 而且重放一张几 MB 的图也没人真的需要。
+#[derive(Clone, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TranslationEntry {
+    #[serde(default)]
+    pub id: String,
+    pub source_lang: String,
+    pub target_lang: String,
+    pub domain: String,
+    pub input: String,
+    #[serde(default)]
+    pub image_count: i64,
+    pub output: String,
+    pub phonetic: Option<String>,
+    pub engine: String,
+    #[serde(default)]
+    pub created_at: i64,
+}
+
 #[derive(Clone, serde::Serialize)]
 pub struct StoredMessage {
     pub id: String,
@@ -40,7 +60,7 @@ fn database_path(app: &AppHandle) -> Result<PathBuf, String> {
 }
 
 // 迁移只加表/加列，保证旧版本打开新库也能正常跑。
-const SCHEMA_VERSION: i64 = 4;
+const SCHEMA_VERSION: i64 = 5;
 
 fn migrate(connection: &Connection) -> Result<(), String> {
     let version: i64 = connection
@@ -95,6 +115,30 @@ fn migrate(connection: &Connection) -> Result<(), String> {
             .execute_batch(
                 "ALTER TABLE provider_sessions ADD COLUMN tools_introduced INTEGER NOT NULL DEFAULT 0;
                  PRAGMA user_version = 4;",
+            )
+            .map_err(|error| error.to_string())?;
+    }
+
+    // 翻译记录。图片只存张数不存内容——一张 data URL 动辄几 MB，
+    // 而且真正的图还在用户自己的剪贴板/文件里，重放的意义不大。
+    if version < 5 {
+        connection
+            .execute_batch(
+                "CREATE TABLE IF NOT EXISTS translate_history (
+                     id TEXT PRIMARY KEY,
+                     source_lang TEXT NOT NULL,
+                     target_lang TEXT NOT NULL,
+                     domain TEXT NOT NULL,
+                     input TEXT NOT NULL,
+                     image_count INTEGER NOT NULL DEFAULT 0,
+                     output TEXT NOT NULL,
+                     phonetic TEXT,
+                     engine TEXT NOT NULL,
+                     created_at INTEGER NOT NULL
+                 );
+                 CREATE INDEX IF NOT EXISTS idx_translate_history_created
+                     ON translate_history(created_at DESC);
+                 PRAGMA user_version = 5;",
             )
             .map_err(|error| error.to_string())?;
     }
@@ -326,6 +370,63 @@ impl Storage {
             )
             .map_err(|error| error.to_string())?;
         Ok(())
+    }
+
+    /// 记一条翻译。图片只存张数，不存 data URL。
+    pub fn save_translation(&self, entry: &TranslationEntry) -> Result<(), String> {
+        self.connection
+            .lock()
+            .map_err(|error| error.to_string())?
+            .execute(
+                "INSERT INTO translate_history
+                   (id, source_lang, target_lang, domain, input, image_count, output, phonetic, engine, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                params![
+                    entry.id,
+                    entry.source_lang,
+                    entry.target_lang,
+                    entry.domain,
+                    entry.input,
+                    entry.image_count,
+                    entry.output,
+                    entry.phonetic,
+                    entry.engine,
+                    entry.created_at
+                ],
+            )
+            .map_err(|error| error.to_string())?;
+        Ok(())
+    }
+
+    pub fn translations(&self, limit: i64) -> Result<Vec<TranslationEntry>, String> {
+        let connection = self.connection.lock().map_err(|error| error.to_string())?;
+        let mut statement = connection
+            .prepare(
+                "SELECT id, source_lang, target_lang, domain, input, image_count,
+                        output, phonetic, engine, created_at
+                 FROM translate_history
+                 ORDER BY created_at DESC
+                 LIMIT ?1",
+            )
+            .map_err(|error| error.to_string())?;
+        let rows = statement
+            .query_map(params![limit], |row| {
+                Ok(TranslationEntry {
+                    id: row.get(0)?,
+                    source_lang: row.get(1)?,
+                    target_lang: row.get(2)?,
+                    domain: row.get(3)?,
+                    input: row.get(4)?,
+                    image_count: row.get(5)?,
+                    output: row.get(6)?,
+                    phonetic: row.get(7)?,
+                    engine: row.get(8)?,
+                    created_at: row.get(9)?,
+                })
+            })
+            .map_err(|error| error.to_string())?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|error| error.to_string())
     }
 
     pub fn messages(&self, conversation_id: &str) -> Result<Vec<StoredMessage>, String> {

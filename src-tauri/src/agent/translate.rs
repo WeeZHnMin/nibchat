@@ -3,7 +3,8 @@
 use tauri::AppHandle;
 
 use crate::agent::models::{self, Protocol};
-use crate::agent::title::{ask_doubao, ask_openai};
+use crate::agent::title::{ask_doubao, ask_openai_with_model};
+use crate::app::translate_config;
 
 fn language_name(code: &str) -> &str {
     match code {
@@ -77,30 +78,16 @@ fn split_phonetic(raw: &str) -> (String, Option<String>) {
 /// 就是借当前协议的那个模型，所以这里如实报出协议和模型名。
 #[tauri::command]
 pub fn translate_engine(app: AppHandle) -> serde_json::Value {
-    match models::protocol(&app) {
-        Protocol::Doubao => {
-            let config = models::doubao_config(&app);
-            let mode = if config.mode == "expert" { "专家" } else { "快速" };
-            serde_json::json!({
-                "protocol": "doubao",
-                "label": format!("豆包 · {mode}"),
-            })
-        }
-        Protocol::OpenAi => {
-            let model = models::snapshot(&app)
-                .map(|config| config.model)
-                .unwrap_or_default();
-            let label = if model.is_empty() {
-                "OpenAI 协议".to_string()
-            } else {
-                model
-            };
-            serde_json::json!({
-                "protocol": "openai",
-                "label": label,
-            })
-        }
-    }
+    // 翻译和聊天是两份独立的模型配置，这里只看翻译自己的那份。
+    let config = translate_config::load(&app);
+    let protocol = match config.effective_protocol(&app) {
+        Protocol::Doubao => "doubao",
+        Protocol::OpenAi => "openai",
+    };
+    serde_json::json!({
+        "protocol": protocol,
+        "label": config.label(&app),
+    })
 }
 
 /// 译文 + 可选音标。整句翻译时 phonetic 是 None。
@@ -109,6 +96,118 @@ pub fn translate_engine(app: AppHandle) -> serde_json::Value {
 pub struct TranslateResult {
     pub text: String,
     pub phonetic: Option<String>,
+}
+
+/// 把前端传来的 data URL 拆成 (mime, 字节)。
+fn decode_data_url(data: &str) -> Option<(String, Vec<u8>)> {
+    use base64::Engine;
+    let rest = data.strip_prefix("data:")?;
+    let (meta, payload) = rest.split_once(',')?;
+    let mime = meta.split(';').next().unwrap_or("image/png").to_string();
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(payload.trim())
+        .ok()?;
+    if bytes.is_empty() {
+        return None;
+    }
+    Some((mime, bytes))
+}
+
+/// 豆包侧：先把图片上传拿到 uri/identifier，再作为 attachment_block 发出去。
+async fn ask_doubao_images(
+    app: &AppHandle,
+    prompt: &str,
+    images: &[String],
+) -> Result<String, String> {
+    use crate::agent::doubao::body::Mode;
+    use crate::agent::doubao::client::Chat;
+    use crate::agent::doubao::upload::Attachment;
+
+    if images.is_empty() {
+        return ask_doubao(app, prompt).await;
+    }
+
+    let mut chat = Chat::open_from_app(app)?;
+    let attachments: Vec<Attachment> = images
+        .iter()
+        .enumerate()
+        .filter_map(|(index, data)| {
+            let (mime, bytes) = decode_data_url(data)?;
+            // mime 的 subtype 基本就是扩展名，唯独 jpeg 要写成 jpg。
+            let subtype = mime.rsplit('/').next().unwrap_or("png");
+            let extension = if subtype == "jpeg" { "jpg" } else { subtype };
+            Some(Attachment {
+                name: format!("translate-{index}.{extension}"),
+                bytes,
+            })
+        })
+        .collect();
+
+    let batch = chat.upload(&attachments).await?;
+    let outcome = chat
+        .send_with_attachments(prompt, Mode::Fast, &batch)
+        .await?;
+    Ok(outcome.text)
+}
+
+/// OpenAI 协议侧：content 用数组，文字和 image_url 混排。
+/// 模型认不认图是它自己的事——不认的话它会回一句「看不到图片」，
+/// 那句话照样返回给用户，不要在这里提前拦掉。
+async fn ask_openai_images(
+    app: &AppHandle,
+    prompt: &str,
+    model: &str,
+    images: &[String],
+) -> Result<String, String> {
+    let config = models::snapshot(app)?;
+    if config.api_key.is_empty() {
+        return Err("还没配置 API Key".into());
+    }
+    crate::agent::doubao::util::install_crypto_provider();
+
+    let mut content = vec![serde_json::json!({ "type": "text", "text": prompt })];
+    for data in images {
+        content.push(serde_json::json!({
+            "type": "image_url",
+            "image_url": { "url": data },
+        }));
+    }
+
+    let body = serde_json::json!({
+        "model": model,
+        "messages": [{ "role": "user", "content": content }],
+        "stream": false,
+    });
+
+    let response = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(120))
+        .build()
+        .map_err(|error| error.to_string())?
+        .post(format!(
+            "{}/chat/completions",
+            config.base_url.trim_end_matches('/')
+        ))
+        .bearer_auth(&config.api_key)
+        .json(&body)
+        .send()
+        .await
+        .map_err(|error| format!("请求失败：{error}"))?;
+
+    if !response.status().is_success() {
+        let status = response.status();
+        let detail = response.text().await.unwrap_or_default();
+        return Err(format!(
+            "接口返回 {status}：{}",
+            detail.chars().take(300).collect::<String>()
+        ));
+    }
+
+    let value: serde_json::Value = response.json().await.map_err(|error| error.to_string())?;
+    let text = value["choices"][0]["message"]["content"]
+        .as_str()
+        .unwrap_or("")
+        .to_string();
+    Ok(text)
 }
 
 /// 走当前会话所用协议的模型。和生成标题共用同一套调用，
@@ -121,16 +220,28 @@ pub async fn translate_text(
     target: String,
     domain: String,
     terms: String,
+    images: Option<Vec<String>>,
 ) -> Result<TranslateResult, String> {
     let content = text.trim();
-    if content.is_empty() {
+    let images = images.unwrap_or_default();
+    if content.is_empty() && images.is_empty() {
         return Err("没有要翻译的内容".into());
     }
 
-    let prompt = build_prompt(content, &source, &target, &domain, &terms);
-    let raw = match models::protocol(&app) {
-        Protocol::Doubao => ask_doubao(&app, &prompt).await?,
-        Protocol::OpenAi => ask_openai(&app, &prompt).await?,
+    let base = build_prompt(content, &source, &target, &domain, &terms);
+    let prompt = if images.is_empty() {
+        base
+    } else {
+        format!("{base}\n图里如果有文字，直接翻译图里的文字。")
+    };
+
+    let config = translate_config::load(&app);
+    let raw = match config.effective_protocol(&app) {
+        Protocol::Doubao => ask_doubao_images(&app, &prompt, &images).await?,
+        Protocol::OpenAi => {
+            let model = config.effective_model(&app);
+            ask_openai_images(&app, &prompt, &model, &images).await?
+        }
     };
 
     let trimmed = raw.trim().trim_matches('"').trim();
@@ -142,8 +253,45 @@ pub async fn translate_text(
     if body.trim().is_empty() {
         return Err("模型没有返回内容".into());
     }
+
+    // 落库。失败不影响这次翻译的结果——用户要的是译文，不是历史记录。
+    let entry = crate::app::storage::TranslationEntry {
+        id: uuid::Uuid::new_v4().to_string(),
+        source_lang: source.clone(),
+        target_lang: target.clone(),
+        domain: domain.clone(),
+        input: content.to_string(),
+        image_count: images.len() as i64,
+        output: body.clone(),
+        phonetic: phonetic.clone(),
+        engine: config.label(&app),
+        created_at: std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|elapsed| elapsed.as_millis() as i64)
+            .unwrap_or_default(),
+    };
+    {
+        use tauri::Manager;
+        if let Some(storage) = app.try_state::<crate::app::storage::Storage>() {
+            let _ = storage.save_translation(&entry);
+        }
+    }
+
     Ok(TranslateResult {
         text: body,
         phonetic,
     })
+}
+
+/// 翻译历史，最近的在前。
+#[tauri::command]
+pub fn list_translations(
+    app: AppHandle,
+    limit: Option<i64>,
+) -> Result<Vec<crate::app::storage::TranslationEntry>, String> {
+    use tauri::Manager;
+    let storage = app
+        .try_state::<crate::app::storage::Storage>()
+        .ok_or("存储还没初始化")?;
+    storage.translations(limit.unwrap_or(100).clamp(1, 500))
 }
