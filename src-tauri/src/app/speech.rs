@@ -1,30 +1,55 @@
 //! 用系统语音包朗读文本。
 //!
-//! WebView2 里的 `speechSynthesis` 在这个项目上拿不到任何声音——
-//! `getVoices()` 返回空数组，Chromium 那套 TTS 通道和 Windows 自己的
-//! 语音包是两回事。所以改走 SAPI（`tts` crate 就是对它的封装），
-//! 系统装了什么语音就用什么。
+//! 走过两版弯路，结论记在这里，免得以后又想改回去：
+//!
+//! 1. WebView2 的 `speechSynthesis` 在这台机器上 `getVoices()` 返回空数组。
+//!    Chromium 那套 TTS 通道和 Windows 的语音包是两回事，所以前端不能自己念。
+//! 2. 改用 `tts` crate（SAPI 的封装）之后中文能读、英文读不了。查日志发现
+//!    它枚举到的语音只有三个中文的（Huihui / Yaoyao / Kangkang），
+//!    系统里明明还装着 `Microsoft Zira Desktop [en-US]`，它看不见。
+//!
+//! 所以现在直接让 PowerShell 的 `System.Speech` 去念——它能看到全部语音。
+//! 脚本里用户文本走环境变量传，不拼进命令行，免得引号或特殊字符把脚本截断。
 
 use tauri::AppHandle;
 
-/// 按语言前缀挑一个系统语音，挑不到就用默认的。
 #[cfg(windows)]
-fn pick_voice(engine: &mut tts::Tts, lang: &str) -> Option<()> {
-    let want = lang.split(['-', '_']).next().unwrap_or(lang).to_lowercase();
-    if want.is_empty() {
-        return None;
-    }
-    let voices = engine.voices().ok()?;
-    let voice = voices
-        .into_iter()
-        .find(|item| item.language().to_lowercase().starts_with(&want))?;
-    engine.set_voice(&voice).ok()?;
-    Some(())
-}
+fn say(text: &str, lang: &str) -> Result<(), String> {
+    // 按语言前缀挑语音；挑不到就让系统用默认的。
+    let prefix = lang
+        .split(['-', '_'])
+        .next()
+        .unwrap_or(lang)
+        .to_lowercase()
+        .replace('\'', "");
 
-#[cfg(not(windows))]
-fn pick_voice(_engine: &mut (), _lang: &str) -> Option<()> {
-    None
+    let script = format!(
+        "Add-Type -AssemblyName System.Speech | Out-Null; \
+         $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; \
+         $v = $s.GetInstalledVoices() | Where-Object {{ $_.Enabled -and $_.VoiceInfo.Culture.Name -like '{prefix}*' }} | Select-Object -First 1; \
+         if ($v) {{ $s.SelectVoice($v.VoiceInfo.Name) }}; \
+         $s.Speak($env:NIBCHAT_SPEAK_TEXT); \
+         $s.Dispose()"
+    );
+
+    let mut command = std::process::Command::new("powershell");
+    command
+        .args(["-NoProfile", "-NonInteractive", "-Command", &script])
+        .env("NIBCHAT_SPEAK_TEXT", text);
+
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+
+    let status = command.status().map_err(|error| error.to_string())?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!("朗读进程返回 {status}"))
+    }
 }
 
 #[tauri::command]
@@ -36,18 +61,10 @@ pub async fn speak_text(_app: AppHandle, text: String, lang: String) -> Result<(
 
     #[cfg(windows)]
     {
-        // SAPI 的初始化和朗读都是阻塞的，放后台线程，别卡住 UI。
-        tauri::async_runtime::spawn_blocking(move || {
-            let mut engine = tts::Tts::default().map_err(|error| error.to_string())?;
-            pick_voice(&mut engine, &lang);
-            // false = 不打断正在读的内容。连点几次就是排队读，不会互相掐。
-            engine
-                .speak(content, false)
-                .map(|_utterance| ())
-                .map_err(|error| error.to_string())
-        })
-        .await
-        .map_err(|error| error.to_string())?
+        // PowerShell 启动 + 朗读都是阻塞的，放后台线程，别卡住 UI。
+        tauri::async_runtime::spawn_blocking(move || say(&content, &lang))
+            .await
+            .map_err(|error| error.to_string())?
     }
 
     #[cfg(not(windows))]
