@@ -27,3 +27,6 @@ uploads/
 
 # 页面预览截图（临时）
 /site-*.png
+
+# 调试 release.yml 时的临时副本，不进版本库
+.github/workflows/bisect-*.yml
