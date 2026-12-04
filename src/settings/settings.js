@@ -17,7 +17,9 @@ export class SettingsView extends PanelView {
     const elements = Object.fromEntries(buttons.map((item) => [item.dataset.action, item]));
     this.#group = new ShortcutGroup({
       elements,
-      config: { toggle: "Alt+Shift+L", newChat: "Alt+Shift+N", history: "Alt+Shift+H" },
+      // 别在这里编造默认值：后端读盘要一次异步往返，先填"未设置"更诚实，
+      // 否则界面会先闪出一组并不存在的快捷键，看起来像是被重置了。
+      config: { toggle: "", newChat: "", history: "" },
       onApply: (next) => this.#applyShortcuts(next),
       onRecordingChange: (recording) => this.#setRecording(recording),
     });
@@ -25,7 +27,10 @@ export class SettingsView extends PanelView {
     document.querySelector("#settings-back").addEventListener("click", () => this.manager.close(this));
     void invoke("get_shortcuts")
       .then((saved) => this.#group.apply(saved))
-      .catch((error) => console.error("Unable to load shortcuts:", error));
+      .catch((error) => {
+        this.#errorLabel.textContent = `读取快捷键失败：${error}`;
+        this.#errorLabel.hidden = false;
+      });
 
     this.#autostartToggle = document.querySelector("#autostart-toggle");
     this.#autostartError = document.querySelector("#autostart-error");
