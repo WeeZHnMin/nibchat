@@ -177,6 +177,14 @@ export class HistoryView extends PanelView {
     });
   }
 
+  /// 模型生成好标题后回填：更新本地列表 + 顶栏，再刷新一次历史面板。
+  applyTitle(conversationId, title) {
+    const row = this.#conversations.find((item) => item.id === conversationId);
+    if (row) row.title = title;
+    if (this.#currentId === conversationId) this.#syncTitle();
+    void this.refresh();
+  }
+
   async #ensureConversation(message, pinnedId) {
     if (pinnedId) return pinnedId;
     return this.#createConversation(message);

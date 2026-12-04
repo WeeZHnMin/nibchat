@@ -70,6 +70,7 @@ fn main() {
             agent::permissions::respond_approval,
             agent::permissions::get_permission_state,
             agent::permissions::set_approval_mode,
+            agent::title::generate_conversation_title,
             app::clipboard::clipboard_has_image,
             app::clipboard::read_clipboard_image,
             app::clipboard::read_clipboard_text,

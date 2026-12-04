@@ -315,6 +315,19 @@ impl Storage {
         Ok(message)
     }
 
+    /// 只改标题，不动 `updated_at`——生成标题不该让会话在列表里跳到最前。
+    pub fn set_conversation_title(&self, conversation_id: &str, title: &str) -> Result<(), String> {
+        self.connection
+            .lock()
+            .map_err(|error| error.to_string())?
+            .execute(
+                "UPDATE conversations SET title = ?1 WHERE id = ?2",
+                params![title, conversation_id],
+            )
+            .map_err(|error| error.to_string())?;
+        Ok(())
+    }
+
     pub fn messages(&self, conversation_id: &str) -> Result<Vec<StoredMessage>, String> {
         let connection = self.connection.lock().map_err(|error| error.to_string())?;
         let mut statement = connection

@@ -74,6 +74,10 @@ const runner = createConversationRunner({
   onBusyChange: (busy) => composer.setBusy(busy),
 
   onRunningChange: () => void history.refresh(),
+
+  // 第三轮回复后模型会回填一个正式标题，这里把它同步到历史列表和顶栏。
+  onTitleReady: (conversationId, title) => history.applyTitle(conversationId, title),
+
   onPendingSettled: (entries) => {
     for (const entry of entries) {
       entry.rendered?.markUndelivered?.((text) => void sendText(text));

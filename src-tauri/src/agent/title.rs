@@ -1,0 +1,161 @@
+//! 用当前协议的模型给会话起一个短标题。
+
+use serde_json::json;
+use tauri::{AppHandle, Manager};
+
+use crate::agent::doubao::body::Mode;
+use crate::agent::doubao::client::Chat;
+use crate::agent::models;
+use crate::app::storage::{Storage, StoredMessage};
+
+/// 标题最多这么长，超了硬截。
+const MAX_CHARS: usize = 18;
+/// 喂给模型的对话摘要上限，避免把整段历史都发过去。
+const MAX_DIGEST_CHARS: usize = 1200;
+
+const PROMPT_HEAD: &str = "下面是一段对话记录。请用不超过 12 个汉字给它起一个标题，\
+只输出标题本身，不要引号、不要句号、不要解释。\n\n";
+
+fn part_text(part: &serde_json::Value) -> String {
+    if part.get("type").and_then(|v| v.as_str()) != Some("markdown")
+        && part.get("type").and_then(|v| v.as_str()) != Some("text")
+    {
+        return String::new();
+    }
+    part.get("text")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_string()
+}
+
+fn digest(messages: &[StoredMessage]) -> String {
+    let mut out = String::new();
+    for message in messages {
+        let parts = message.parts.as_array().cloned().unwrap_or_default();
+        let text = parts
+            .iter()
+            .map(part_text)
+            .filter(|t| !t.is_empty())
+            .collect::<Vec<_>>()
+            .join(" ");
+        if text.is_empty() {
+            continue;
+        }
+        let role = if message.role == "user" { "用户" } else { "助手" };
+        out.push_str(role);
+        out.push_str("：");
+        out.push_str(&text);
+        out.push('\n');
+        if out.chars().count() > MAX_DIGEST_CHARS {
+            break;
+        }
+    }
+    out
+}
+
+/// 模型经常带着引号、书名号，或者多写一句「标题：xxx」，这里统一收拾掉。
+fn clean(raw: &str) -> String {
+    let line = raw
+        .lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty())
+        .unwrap_or("");
+    let stripped = line
+        .trim_start_matches(|c: char| c == '#' || c.is_whitespace())
+        .trim_start_matches("标题：")
+        .trim_start_matches("标题:")
+        .trim_matches(|c: char| {
+            matches!(
+                c,
+                '"' | '\'' | '`' | '「' | '」' | '『' | '』' | '《' | '》' | '“' | '”' | '。' | '.'
+            )
+        })
+        .trim();
+    stripped.chars().take(MAX_CHARS).collect()
+}
+
+async fn ask_doubao(app: &AppHandle, prompt: &str) -> Result<String, String> {
+    // 单开一个 Chat，不碰用户当前那段会话。代价是豆包那边会多出一条独立对话。
+    let mut chat = Chat::open_from_app(app)?;
+    let outcome = chat.send(prompt, Mode::Fast).await?;
+    Ok(outcome.text)
+}
+
+async fn ask_openai(app: &AppHandle, prompt: &str) -> Result<String, String> {
+    let config = models::snapshot(app)?;
+    if config.api_key.is_empty() {
+        return Err("还没配置 API Key".into());
+    }
+    crate::agent::doubao::util::install_crypto_provider();
+
+    let body = json!({
+        "model": config.model,
+        "messages": [{ "role": "user", "content": prompt }],
+        "stream": false,
+        "max_tokens": 48,
+    });
+    let response = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(30))
+        .build()
+        .map_err(|error| error.to_string())?
+        .post(format!("{}/chat/completions", config.base_url.trim_end_matches('/')))
+        .bearer_auth(&config.api_key)
+        .json(&body)
+        .send()
+        .await
+        .map_err(|error| format!("请求失败：{error}"))?;
+
+    if !response.status().is_success() {
+        let status = response.status();
+        let detail = response.text().await.unwrap_or_default();
+        return Err(format!("接口返回 {status}：{}", detail.chars().take(200).collect::<String>()));
+    }
+    let value: serde_json::Value = response.json().await.map_err(|error| error.to_string())?;
+    let text = value["choices"][0]["message"]["content"]
+        .as_str()
+        .unwrap_or("")
+        .to_string();
+    Ok(text)
+}
+
+/// 生成标题并落库。失败时返回错误，调用方自行决定要不要提示用户。
+pub async fn generate(app: &AppHandle, conversation_id: &str) -> Result<String, String> {
+    let stored = {
+        let storage = app.state::<Storage>();
+        storage.messages(conversation_id)?
+    };
+    let content = digest(&stored);
+    if content.is_empty() {
+        return Err("会话里没有可用来起标题的内容".into());
+    }
+
+    let protocol = app
+        .state::<Storage>()
+        .conversation_provider(conversation_id)?
+        .map(|(protocol, _)| protocol)
+        .unwrap_or_else(|| "openai".to_string());
+
+    let prompt = format!("{PROMPT_HEAD}{content}");
+    let raw = if protocol == "doubao" {
+        ask_doubao(app, &prompt).await?
+    } else {
+        ask_openai(app, &prompt).await?
+    };
+
+    let title = clean(&raw);
+    if title.is_empty() {
+        return Err("模型没有返回可用的标题".into());
+    }
+    app.state::<Storage>()
+        .set_conversation_title(conversation_id, &title)?;
+    Ok(title)
+}
+
+#[tauri::command]
+pub async fn generate_conversation_title(
+    app: AppHandle,
+    conversation_id: String,
+) -> Result<String, String> {
+    generate(&app, &conversation_id).await
+}

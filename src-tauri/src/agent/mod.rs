@@ -9,3 +9,4 @@ pub mod permissions;
 pub mod projection;
 pub mod providers;
 pub mod text;
+pub mod title;

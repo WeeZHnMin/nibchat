@@ -14,8 +14,11 @@ export function createConversationRunner({
   onPendingSettled,
   onRunningChange,
   getContainer,
+  onTitleReady,
 }) {
   const running = new Map();
+  // 已经生成过正式标题的会话，避免重复请求模型。
+  const titled = new Set();
 
   let activeId = null;
 
@@ -25,6 +28,22 @@ export function createConversationRunner({
 
   function current() {
     return activeId ? running.get(activeId) ?? null : null;
+  }
+
+  /// 到第三轮回复完成时，用当前协议的模型给会话起个正式标题。
+  /// 失败就静默跳过——标题只是锦上添花，不该打扰用户。
+  async function maybeGenerateTitle(conversationId) {
+    if (!conversationId || titled.has(conversationId) || !isTauri()) return;
+    try {
+      const messages = await invoke("load_messages", { conversationId });
+      const rounds = messages.filter((item) => item.role === "assistant").length;
+      if (rounds < 3) return;
+      titled.add(conversationId);
+      const title = await invoke("generate_conversation_title", { conversationId });
+      onTitleReady?.(conversationId, title);
+    } catch (error) {
+      console.error("生成会话标题失败:", error);
+    }
   }
 
   function summarize(message) {
@@ -154,9 +173,9 @@ export function createConversationRunner({
 
       onPendingSettled?.(interleaved.filter((entry) => !entry.accepted));
       if (parts.length) {
-        void persistSplit(stream, parts, interleaved, conversationId).then(() =>
-          drainQueue(conversationId, entry),
-        );
+        void persistSplit(stream, parts, interleaved, conversationId)
+          .then(() => maybeGenerateTitle(conversationId))
+          .finally(() => drainQueue(conversationId, entry));
       } else {
         void drainQueue(conversationId, entry);
       }
