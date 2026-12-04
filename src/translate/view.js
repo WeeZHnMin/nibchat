@@ -64,6 +64,16 @@ const terms = {
   },
 };
 
+/// 历史条目上的时间：今天只显示时分，更早的带上日期。
+function formatTime(ms) {
+  if (!ms) return "";
+  const date = new Date(ms);
+  const pad = (value) => String(value).padStart(2, "0");
+  const clock = `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  if (date.toDateString() === new Date().toDateString()) return clock;
+  return `${date.getMonth() + 1}/${date.getDate()} ${clock}`;
+}
+
 function labelOf(list, code) {
   return list.find((item) => item.code === code)?.label ?? code;
 }
@@ -120,13 +130,74 @@ export class TranslateView extends PanelView {
     }
   }
 
+  /// 翻译历史：独立表，不混进聊天的会话列表。
+  async #toggleHistory() {
+    const panel = this.element.querySelector("#translate-history");
+    if (!panel) return;
+    if (!panel.hidden) {
+      panel.hidden = true;
+      return;
+    }
+
+    panel.hidden = false;
+    panel.textContent = "读取中…";
+    try {
+      const rows = await invoke("list_translations", { limit: 50 });
+      panel.replaceChildren();
+      if (!rows?.length) {
+        panel.textContent = "还没有翻译记录。";
+        return;
+      }
+      for (const row of rows) {
+        const item = document.createElement("button");
+        item.type = "button";
+        item.className = "history-item";
+        item.dataset.id = row.id;
+
+        const head = document.createElement("div");
+        head.className = "history-head";
+        const text = document.createElement("span");
+        text.className = "history-input";
+        text.textContent = row.input || `（${row.imageCount} 张图片）`;
+        const time = document.createElement("time");
+        time.className = "history-time";
+        time.textContent = formatTime(row.createdAt);
+        head.append(text, time);
+
+        const out = document.createElement("p");
+        out.className = "history-output";
+        out.textContent = row.output;
+
+        item.append(head, out);
+        item.addEventListener("click", () => {
+          this.#dom.source.value = row.input ?? "";
+          this.#refresh();
+          this.#setOutput(
+            String(row.output || "")
+              .split(/\n{2,}/)
+              .filter(Boolean),
+            row.phonetic ?? null,
+          );
+          panel.hidden = true;
+        });
+        panel.append(item);
+      }
+    } catch (error) {
+      panel.textContent = `读取失败：${error}`;
+    }
+  }
+
   #render() {
     this.element.innerHTML = `
       <div class="translate-page">
         <header class="translate-header">
           <button class="icon-button" id="translate-back" type="button" aria-label="返回聊天" title="返回聊天">←</button>
           <h1>翻译</h1>
+          <span class="translate-spacer"></span>
+          <button class="chip" id="history-toggle" type="button" title="翻译历史">历史</button>
         </header>
+
+        <aside class="translate-history" id="translate-history" hidden></aside>
 
         <div class="langbar">
           <button class="lang-button is-auto" id="source-lang"><strong>自动检测</strong> ▾</button>
@@ -205,6 +276,10 @@ export class TranslateView extends PanelView {
     this.element.querySelector("#translate-back").addEventListener("click", () =>
       this.manager.close(this),
     );
+
+    this.element.querySelector("#history-toggle").addEventListener("click", () => {
+      void this.#toggleHistory();
+    });
 
     dom.source.addEventListener("input", () => this.#refresh());
 
