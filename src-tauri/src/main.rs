@@ -73,6 +73,7 @@ fn main() {
             agent::title::generate_conversation_title,
             agent::translate::translate_text,
             agent::translate::translate_engine,
+            app::speech::speak_text,
             app::clipboard::clipboard_has_image,
             app::clipboard::read_clipboard_image,
             app::clipboard::read_clipboard_text,

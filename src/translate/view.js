@@ -286,12 +286,14 @@ export class TranslateView extends PanelView {
       void copyText(dom.output.innerText),
     );
 
+    // WebView2 的 speechSynthesis 在这台机器上 getVoices() 是空的，
+    // 所以朗读走 Rust 侧的 SAPI（用系统语音包）。
     this.element.querySelector("#speak").addEventListener("click", () => {
       const text = dom.output.innerText.trim();
-      if (!text || !window.speechSynthesis) return;
-      const utterance = new SpeechSynthesisUtterance(text);
-      utterance.lang = this.#state.target;
-      window.speechSynthesis.speak(utterance);
+      if (!text) return;
+      void invoke("speak_text", { text, lang: this.#state.target }).catch((error) =>
+        console.error("朗读失败:", error),
+      );
     });
 
     this.element.querySelector("#redo").addEventListener("click", () => void this.#translate());
