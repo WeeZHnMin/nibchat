@@ -207,6 +207,15 @@ textarea.source::placeholder {
   background: #eef3fe;
 }
 
+/* 单词级翻译的音标，跟在译文最后一行下面 */
+.phonetic {
+  margin-top: 2px;
+  color: #8a8a8a;
+  font-family: "Cascadia Code", Consolas, monospace;
+  font-size: 12px;
+  letter-spacing: 0.2px;
+}
+
 .pane-foot {
   display: flex;
   flex: 0 0 30px;
@@ -406,6 +415,10 @@ kbd {
 
   .seg:hover {
     background: #1d2942;
+  }
+
+  .phonetic {
+    color: #8f8f8f;
   }
 
   .terms-dialog {

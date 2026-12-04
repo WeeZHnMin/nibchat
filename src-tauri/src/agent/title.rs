@@ -93,7 +93,8 @@ pub(crate) async fn ask_openai(app: &AppHandle, prompt: &str) -> Result<String, 
         "model": config.model,
         "messages": [{ "role": "user", "content": prompt }],
         "stream": false,
-        "max_tokens": 48,
+        // 不设 max_tokens：deepseek-v4.1-flash 这类模型会先花额度推理，
+        // 卡小了 content 直接是空串。正文本来就只有一行，不用管上限。
     });
     let response = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(30))

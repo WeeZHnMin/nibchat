@@ -72,6 +72,7 @@ fn main() {
             agent::permissions::set_approval_mode,
             agent::title::generate_conversation_title,
             agent::translate::translate_text,
+            agent::translate::translate_engine,
             app::clipboard::clipboard_has_image,
             app::clipboard::read_clipboard_image,
             app::clipboard::read_clipboard_text,

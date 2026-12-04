@@ -83,6 +83,20 @@ export class TranslateView extends PanelView {
     super.activate();
     this.#dom.source.focus();
     this.#refresh();
+    void this.#loadEngine();
+  }
+
+  /// 每次进来都问一次：用户可能在设置里换了协议或模型。
+  async #loadEngine() {
+    try {
+      const engine = await invoke("translate_engine");
+      const name = engine?.label ?? "未知";
+      const tag = engine?.protocol === "doubao" ? "豆包" : "OpenAI";
+      this.#dom.engine.textContent = `引擎：${tag} · ${name}`;
+      this.#dom.engine.title = "翻译借用当前协议的对话模型，不另配翻译引擎";
+    } catch {
+      this.#dom.engine.textContent = "引擎：未设置";
+    }
   }
 
   #render() {
@@ -304,7 +318,7 @@ export class TranslateView extends PanelView {
     this.#dom.go.disabled = this.#state.translating || !this.#dom.source.value.trim();
   }
 
-  #setOutput(segments) {
+  #setOutput(segments, phonetic = null) {
     const dom = this.#dom;
     dom.output.replaceChildren();
     if (!segments.length) {
@@ -322,6 +336,13 @@ export class TranslateView extends PanelView {
       line.className = "seg";
       line.textContent = text;
       dom.output.append(line);
+    }
+    // 单词级翻译才有音标，整句时后端不给。
+    if (phonetic) {
+      const badge = document.createElement("div");
+      badge.className = "phonetic";
+      badge.textContent = phonetic;
+      dom.output.append(badge);
     }
     dom.copy.disabled = false;
     dom.speak.disabled = false;
@@ -349,11 +370,12 @@ export class TranslateView extends PanelView {
           .map((item) => `${item.source} = ${item.target}`)
           .join("\n"),
       });
-      this.#setOutput(String(result).split(/\n{2,}/).filter(Boolean));
+      const body = typeof result === "string" ? result : result?.text ?? "";
+      const phonetic = typeof result === "string" ? null : result?.phonetic ?? null;
+      this.#setOutput(String(body).split(/\n{2,}/).filter(Boolean), phonetic);
       dom.latency.textContent = `${Math.round(performance.now() - started)} ms`;
-      dom.engine.textContent = "引擎：当前协议模型";
     } catch (error) {
-      this.#setOutput([`翻译失败：${error}`]);
+      this.#setOutput([`翻译失败：${error}`], null);
     } finally {
       this.#state.translating = false;
       dom.go.innerHTML = "翻译 <kbd>Ctrl ↵</kbd>";
