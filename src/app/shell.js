@@ -32,6 +32,7 @@ export function renderShell() {
         <p class="history-hint">↑ ↓ 选择 · Enter 打开 · Esc 返回</p>
         <div class="history-list" id="history-list" role="listbox" aria-label="历史会话列表" tabindex="0"></div>
       </section>
+      <section class="translate-view" id="translate-view" aria-label="翻译" tabindex="-1" hidden></section>
       ${settingsViewHtml()}
       <section class="composer" id="composer" aria-label="消息输入区">
         <div class="attachment-list" id="attachment-list" hidden></div>

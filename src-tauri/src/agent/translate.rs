@@ -30,19 +30,29 @@ fn domain_hint(code: &str) -> &str {
     }
 }
 
-fn build_prompt(text: &str, source: &str, target: &str, domain: &str) -> String {
+fn build_prompt(text: &str, source: &str, target: &str, domain: &str, terms: &str) -> String {
     let from = if source == "auto" {
         "自动判断源语言".to_string()
     } else {
         language_name(source).to_string()
     };
+    let glossary = if terms.trim().is_empty() {
+        String::new()
+    } else {
+        format!(
+            "\n必须严格使用下面的对照关系，不要另起译法：\n{}\n",
+            terms.trim()
+        )
+    };
+
     format!(
         "把下面的内容翻译成{}（源语言：{}）。{}\n\
          只输出译文本身，不要解释、不要加引号、不要重复原文。\n\
-         保留原有的段落划分，段落之间用一个空行隔开。\n\n{}",
+         保留原有的段落划分，段落之间用一个空行隔开。{}\n\n{}",
         language_name(target),
         from,
         domain_hint(domain),
+        glossary,
         text
     )
 }
@@ -56,13 +66,14 @@ pub async fn translate_text(
     source: String,
     target: String,
     domain: String,
+    terms: String,
 ) -> Result<String, String> {
     let content = text.trim();
     if content.is_empty() {
         return Err("没有要翻译的内容".into());
     }
 
-    let prompt = build_prompt(content, &source, &target, &domain);
+    let prompt = build_prompt(content, &source, &target, &domain, &terms);
     let raw = match models::protocol(&app) {
         Protocol::Doubao => ask_doubao(&app, &prompt).await?,
         Protocol::OpenAi => ask_openai(&app, &prompt).await?,

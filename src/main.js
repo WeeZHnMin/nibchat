@@ -20,16 +20,13 @@ import { initWorkspaceSettings } from "./settings/workspace-settings";
 import { initModelSettings } from "./settings/model-settings";
 import { initDoubaoSettings } from "./settings/doubao-settings";
 import { initSettings } from "./settings/settings";
+import { initTranslate } from "./translate/view";
 import { renderShell } from "./app/shell";
 import { ChatView, ViewManager } from "./app/views";
 import { initWindowControls } from "./app/window-controls";
 
 renderShell();
 
-// 翻译窗口独立存在，反复开关不重建 WebView2。
-document.querySelector("#translate-button")?.addEventListener("click", () => {
-  void invoke("open_translate_window").catch((error) => console.error("打开翻译窗口失败:", error));
-});
 installGlobalContextMenuGuard((target) => Boolean(target.closest("input, textarea")));
 
 const manager = new ViewManager({
@@ -119,7 +116,8 @@ history.onEnter = (conversationId) => {
   syncSkillVisibility(provider.protocol);
 };
 const settings = initSettings(manager);
-manager.register(history).register(settings);
+const translate = initTranslate(manager);
+manager.register(history).register(settings).register(translate);
 manager.setBaseline(
   new ChatView({
     name: "chat",
@@ -206,6 +204,8 @@ window.nibChat = {
 if (window.__TAURI_INTERNALS__) {
   void listen("shortcut:new-chat", startNewChat);
   void listen("shortcut:history", () => manager.open(history));
+// 从翻译窗口退回来时，把光标放回输入框。
+void listen("main://focus-input", () => composer.focus());
 }
 
 if (new URLSearchParams(window.location.search).has("demo")) {

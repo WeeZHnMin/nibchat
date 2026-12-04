@@ -1,0 +1,414 @@
+import "./translate.css";
+import { invoke } from "@tauri-apps/api/core";
+import { PanelView } from "../app/views";
+import { copyText } from "../ui/clipboard";
+import { showContextMenu } from "../ui/context-menu";
+
+const LANGUAGES = [
+  { code: "auto", label: "自动检测" },
+  { code: "zh-CN", label: "中文（简体）" },
+  { code: "zh-TW", label: "中文（繁体）" },
+  { code: "en", label: "英语" },
+  { code: "ja", label: "日语" },
+  { code: "ko", label: "韩语" },
+  { code: "fr", label: "法语" },
+  { code: "de", label: "德语" },
+  { code: "ru", label: "俄语" },
+  { code: "es", label: "西班牙语" },
+];
+
+const DOMAINS = [
+  { code: "general", label: "通用" },
+  { code: "tech", label: "技术" },
+  { code: "medical", label: "医学" },
+  { code: "legal", label: "法律" },
+  { code: "literary", label: "文学" },
+];
+
+/// 术语表：一行「原文 = 译文」，存 localStorage，翻译时整段拼进提示词。
+const terms = {
+  key: "nibchat.translate.terms",
+
+  raw() {
+    try {
+      return localStorage.getItem(this.key) ?? "";
+    } catch {
+      return "";
+    }
+  },
+
+  entries() {
+    return this.raw()
+      .split("\n")
+      .map((line) => {
+        const [source, target] = line.split("=").map((part) => part.trim());
+        return source && target ? { source, target } : null;
+      })
+      .filter(Boolean);
+  },
+
+  save(text) {
+    try {
+      localStorage.setItem(this.key, text);
+    } catch {
+      // 存不住就只在本次翻译生效，不影响主流程。
+    }
+  },
+
+  clear() {
+    try {
+      localStorage.removeItem(this.key);
+    } catch {
+      /* ignore */
+    }
+  },
+};
+
+function labelOf(list, code) {
+  return list.find((item) => item.code === code)?.label ?? code;
+}
+
+export class TranslateView extends PanelView {
+  #state = { source: "auto", target: "zh-CN", domain: "general", translating: false };
+  #dom = {};
+
+  constructor(options) {
+    super(options);
+    this.#render();
+    this.#bind();
+  }
+
+  /// 每次切进来把光标放到原文里——这个界面的主操作就是往里粘东西。
+  activate() {
+    super.activate();
+    this.#dom.source.focus();
+    this.#refresh();
+  }
+
+  #render() {
+    this.element.innerHTML = `
+      <div class="translate-page">
+        <header class="translate-header">
+          <button class="icon-button" id="translate-back" type="button" aria-label="返回聊天" title="返回聊天">←</button>
+          <h1>翻译</h1>
+        </header>
+
+        <div class="langbar">
+          <button class="lang-button is-auto" id="source-lang"><strong>自动检测</strong> ▾</button>
+          <button class="lang-swap" id="swap" title="交换语言">⇄</button>
+          <button class="lang-button" id="target-lang"><strong>中文（简体）</strong> ▾</button>
+          <span class="lang-spacer"></span>
+          <button class="lang-terms" id="terms" title="自定义术语对照">术语库</button>
+        </div>
+
+        <section class="pane">
+          <div class="pane-head">
+            <strong>原文</strong>
+            <div class="pane-tools">
+              <button class="chip" id="paste">粘贴</button>
+              <button class="chip" id="clear">清空</button>
+            </div>
+          </div>
+          <div class="pane-body">
+            <textarea class="source" id="tr-source" placeholder="粘贴或输入要翻译的内容…"></textarea>
+          </div>
+          <div class="pane-foot">
+            <span id="count">0 字</span>
+            <span>Ctrl+Enter 翻译</span>
+          </div>
+        </section>
+
+        <section class="pane">
+          <div class="pane-head">
+            <strong>译文</strong>
+            <div class="pane-tools">
+              <button class="chip" id="copy" disabled>复制</button>
+              <button class="chip" id="speak" disabled>朗读</button>
+              <button class="chip" id="redo" disabled>重译</button>
+            </div>
+          </div>
+          <div class="pane-body">
+            <div class="output" id="output"><span class="is-empty">译文会出现在这里…</span></div>
+          </div>
+          <div class="pane-foot">
+            <span id="engine">引擎：未设置</span>
+            <span id="latency"></span>
+          </div>
+        </section>
+
+        <footer class="translate-footer">
+          <button class="domain" id="domain">领域：通用 ▾</button>
+          <span class="translate-spacer"></span>
+          <button class="primary" id="go" disabled>翻译 <kbd>Ctrl ↵</kbd></button>
+        </footer>
+      </div>
+    `;
+
+    const pickDom = (id) => this.element.querySelector(`#${id}`);
+    this.#dom = {
+      source: pickDom("tr-source"),
+      output: pickDom("output"),
+      count: pickDom("count"),
+      go: pickDom("go"),
+      copy: pickDom("copy"),
+      speak: pickDom("speak"),
+      redo: pickDom("redo"),
+      engine: pickDom("engine"),
+      latency: pickDom("latency"),
+      sourceLang: pickDom("source-lang"),
+      targetLang: pickDom("target-lang"),
+      domain: pickDom("domain"),
+    };
+  }
+
+  #bind() {
+    const dom = this.#dom;
+
+    // PanelView 只负责隐藏/显示，点按钮进来这件事得自己接。
+    this.toggleButton?.addEventListener("click", () => this.manager.toggle(this));
+
+    this.element.querySelector("#translate-back").addEventListener("click", () =>
+      this.manager.close(this),
+    );
+
+    dom.source.addEventListener("input", () => this.#refresh());
+
+    this.element.querySelector("#clear").addEventListener("click", () => {
+      dom.source.value = "";
+      this.#setOutput([]);
+      this.#refresh();
+      dom.source.focus();
+    });
+
+    this.element.querySelector("#paste").addEventListener("click", async () => {
+      try {
+        dom.source.value = await navigator.clipboard.readText();
+      } catch {
+        // 拿不到就聚焦输入框，让用户自己按 Ctrl+V。
+      }
+      this.#refresh();
+      dom.source.focus();
+    });
+
+    this.element.querySelector("#swap").addEventListener("click", () => {
+      if (this.#state.source === "auto") this.#state.source = "en";
+      [this.#state.source, this.#state.target] = [this.#state.target, this.#state.source];
+      this.#renderLabels();
+    });
+
+    dom.sourceLang.addEventListener("click", () => {
+      this.#menu(dom.sourceLang, LANGUAGES, this.#state.source, (code) => {
+        if (code === this.#state.target) {
+          this.#state.target = this.#state.source === "auto" ? "zh-CN" : this.#state.source;
+        }
+        this.#state.source = code;
+        this.#renderLabels();
+      });
+    });
+
+    dom.targetLang.addEventListener("click", () => {
+      this.#menu(
+        dom.targetLang,
+        LANGUAGES.filter((item) => item.code !== "auto"),
+        this.#state.target,
+        (code) => {
+          if (code === this.#state.source) this.#state.source = "auto";
+          this.#state.target = code;
+          this.#renderLabels();
+        },
+      );
+    });
+
+    dom.domain.addEventListener("click", () => {
+      this.#menu(dom.domain, DOMAINS, this.#state.domain, (code) => {
+        this.#state.domain = code;
+        this.#renderLabels();
+      });
+    });
+
+    this.element.querySelector("#terms").addEventListener("click", () => {
+      const entries = terms.entries();
+      this.#menu(
+        this.element.querySelector("#terms"),
+        [
+          {
+            code: "__info",
+            label: entries.length ? `已定义 ${entries.length} 条术语` : "还没有术语",
+          },
+          { code: "__edit", label: "编辑术语表…" },
+          ...(entries.length ? [{ code: "__clear", label: "清空术语表" }] : []),
+        ],
+        null,
+        (code) => {
+          if (code === "__edit") this.#openTerms();
+          if (code === "__clear") terms.clear();
+        },
+        (item) => item.code.startsWith("__info"),
+      );
+    });
+
+    this.element.querySelector("#copy").addEventListener("click", () =>
+      void copyText(dom.output.innerText),
+    );
+
+    this.element.querySelector("#speak").addEventListener("click", () => {
+      const text = dom.output.innerText.trim();
+      if (!text || !window.speechSynthesis) return;
+      const utterance = new SpeechSynthesisUtterance(text);
+      utterance.lang = this.#state.target;
+      window.speechSynthesis.speak(utterance);
+    });
+
+    this.element.querySelector("#redo").addEventListener("click", () => void this.#translate());
+    dom.go.addEventListener("click", () => void this.#translate());
+
+    // Ctrl+Enter 只在视图打开时生效，否则会和聊天界面的快捷键打架。
+    document.addEventListener("keydown", (event) => {
+      if (!this.isOpen) return;
+      if (event.ctrlKey && event.key === "Enter") {
+        event.preventDefault();
+        void this.#translate();
+      }
+    });
+  }
+
+  get isOpen() {
+    return !this.element.hidden;
+  }
+
+  /// 下拉菜单。`disabledOf` 用来把纯提示项变灰。
+  #menu(button, list, current, onPick, disabledOf = (item) => item.code.startsWith("__")) {
+    const rect = button.getBoundingClientRect();
+    showContextMenu(
+      rect.left,
+      rect.bottom + 4,
+      list.map((item) => ({
+        label: item.label,
+        checked: current !== null && item.code === current,
+        disabled: disabledOf(item),
+        action: () => onPick(item.code),
+      })),
+    );
+  }
+
+  #renderLabels() {
+    const dom = this.#dom;
+    dom.sourceLang.innerHTML = `<strong>${labelOf(LANGUAGES, this.#state.source)}</strong> ▾`;
+    dom.sourceLang.classList.toggle("is-auto", this.#state.source === "auto");
+    dom.targetLang.innerHTML = `<strong>${labelOf(LANGUAGES, this.#state.target)}</strong> ▾`;
+    dom.domain.textContent = `领域：${labelOf(DOMAINS, this.#state.domain)} ▾`;
+  }
+
+  #refresh() {
+    this.#dom.count.textContent = `${this.#dom.source.value.length} 字`;
+    this.#dom.go.disabled = this.#state.translating || !this.#dom.source.value.trim();
+  }
+
+  #setOutput(segments) {
+    const dom = this.#dom;
+    dom.output.replaceChildren();
+    if (!segments.length) {
+      const empty = document.createElement("span");
+      empty.className = "is-empty";
+      empty.textContent = "译文会出现在这里…";
+      dom.output.append(empty);
+      dom.copy.disabled = true;
+      dom.speak.disabled = true;
+      dom.redo.disabled = true;
+      return;
+    }
+    for (const text of segments) {
+      const line = document.createElement("div");
+      line.className = "seg";
+      line.textContent = text;
+      dom.output.append(line);
+    }
+    dom.copy.disabled = false;
+    dom.speak.disabled = false;
+    dom.redo.disabled = false;
+  }
+
+  async #translate() {
+    const text = this.#dom.source.value.trim();
+    if (!text || this.#state.translating) return;
+
+    const dom = this.#dom;
+    this.#state.translating = true;
+    dom.go.disabled = true;
+    dom.go.textContent = "翻译中…";
+    const started = performance.now();
+
+    try {
+      const result = await invoke("translate_text", {
+        text,
+        source: this.#state.source,
+        target: this.#state.target,
+        domain: this.#state.domain,
+        terms: terms
+          .entries()
+          .map((item) => `${item.source} = ${item.target}`)
+          .join("\n"),
+      });
+      this.#setOutput(String(result).split(/\n{2,}/).filter(Boolean));
+      dom.latency.textContent = `${Math.round(performance.now() - started)} ms`;
+      dom.engine.textContent = "引擎：当前协议模型";
+    } catch (error) {
+      this.#setOutput([`翻译失败：${error}`]);
+    } finally {
+      this.#state.translating = false;
+      dom.go.innerHTML = "翻译 <kbd>Ctrl ↵</kbd>";
+      this.#refresh();
+    }
+  }
+
+  #openTerms() {
+    const overlay = document.createElement("div");
+    overlay.className = "terms-overlay";
+    overlay.innerHTML = `
+      <div class="terms-dialog" role="dialog" aria-label="术语表">
+        <h3>术语表</h3>
+        <p>一行一条，写成 <code>原文 = 译文</code>。翻译时会按这里的固定译法走。</p>
+        <textarea class="terms-input" spellcheck="false" placeholder="prompt = 提示词&#10;token = 令牌"></textarea>
+        <div class="terms-actions">
+          <button class="chip" data-act="cancel">取消</button>
+          <button class="primary" data-act="save">保存</button>
+        </div>
+      </div>
+    `;
+    const area = overlay.querySelector(".terms-input");
+    area.value = terms.raw();
+
+    const close = () => overlay.remove();
+    overlay.addEventListener("click", (event) => {
+      if (event.target === overlay) close();
+    });
+    overlay.querySelector('[data-act="cancel"]').addEventListener("click", close);
+    overlay.querySelector('[data-act="save"]').addEventListener("click", () => {
+      terms.save(area.value.trim());
+      close();
+    });
+    // 这里的 ESC 只关弹窗，不能冒泡到 ViewManager 把整个视图也关掉。
+    overlay.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") {
+        event.stopPropagation();
+        event.preventDefault();
+        close();
+      }
+    });
+
+    this.element.append(overlay);
+    area.focus();
+  }
+}
+
+export function initTranslate(manager) {
+  return new TranslateView({
+    name: "translate",
+    manager,
+    element: document.querySelector("#translate-view"),
+    toggleButton: document.querySelector("#translate-button"),
+    // 关掉这个视图后光标回到对话输入框，而不是停在「译」按钮上。
+    returnFocus: document.querySelector("#message-input"),
+    initialFocus: null,
+  });
+}
