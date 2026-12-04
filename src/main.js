@@ -5,6 +5,7 @@ import "./styles/styles.css";
 import "./styles/messages.css";
 import { invoke } from "@tauri-apps/api/core";
 import { appendMessage, clearConversation, createAssistantStream } from "./chat/chat";
+import { initTheme } from "./app/theme";
 import { initApprovalDialog } from "./chat/approval-dialog";
 import { initRiskBanner } from "./chat/risk-banner";
 import { initPermissionToggle } from "./chat/permission-toggle";
@@ -81,6 +82,9 @@ const runner = createConversationRunner({
 });
 
 runningQuery = (id) => runner.isRunning(id);
+
+// 让窗口跟随系统深浅色（WebView2 在这里默认报 light）。
+void initTheme();
 
 void invoke("get_model_config")
   .then((view) => {
