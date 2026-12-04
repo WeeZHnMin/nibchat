@@ -33,6 +33,16 @@ export function renderShell() {
         <div class="history-list" id="history-list" role="listbox" aria-label="历史会话列表" tabindex="0"></div>
       </section>
       <section class="translate-view" id="translate-view" aria-label="翻译" tabindex="-1" hidden></section>
+      <section class="settings-view" id="translate-history-view" aria-label="翻译历史" tabindex="-1" hidden>
+        <div class="settings-page">
+          <header class="settings-header">
+            <button class="icon-button" id="translate-history-back" type="button" aria-label="返回翻译" title="返回翻译">${icon("back")}</button>
+            <h1>翻译历史</h1>
+          </header>
+          <div class="translate-history-list" id="translate-history-list" role="list" tabindex="0"></div>
+          <p class="history-hint" id="translate-history-empty" hidden></p>
+        </div>
+      </section>
       ${settingsViewHtml()}
       <section class="composer" id="composer" aria-label="消息输入区">
         <div class="attachment-list" id="attachment-list" hidden></div>

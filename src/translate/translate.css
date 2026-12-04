@@ -564,3 +564,127 @@ kbd {
 .attachment-remove:hover {
   background: rgb(0 0 0 / 75%);
 }
+/* ── 翻译历史页（独立视图） ───────────── */
+.translate-history-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.history-row {
+  display: block;
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid #f0f0f0;
+  border-radius: 9px;
+  background: #fff;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+.history-row:hover {
+  border-color: #dfe7f8;
+  background: #f7faff;
+}
+
+.history-row-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.history-row-input {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: #333;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.history-row-time {
+  flex: 0 0 auto;
+  color: #b4b4b4;
+  font-size: 10px;
+}
+
+.history-row-output {
+  margin: 3px 0 0;
+  display: -webkit-box;
+  overflow: hidden;
+  color: #6b6b6b;
+  font-size: 12px;
+  line-height: 1.6;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.history-row-meta {
+  display: block;
+  margin-top: 4px;
+  color: #c0c0c0;
+  font-size: 10px;
+}
+
+@media (prefers-color-scheme: dark) {
+  .history-row {
+    border-color: #2a2a2a;
+    background: #1c1c1c;
+  }
+
+  .history-row:hover {
+    border-color: #33507f;
+    background: #1d2433;
+  }
+
+  .history-row-input {
+    color: #eee;
+  }
+
+  .history-row-output {
+    color: #a8a8a8;
+  }
+}
+/* 翻译页自己的按钮：不复用聊天室的 thinking-toggle，
+   免得那边改样式这边跟着塌。 */
+.translate-pill {
+  max-width: 170px;
+  padding: 4px 10px;
+  overflow: hidden;
+  border: 1px solid #e3e3e3;
+  border-radius: 7px;
+  color: #8a8a8a;
+  background: transparent;
+  font: inherit;
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.translate-pill:hover {
+  border-color: #cfcfcf;
+  color: #555;
+}
+
+.translate-pill[aria-expanded="true"] {
+  border-color: #2f6fed;
+  color: #2f6fed;
+}
+
+@media (prefers-color-scheme: dark) {
+  .translate-pill {
+    border-color: #333;
+    color: #8f8f8f;
+  }
+
+  .translate-pill:hover {
+    border-color: #444;
+    color: #ddd;
+  }
+}

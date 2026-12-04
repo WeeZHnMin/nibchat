@@ -105,6 +105,8 @@ export class TranslateView extends PanelView {
   /// 待翻译的图片，存 data URL。一次最多 4 张，再多模型也吃不下。
   #images = [];
   #engineConfig = null;
+  /// 由 main.js 接上：打开独立的翻译历史页。
+  onOpenHistory = null;
 
   constructor(options) {
     super(options);
@@ -120,6 +122,20 @@ export class TranslateView extends PanelView {
     void this.#loadEngine();
   }
 
+  /// 从历史页点进来时，把那条记录的原文和译文填回当前视图。
+  fill(row) {
+    this.#dom.source.value = row.input ?? "";
+    this.#images = [];
+    this.#renderAttachments();
+    this.#refresh();
+    this.#setOutput(
+      String(row.output ?? "")
+        .split(/\n{2,}/)
+        .filter(Boolean),
+      row.phonetic ?? null,
+    );
+  }
+
   /// 每次进来都问一次：用户可能在设置里换了协议或模型。
   async #loadEngine() {
     try {
@@ -131,8 +147,24 @@ export class TranslateView extends PanelView {
       const tag = engine?.protocol === "doubao" ? "豆包" : "OpenAI";
       this.#dom.engine.textContent = `引擎：${name}`;
       this.#dom.engine.title = "翻译借用当前协议的对话模型，不另配翻译引擎";
-      const button = this.element.querySelector("#engine-button");
-      if (button) button.textContent = name;
+      const engineButton = this.element.querySelector("#engine-button");
+      if (engineButton) {
+        engineButton.textContent = name
+          .replace(" · 高", "")
+          .replace(" · 中", "")
+          .replace(" · 低", "");
+      }
+      const effortButton = this.element.querySelector("#effort-button");
+      if (effortButton) {
+        const level = name.endsWith(" · 高")
+          ? "高"
+          : name.endsWith(" · 中")
+            ? "中"
+            : name.endsWith(" · 低")
+              ? "低"
+              : "跟随";
+        effortButton.textContent = `强度：${level}`;
+      }
     } catch {
       this.#dom.engine.textContent = "引擎：未设置";
     }
@@ -225,6 +257,8 @@ export class TranslateView extends PanelView {
       }
     }
 
+    // 思考强度和模型各占一个按钮：模型列表很长，混在一个菜单里
+    // 强度会被挤到最底下，用户根本翻不到。
     entries.push({ label: "—", disabled: true });
     entries.push({
       label: "跟随聊天室",
@@ -232,25 +266,54 @@ export class TranslateView extends PanelView {
       action: () => void this.#applyEngine({ ...config, protocol: "", model: "" }),
     });
 
-    // 思考强度。和聊天室一样，空串表示跟随主配置。
-    entries.push({ label: "—", disabled: true });
-    const effort = config.reasoningEffort ?? "";
-    for (const level of [
-      { value: "", label: "强度：跟随聊天室" },
-      { value: "off", label: "强度：关闭" },
-      { value: "low", label: "强度：低" },
-      { value: "medium", label: "强度：中" },
-      { value: "high", label: "强度：高" },
-    ]) {
-      entries.push({
-        label: level.label,
-        checked: effort === level.value,
-        action: () => void this.#applyEngine({ ...config, reasoningEffort: level.value }),
-      });
-    }
+    showContextMenu(rect.left, rect.top - 8, entries, { placement: "above" });
+    button.setAttribute("aria-expanded", "false");
+  }
+
+  /// 强度单独一个菜单，和模型完全分开。
+  async #openEffortMenu() {
+    const button = this.element.querySelector("#effort-button");
+    const rect = button.getBoundingClientRect();
+    const config = this.#engineConfig ?? {
+      protocol: "",
+      model: "",
+      doubaoMode: "fast",
+      reasoningEffort: "",
+    };
+    const current = config.reasoningEffort ?? "";
+    button.setAttribute("aria-expanded", "true");
+
+    const entries = [
+      { value: "", label: "跟随聊天室" },
+      { value: "off", label: "关闭" },
+      { value: "low", label: "低" },
+      { value: "medium", label: "中" },
+      { value: "high", label: "高" },
+    ].map((item) => ({
+      label: item.label,
+      checked: current === item.value,
+      action: () => void this.#applyEffort(item.value),
+    }));
 
     showContextMenu(rect.left, rect.top - 8, entries, { placement: "above" });
     button.setAttribute("aria-expanded", "false");
+  }
+
+  async #applyEffort(value) {
+    const config = this.#engineConfig ?? {
+      protocol: "",
+      model: "",
+      doubaoMode: "fast",
+      reasoningEffort: "",
+    };
+    const next = { ...config, reasoningEffort: value };
+    try {
+      await invoke("set_translate_config", { config: next });
+      this.#engineConfig = next;
+      await this.#loadEngine();
+    } catch (error) {
+      console.error("切换思考强度失败:", error);
+    }
   }
 
   async #applyEngine(next) {
@@ -260,63 +323,6 @@ export class TranslateView extends PanelView {
       await this.#loadEngine();
     } catch (error) {
       console.error("切换翻译模型失败:", error);
-    }
-  }
-
-  /// 翻译历史：独立表，不混进聊天的会话列表。
-  async #toggleHistory() {
-    const panel = this.element.querySelector("#translate-history");
-    if (!panel) return;
-    if (!panel.hidden) {
-      panel.hidden = true;
-      return;
-    }
-
-    panel.hidden = false;
-    panel.textContent = "读取中…";
-    try {
-      const rows = await invoke("list_translations", { limit: 50 });
-      panel.replaceChildren();
-      if (!rows?.length) {
-        panel.textContent = "还没有翻译记录。";
-        return;
-      }
-      for (const row of rows) {
-        const item = document.createElement("button");
-        item.type = "button";
-        item.className = "history-item";
-        item.dataset.id = row.id;
-
-        const head = document.createElement("div");
-        head.className = "history-head";
-        const text = document.createElement("span");
-        text.className = "history-input";
-        text.textContent = row.input || `（${row.imageCount} 张图片）`;
-        const time = document.createElement("time");
-        time.className = "history-time";
-        time.textContent = formatTime(row.createdAt);
-        head.append(text, time);
-
-        const out = document.createElement("p");
-        out.className = "history-output";
-        out.textContent = row.output;
-
-        item.append(head, out);
-        item.addEventListener("click", () => {
-          this.#dom.source.value = row.input ?? "";
-          this.#refresh();
-          this.#setOutput(
-            String(row.output || "")
-              .split(/\n{2,}/)
-              .filter(Boolean),
-            row.phonetic ?? null,
-          );
-          panel.hidden = true;
-        });
-        panel.append(item);
-      }
-    } catch (error) {
-      panel.textContent = `读取失败：${error}`;
     }
   }
 
@@ -330,7 +336,6 @@ export class TranslateView extends PanelView {
           <button class="chip" id="history-toggle" type="button" title="翻译历史">历史</button>
         </header>
 
-        <aside class="translate-history" id="translate-history" hidden></aside>
 
         <div class="langbar">
           <button class="lang-button is-auto" id="source-lang"><strong>自动检测</strong> ▾</button>
@@ -378,8 +383,9 @@ export class TranslateView extends PanelView {
         </section>
 
         <footer class="translate-footer">
-          <button class="thinking-toggle" id="engine-button" type="button" aria-haspopup="menu" aria-expanded="false" title="翻译用的模型（和聊天室分开）">模型</button>
-          <button class="thinking-toggle" id="domain">领域：通用</button>
+          <button class="translate-pill" id="engine-button" type="button" aria-haspopup="menu" aria-expanded="false" title="翻译用的模型">模型</button>
+          <button class="translate-pill" id="effort-button" type="button" aria-haspopup="menu" aria-expanded="false" title="思考强度">强度</button>
+          <button class="translate-pill" id="domain" type="button" aria-haspopup="menu" aria-expanded="false" title="领域">领域：通用</button>
           <input type="file" id="image-input" accept="image/*" multiple hidden />
           <span class="translate-spacer"></span>
           <button class="primary" id="go" disabled>翻译 <kbd>↵</kbd></button>
@@ -415,7 +421,7 @@ export class TranslateView extends PanelView {
     );
 
     this.element.querySelector("#history-toggle").addEventListener("click", () => {
-      void this.#toggleHistory();
+      this.onOpenHistory?.();
     });
 
     // 图片：选完读成 data URL 挂到缩略图条上，翻译时随请求一起发出去。
@@ -429,6 +435,10 @@ export class TranslateView extends PanelView {
 
     this.element.querySelector("#engine-button").addEventListener("click", () => {
       void this.#openEngineMenu();
+    });
+
+    this.element.querySelector("#effort-button").addEventListener("click", () => {
+      void this.#openEffortMenu();
     });
 
     dom.source.addEventListener("input", () => this.#refresh());
@@ -567,7 +577,7 @@ export class TranslateView extends PanelView {
     dom.sourceLang.innerHTML = `<strong>${labelOf(LANGUAGES, this.#state.source)}</strong> ▾`;
     dom.sourceLang.classList.toggle("is-auto", this.#state.source === "auto");
     dom.targetLang.innerHTML = `<strong>${labelOf(LANGUAGES, this.#state.target)}</strong> ▾`;
-    dom.domain.textContent = `领域：${labelOf(DOMAINS, this.#state.domain)} ▾`;
+    dom.domain.textContent = `领域：${labelOf(DOMAINS, this.#state.domain)}`;
   }
 
   #refresh() {

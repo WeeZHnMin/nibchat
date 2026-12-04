@@ -21,6 +21,7 @@ import { initModelSettings } from "./settings/model-settings";
 import { initDoubaoSettings } from "./settings/doubao-settings";
 import { initSettings } from "./settings/settings";
 import { initTranslate } from "./translate/view";
+import { initTranslateHistory } from "./translate/history-view";
 import { renderShell } from "./app/shell";
 import { ChatView, ViewManager } from "./app/views";
 import { initWindowControls } from "./app/window-controls";
@@ -117,7 +118,15 @@ history.onEnter = (conversationId) => {
 };
 const settings = initSettings(manager);
 const translate = initTranslate(manager);
-manager.register(history).register(settings).register(translate);
+const translateHistory = initTranslateHistory(manager);
+// 历史是独立一页，不是塞在翻译页里的一块。
+translate.onOpenHistory = () => manager.open(translateHistory);
+translateHistory.onPick((row) => translate.fill(row));
+manager
+  .register(history)
+  .register(settings)
+  .register(translate)
+  .register(translateHistory);
 manager.setBaseline(
   new ChatView({
     name: "chat",
