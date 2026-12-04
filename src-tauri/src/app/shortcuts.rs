@@ -13,6 +13,9 @@ pub struct ShortcutConfig {
     new_chat: String,
     #[serde(default = "default_history")]
     history: String,
+    /// 翻译默认不绑定，由用户自己设。
+    #[serde(default)]
+    translate: String,
 }
 
 #[derive(Clone, serde::Serialize)]
@@ -42,6 +45,7 @@ impl Default for ShortcutConfig {
             toggle: "Alt+Shift+L".into(),
             new_chat: default_new_chat(),
             history: default_history(),
+            translate: String::new(),
         }
     }
 }
@@ -77,6 +81,7 @@ fn load_shortcuts(app: &AppHandle) -> ShortcutConfig {
         parse_optional(&config.toggle),
         parse_optional(&config.new_chat),
         parse_optional(&config.history),
+        parse_optional(&config.translate),
     ];
     if parsed.iter().any(|item| item.is_err()) {
         return ShortcutConfig::default();
@@ -101,11 +106,12 @@ fn save_shortcuts(app: &AppHandle, config: &ShortcutConfig) -> Result<(), String
     fs::write(path, bytes).map_err(|error| error.to_string())
 }
 
-fn entries(config: &ShortcutConfig) -> [(&'static str, &String); 3] {
+fn entries(config: &ShortcutConfig) -> [(&'static str, &String); 4] {
     [
         ("toggle", &config.toggle),
         ("newChat", &config.new_chat),
         ("history", &config.history),
+        ("translate", &config.translate),
     ]
 }
 
@@ -171,6 +177,8 @@ pub fn handle_shortcut(app: &AppHandle, shortcut: &Shortcut, state: ShortcutStat
         Some("newChat")
     } else if config.history.parse::<Shortcut>().ok().as_ref() == Some(shortcut) {
         Some("history")
+    } else if config.translate.parse::<Shortcut>().ok().as_ref() == Some(shortcut) {
+        Some("translate")
     } else {
         None
     };
@@ -187,6 +195,10 @@ pub fn handle_shortcut(app: &AppHandle, shortcut: &Shortcut, state: ShortcutStat
         Some("history") => {
             show_main_window(&window);
             let _ = window.emit("shortcut:history", ());
+        }
+        Some("translate") => {
+            show_main_window(&window);
+            let _ = window.emit("shortcut:translate", ());
         }
         _ => {}
     }
@@ -239,16 +251,19 @@ pub fn update_shortcut(
     toggle: String,
     new_chat: String,
     history: String,
+    translate: String,
 ) -> Result<ShortcutConfig, String> {
     let next = ShortcutConfig {
         toggle,
         new_chat,
         history,
+        translate,
     };
     let next_shortcuts = [
         parse_optional(&next.toggle)?,
         parse_optional(&next.new_chat)?,
         parse_optional(&next.history)?,
+        parse_optional(&next.translate)?,
     ];
     // 只有真正绑定了的才参与重复判断；否则三个都清空会被判成「重复」。
     let filled: Vec<&Shortcut> = next_shortcuts.iter().flatten().collect();
@@ -265,6 +280,7 @@ pub fn update_shortcut(
         parse_optional(&config.toggle)?,
         parse_optional(&config.new_chat)?,
         parse_optional(&config.history)?,
+        parse_optional(&config.translate)?,
     ];
     let shortcuts = app.global_shortcut();
     for shortcut in previous_shortcuts.iter().flatten() {

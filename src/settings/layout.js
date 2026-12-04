@@ -4,6 +4,7 @@ const shortcutRows = [
   ["toggle", "显示 / 隐藏窗口", "弹出、聚焦或隐藏到系统托盘", "Alt+Shift+L"],
   ["newChat", "新建对话", "弹出窗口并开始新的会话", "Alt+Shift+N"],
   ["history", "查看历史会话", "弹出窗口并打开历史记录", "Alt+Shift+H"],
+  ["translate", "打开翻译", "弹出窗口并切到翻译界面", "未设置"],
 ]
   .map(
     ([action, title, hint, accelerator]) => `

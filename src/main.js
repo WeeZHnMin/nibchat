@@ -204,6 +204,7 @@ window.nibChat = {
 if (window.__TAURI_INTERNALS__) {
   void listen("shortcut:new-chat", startNewChat);
   void listen("shortcut:history", () => manager.open(history));
+void listen("shortcut:translate", () => manager.open(translate));
 // 从翻译窗口退回来时，把光标放回输入框。
 void listen("main://focus-input", () => composer.focus());
 }
