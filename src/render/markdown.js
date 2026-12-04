@@ -160,7 +160,9 @@ function promoteMultilineMath(text) {
 
 /// KaTeX 渲染后同时输出 `<annotation encoding="application/x-tex">`（原始 LaTeX）
 /// 和可见的 HTML。浏览器复制走 HTML 那份，粘出来是一串乱码。
-/// 这里接管 copy：整段选中某个公式时，直接给 LaTeX 源码。
+///
+/// 这里接管 copy：把选区里每个公式换回 LaTeX 源码，再取整体文本。
+/// 这样「只选一个公式」和「选中整段带公式的回复」都能拿到原生 LaTeX。
 let mathCopyInstalled = false;
 
 function installMathCopy() {
@@ -171,20 +173,22 @@ function installMathCopy() {
     const selection = window.getSelection();
     if (!selection || selection.isCollapsed || !event.clipboardData) return;
 
-    const range = selection.getRangeAt(0);
-    const start = range.startContainer;
-    const end = range.endContainer;
-    const element = start.nodeType === 1 ? start : start.parentElement;
-    const katex = element?.closest?.(".katex");
-    if (!katex) return;
-    // 只接管「完整选中一个公式」。选半截时保持浏览器默认行为。
-    if (!katex.contains(start) || !katex.contains(end)) return;
+    const fragment = selection.getRangeAt(0).cloneContents();
+    const formulas = fragment.querySelectorAll(".katex");
+    if (!formulas.length) return;
 
-    const tex = katex.dataset.latex;
-    if (!tex) return;
+    let replaced = false;
+    for (const node of formulas) {
+      const tex = node.dataset.latex;
+      if (!tex) continue;
+      // 块级公式外面裹着 .katex-display，用父节点判断。
+      const display = node.parentElement?.classList.contains("katex-display");
+      node.replaceWith(document.createTextNode(display ? `$$${tex}$$` : `$${tex}$`));
+      replaced = true;
+    }
+    if (!replaced) return;
 
-    const display = Boolean(katex.closest(".katex-display"));
-    event.clipboardData.setData("text/plain", display ? `$$${tex}$$` : `$${tex}$`);
+    event.clipboardData.setData("text/plain", fragment.textContent);
     event.preventDefault();
   });
 }
