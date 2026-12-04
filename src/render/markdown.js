@@ -145,12 +145,15 @@ function enhanceTaskLists(container) {
   }
 }
 
-/// 豆包常把矩阵、分段函数写成 `$\begin{pmatrix}…\end{pmatrix}$`，中间带换行。
+/// 豆包常把矩阵、分段函数写成单 `$` 包裹、中间却带换行的形式。
 /// 行内公式的语法不允许跨行，于是整段 LaTeX 原样漏到界面上。
 /// 这里把「跨行的 $…$ 环境」升级成 `$$…$$`——display 模式可以跨行。
+///
+/// 必须用 lookaround 排除 `$$`：否则会把 `$$\n\begin…\end\n$$` 里的
+/// 内侧那个 `$` 当成行内公式的起点，包成 `$$ $$ … $$ $$`，反而全乱。
 function promoteMultilineMath(text) {
   return text.replace(
-    /\$\s*(\\begin\{([\w*]+)\}[\s\S]*?\\end\{\2\})\s*\$/g,
+    /(?<!\$)\$(?!\$)\s*(\\begin\{([\w*]+)\}[\s\S]*?\\end\{\2\})\s*\$(?!\$)/g,
     (whole, body) => (body.includes("\n") ? `\n$$\n${body}\n$$\n` : whole),
   );
 }
