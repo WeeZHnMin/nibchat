@@ -68,6 +68,27 @@ function labelOf(list, code) {
   return list.find((item) => item.code === code)?.label ?? code;
 }
 
+/// 粗判输入是中文还是英文。够用就行——翻译方向本来就是给用户省一次点击的，
+/// 判错了切一下语言对也很快。
+function detectScript(text) {
+  const cjk = (text.match(/[\u3400-\u9fff]/g) ?? []).length;
+  const latin = (text.match(/[a-zA-Z]/g) ?? []).length;
+  if (cjk === 0 && latin === 0) return null;
+  return cjk >= latin ? "zh" : "en";
+}
+
+/// 源语言是「自动检测」时，目标语言要是和输入撞了，就翻到另一边去。
+/// 中文进 → 英文出，英文进 → 中文出。
+function resolveDirection(text, source, target) {
+  if (source !== "auto") return target;
+  const script = detectScript(text);
+  if (!script) return target;
+  const targetIsChinese = target.startsWith("zh");
+  if (script === "zh" && targetIsChinese) return "en";
+  if (script === "en" && target === "en") return "zh-CN";
+  return target;
+}
+
 export class TranslateView extends PanelView {
   #state = { source: "auto", target: "zh-CN", domain: "general", translating: false };
   #dom = {};
@@ -360,10 +381,11 @@ export class TranslateView extends PanelView {
     const started = performance.now();
 
     try {
+      const target = resolveDirection(text, this.#state.source, this.#state.target);
       const result = await invoke("translate_text", {
         text,
         source: this.#state.source,
-        target: this.#state.target,
+        target,
         domain: this.#state.domain,
         terms: terms
           .entries()
@@ -373,7 +395,12 @@ export class TranslateView extends PanelView {
       const body = typeof result === "string" ? result : result?.text ?? "";
       const phonetic = typeof result === "string" ? null : result?.phonetic ?? null;
       this.#setOutput(String(body).split(/\n{2,}/).filter(Boolean), phonetic);
-      dom.latency.textContent = `${Math.round(performance.now() - started)} ms`;
+      // 自动检测时把实际方向写出来，免得用户以为翻错了。
+      const arrow =
+        this.#state.source === "auto"
+          ? `${detectScript(text) === "zh" ? "中" : "英"} → ${target.startsWith("zh") ? "中" : "英"} · `
+          : "";
+      dom.latency.textContent = `${arrow}${Math.round(performance.now() - started)} ms`;
     } catch (error) {
       this.#setOutput([`翻译失败：${error}`], null);
     } finally {
