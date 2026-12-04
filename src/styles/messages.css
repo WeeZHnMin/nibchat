@@ -581,6 +581,10 @@
   /* 圆角 + 背景画在图片自己身上，两头都能对齐 */
   border-radius: 13px;
   background: #eee;
+  /* 只有 border-radius 不够：WebView2 会把 background 画成方形，
+     四角仍然漏出灰块。clip-path 是强制的，连背景一起裁掉。
+     窗口是透明的，漏出来的那点灰在深色壁纸下看不出来，浅色下就露馅了。 */
+  clip-path: inset(0 round 13px);
 }
 
 .generated-image figcaption {
