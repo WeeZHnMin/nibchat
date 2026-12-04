@@ -563,12 +563,13 @@
   display: block;
   width: 100%;
   padding: 0;
+  /* 不在这里画背景：WebView2 下 <button> 的 background 不吃 border-radius，
+     方形的灰底会从四个圆角外面露出来。背景交给 img 自己承担。 */
   overflow: hidden;
   border: 0;
   border-radius: 13px;
-  /* 清掉原生按钮外观：WebView2 里 appearance:auto 会让圆角背景在四角漏出直角 */
   appearance: none;
-  background: #eee;
+  background: transparent;
   cursor: zoom-in;
 }
 
@@ -577,9 +578,9 @@
   width: 100%;
   max-height: 340px;
   object-fit: contain;
-  /* 父级的 overflow 裁剪在 WebView2 里对 <img> 不可靠，
-     自己再圆一次，四角才不会露出图片的直角。 */
+  /* 圆角 + 背景画在图片自己身上，两头都能对齐 */
   border-radius: 13px;
+  background: #eee;
 }
 
 .generated-image figcaption {
