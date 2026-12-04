@@ -35,6 +35,17 @@ export class HistoryView extends PanelView {
 
   adoptConversation(conversationId) {
     this.#currentId = conversationId;
+    this.#syncTitle();
+  }
+
+  /// 把当前会话的标题写到顶栏正中；没有会话（新对话）就留空。
+  #syncTitle() {
+    const label = document.querySelector("#titlebar-title");
+    if (!label) return;
+    const row = this.#conversations.find((item) => item.id === this.#currentId);
+    const text = row?.title ?? "";
+    label.textContent = text;
+    label.title = text;
   }
 
   providerOf(conversationId) {
@@ -207,6 +218,7 @@ export class HistoryView extends PanelView {
         this.#appendMessage({ role: message.role, parts: message.parts });
       }
 
+      this.#syncTitle();
       this.onEnter?.(conversationId);
       this.manager.close(this);
       this.#scroll.restore(conversationId);
@@ -227,6 +239,7 @@ export class HistoryView extends PanelView {
       for (const message of messages) {
         this.#appendMessage({ role: message.role, parts: message.parts });
       }
+      this.#syncTitle();
       this.onEnter?.(this.#currentId);
       this.#scroll.restore(this.#currentId);
     });
@@ -237,6 +250,7 @@ export class HistoryView extends PanelView {
     this.#scroll.reset();
     this.#generation += 1;
     this.#currentId = null;
+    this.#syncTitle();
     this.#clearConversation();
     if (this.isOpen) this.manager.close(this);
   }

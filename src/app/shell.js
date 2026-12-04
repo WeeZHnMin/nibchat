@@ -10,6 +10,7 @@ export function renderShell() {
           <button class="icon-button" id="pin" type="button" aria-label="钉在桌面" aria-pressed="false" title="钉在桌面">${icon("pin")}</button>
           <button class="icon-button" id="new-chat" type="button" aria-label="新对话" title="新对话">${icon("newChat")}</button>
         </div>
+        <div class="titlebar-title" id="titlebar-title" data-tauri-drag-region></div>
         <div class="titlebar-actions titlebar-actions--right">
           <button class="icon-button" id="history-button" type="button" aria-label="历史会话" aria-controls="history-view" aria-expanded="false" title="历史会话">${icon("history")}</button>
           <button class="icon-button" id="settings-button" type="button" aria-label="设置" aria-controls="settings-view" aria-expanded="false" title="设置">${icon("settings")}</button>

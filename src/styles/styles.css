@@ -93,6 +93,23 @@ button {
   gap: 8px;
 }
 
+/* 顶栏正中的当前会话标题。绝对定位是为了真正居中，
+   不受左右两组按钮宽度不同的影响。 */
+.titlebar-title {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  max-width: 48%;
+  overflow: hidden;
+  color: #6b6b6b;
+  font-size: 12px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  /* 让拖动窗口的事件穿透过去，标题本身不需要交互 */
+  pointer-events: none;
+}
+
 .titlebar-actions--right {
   margin-left: auto;
   gap: 6px;
