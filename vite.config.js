@@ -1,7 +1,18 @@
 import { defineConfig } from "vite";
+import { resolve } from "node:path";
 
 export default defineConfig({
   clearScreen: false,
+  build: {
+    rollupOptions: {
+      // 翻译窗口是独立的 WebviewWindow，需要自己的 HTML 入口。
+      // 少配一个的话，打包后那个窗口会加载不到任何东西。
+      input: {
+        main: resolve(import.meta.dirname, "index.html"),
+        translate: resolve(import.meta.dirname, "translate.html"),
+      },
+    },
+  },
   server: {
     host: "127.0.0.1",
     port: 1420,

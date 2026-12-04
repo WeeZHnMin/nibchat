@@ -87,6 +87,13 @@ button {
   user-select: none;
 }
 
+/* 用汉字当图标的按钮（目前只有「译」） */
+.icon-button--text {
+  font-size: 12px;
+  font-weight: 500;
+  font-family: inherit;
+}
+
 .titlebar-actions {
   display: flex;
   align-items: center;
@@ -1550,7 +1557,14 @@ button {
     padding: 0 12px;
   }
 
-  .titlebar-actions {
+  /* 用汉字当图标的按钮（目前只有「译」） */
+.icon-button--text {
+  font-size: 12px;
+  font-weight: 500;
+  font-family: inherit;
+}
+
+.titlebar-actions {
     gap: 4px;
   }
 

@@ -75,14 +75,14 @@ fn clean(raw: &str) -> String {
     stripped.chars().take(MAX_CHARS).collect()
 }
 
-async fn ask_doubao(app: &AppHandle, prompt: &str) -> Result<String, String> {
+pub(crate) async fn ask_doubao(app: &AppHandle, prompt: &str) -> Result<String, String> {
     // 单开一个 Chat，不碰用户当前那段会话。代价是豆包那边会多出一条独立对话。
     let mut chat = Chat::open_from_app(app)?;
     let outcome = chat.send(prompt, Mode::Fast).await?;
     Ok(outcome.text)
 }
 
-async fn ask_openai(app: &AppHandle, prompt: &str) -> Result<String, String> {
+pub(crate) async fn ask_openai(app: &AppHandle, prompt: &str) -> Result<String, String> {
     let config = models::snapshot(app)?;
     if config.api_key.is_empty() {
         return Err("还没配置 API Key".into());

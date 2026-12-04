@@ -12,6 +12,7 @@ export function renderShell() {
         </div>
         <div class="titlebar-title" id="titlebar-title" data-tauri-drag-region></div>
         <div class="titlebar-actions titlebar-actions--right">
+          <button class="icon-button icon-button--text" id="translate-button" type="button" aria-label="打开翻译窗口" title="翻译">译</button>
           <button class="icon-button" id="history-button" type="button" aria-label="历史会话" aria-controls="history-view" aria-expanded="false" title="历史会话">${icon("history")}</button>
           <button class="icon-button" id="settings-button" type="button" aria-label="设置" aria-controls="settings-view" aria-expanded="false" title="设置">${icon("settings")}</button>
         </div>

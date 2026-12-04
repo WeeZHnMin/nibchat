@@ -1,0 +1,76 @@
+//! 翻译窗口用的文本翻译。
+
+use tauri::AppHandle;
+
+use crate::agent::models::{self, Protocol};
+use crate::agent::title::{ask_doubao, ask_openai};
+
+fn language_name(code: &str) -> &str {
+    match code {
+        "zh-CN" => "简体中文",
+        "zh-TW" => "繁体中文",
+        "en" => "英语",
+        "ja" => "日语",
+        "ko" => "韩语",
+        "fr" => "法语",
+        "de" => "德语",
+        "ru" => "俄语",
+        "es" => "西班牙语",
+        other => other,
+    }
+}
+
+fn domain_hint(code: &str) -> &str {
+    match code {
+        "tech" => "这是技术文档，术语按软件工程惯例，保留代码、命令、标识符的原文。",
+        "medical" => "这是医学文本，术语按临床惯例，宁可保守也不要臆测。",
+        "legal" => "这是法律文本，保持句式的严谨性，不要弱化限定词。",
+        "literary" => "这是文学文本，优先保留语气和节奏，不要逐字直译。",
+        _ => "这是通用文本。",
+    }
+}
+
+fn build_prompt(text: &str, source: &str, target: &str, domain: &str) -> String {
+    let from = if source == "auto" {
+        "自动判断源语言".to_string()
+    } else {
+        language_name(source).to_string()
+    };
+    format!(
+        "把下面的内容翻译成{}（源语言：{}）。{}\n\
+         只输出译文本身，不要解释、不要加引号、不要重复原文。\n\
+         保留原有的段落划分，段落之间用一个空行隔开。\n\n{}",
+        language_name(target),
+        from,
+        domain_hint(domain),
+        text
+    )
+}
+
+/// 走当前会话所用协议的模型。和生成标题共用同一套调用，
+/// 所以不需要用户额外配一个翻译引擎。
+#[tauri::command]
+pub async fn translate_text(
+    app: AppHandle,
+    text: String,
+    source: String,
+    target: String,
+    domain: String,
+) -> Result<String, String> {
+    let content = text.trim();
+    if content.is_empty() {
+        return Err("没有要翻译的内容".into());
+    }
+
+    let prompt = build_prompt(content, &source, &target, &domain);
+    let raw = match models::protocol(&app) {
+        Protocol::Doubao => ask_doubao(&app, &prompt).await?,
+        Protocol::OpenAi => ask_openai(&app, &prompt).await?,
+    };
+
+    let trimmed = raw.trim().trim_matches('"').trim();
+    if trimmed.is_empty() {
+        return Err("模型没有返回内容".into());
+    }
+    Ok(trimmed.to_string())
+}

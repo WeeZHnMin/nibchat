@@ -25,6 +25,11 @@ import { ChatView, ViewManager } from "./app/views";
 import { initWindowControls } from "./app/window-controls";
 
 renderShell();
+
+// 翻译窗口独立存在，反复开关不重建 WebView2。
+document.querySelector("#translate-button")?.addEventListener("click", () => {
+  void invoke("open_translate_window").catch((error) => console.error("打开翻译窗口失败:", error));
+});
 installGlobalContextMenuGuard((target) => Boolean(target.closest("input, textarea")));
 
 const manager = new ViewManager({
