@@ -40,6 +40,20 @@ export class SettingsView extends PanelView {
 
   async #loadAutostart() {
     if (!this.#autostartToggle) return;
+
+    // 调试版不提供这个开关：
+    //   1. 它跑的是 target/debug/nibchat.exe，路径会被重编译覆盖
+    //   2. 它依赖本地的 vite 开发服务器，开机时并没有在跑，起来也是白屏
+    //   3. 插件在调试模式下 isEnabled() 还会误报 true，界面和实际对不上
+    // 所以直接禁用，并说明原因，免得点半天没反应。
+    if (import.meta.env?.DEV) {
+      this.#autostartToggle.checked = false;
+      this.#autostartToggle.disabled = true;
+      this.#autostartError.textContent = "调试版不写入开机启动；打包后的版本才有这个能力。";
+      this.#autostartError.hidden = false;
+      return;
+    }
+
     try {
       this.#autostartToggle.checked = await isAutostartEnabled();
       this.#autostartError.hidden = true;
