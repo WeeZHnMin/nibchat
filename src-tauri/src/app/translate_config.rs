@@ -3,7 +3,7 @@
 
 use std::fs;
 use std::path::PathBuf;
-use tauri::{AppHandle, Manager};
+use tauri::AppHandle;
 
 use crate::agent::models::{self, Protocol};
 
@@ -19,6 +19,9 @@ pub struct TranslateConfig {
     /// 只在豆包协议下有意义：fast / expert。
     #[serde(default = "default_doubao_mode")]
     pub doubao_mode: String,
+    /// off / low / medium / high。空串表示跟随主配置。
+    #[serde(default)]
+    pub reasoning_effort: String,
 }
 
 fn default_doubao_mode() -> String {
@@ -31,6 +34,7 @@ impl Default for TranslateConfig {
             protocol: String::new(),
             model: String::new(),
             doubao_mode: default_doubao_mode(),
+            reasoning_effort: String::new(),
         }
     }
 }
@@ -53,6 +57,33 @@ impl TranslateConfig {
         models::snapshot(app)
             .map(|config| config.model)
             .unwrap_or_default()
+    }
+
+    /// 思考强度。空串跟随主配置。
+    pub fn effective_reasoning(&self, app: &AppHandle) -> String {
+        if !self.reasoning_effort.trim().is_empty() {
+            return self.reasoning_effort.trim().to_string();
+        }
+        models::snapshot(app)
+            .map(|config| config.reasoning_effort)
+            .unwrap_or_default()
+    }
+
+    /// 卡片上显示的文字。豆包的 label 已经自带「豆包 · X」，
+    /// OpenAI 的要补上协议前缀，免得只看到一个模型名不知道走的哪家。
+    pub fn display(&self, app: &AppHandle) -> String {
+        let base = match self.effective_protocol(app) {
+            Protocol::Doubao => self.label(app),
+            Protocol::OpenAi => format!("OpenAI · {}", self.label(app)),
+        };
+        let effort = self.effective_reasoning(app);
+        match effort.as_str() {
+            "" | "off" => base,
+            "low" => format!("{base} · 低"),
+            "medium" => format!("{base} · 中"),
+            "high" => format!("{base} · 高"),
+            _ => base,
+        }
     }
 
     pub fn label(&self, app: &AppHandle) -> String {

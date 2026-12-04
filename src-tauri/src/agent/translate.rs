@@ -3,7 +3,7 @@
 use tauri::AppHandle;
 
 use crate::agent::models::{self, Protocol};
-use crate::agent::title::{ask_doubao, ask_openai_with_model};
+use crate::agent::title::ask_doubao;
 use crate::app::translate_config;
 
 fn language_name(code: &str) -> &str {
@@ -86,7 +86,7 @@ pub fn translate_engine(app: AppHandle) -> serde_json::Value {
     };
     serde_json::json!({
         "protocol": protocol,
-        "label": config.label(&app),
+        "label": config.display(&app),
     })
 }
 
@@ -157,6 +157,7 @@ async fn ask_openai_images(
     app: &AppHandle,
     prompt: &str,
     model: &str,
+    effort: &str,
     images: &[String],
 ) -> Result<String, String> {
     let config = models::snapshot(app)?;
@@ -173,11 +174,14 @@ async fn ask_openai_images(
         }));
     }
 
-    let body = serde_json::json!({
+    let mut body = serde_json::json!({
         "model": model,
         "messages": [{ "role": "user", "content": content }],
         "stream": false,
     });
+    if !effort.is_empty() && effort != "off" {
+        body["reasoning_effort"] = serde_json::json!(effort);
+    }
 
     let response = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(120))
@@ -240,7 +244,8 @@ pub async fn translate_text(
         Protocol::Doubao => ask_doubao_images(&app, &prompt, &images).await?,
         Protocol::OpenAi => {
             let model = config.effective_model(&app);
-            ask_openai_images(&app, &prompt, &model, &images).await?
+            let effort = config.effective_reasoning(&app);
+            ask_openai_images(&app, &prompt, &model, &effort, &images).await?
         }
     };
 

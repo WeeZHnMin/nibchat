@@ -102,6 +102,9 @@ function resolveDirection(text, source, target) {
 export class TranslateView extends PanelView {
   #state = { source: "auto", target: "zh-CN", domain: "general", translating: false };
   #dom = {};
+  /// 待翻译的图片，存 data URL。一次最多 4 张，再多模型也吃不下。
+  #images = [];
+  #engineConfig = null;
 
   constructor(options) {
     super(options);
@@ -120,13 +123,143 @@ export class TranslateView extends PanelView {
   /// 每次进来都问一次：用户可能在设置里换了协议或模型。
   async #loadEngine() {
     try {
+      this.#engineConfig = await invoke("get_translate_config");
       const engine = await invoke("translate_engine");
+      // translate_engine 的 label 已经是给人看的完整串（含协议前缀和强度），
+      // 这里不要再拼一次，否则会变成「OpenAI · OpenAI · xxx」。
       const name = engine?.label ?? "未知";
       const tag = engine?.protocol === "doubao" ? "豆包" : "OpenAI";
-      this.#dom.engine.textContent = `引擎：${tag} · ${name}`;
+      this.#dom.engine.textContent = `引擎：${name}`;
       this.#dom.engine.title = "翻译借用当前协议的对话模型，不另配翻译引擎";
+      const button = this.element.querySelector("#engine-button");
+      if (button) button.textContent = name;
     } catch {
       this.#dom.engine.textContent = "引擎：未设置";
+    }
+  }
+
+  /// 读成 data URL 备用。最多 4 张，再多模型也吃不下，反而拖慢上传。
+  async #addImages(files) {
+    for (const file of files) {
+      if (this.#images.length >= 4) break;
+      if (!file.type.startsWith("image/")) continue;
+      const data = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result ?? ""));
+        reader.onerror = () => reject(new Error("读不了这张图"));
+        reader.readAsDataURL(file);
+      }).catch(() => "");
+      if (data) this.#images.push({ data, name: file.name });
+    }
+    this.#renderAttachments();
+    this.#refresh();
+  }
+
+  #renderAttachments() {
+    const box = this.element.querySelector("#attachments");
+    if (!box) return;
+    box.replaceChildren();
+    box.hidden = this.#images.length === 0;
+    this.#images.forEach((item, index) => {
+      const thumb = document.createElement("div");
+      thumb.className = "attachment";
+      const img = document.createElement("img");
+      img.src = item.data;
+      img.alt = item.name;
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "attachment-remove";
+      remove.title = "移除";
+      remove.textContent = "✕";
+      remove.addEventListener("click", () => {
+        this.#images.splice(index, 1);
+        this.#renderAttachments();
+        this.#refresh();
+      });
+      thumb.append(img, remove);
+      box.append(thumb);
+    });
+  }
+
+  /// 翻译用的模型是独立配置，和聊天室互不影响。
+  /// 菜单结构和聊天室那张卡片一致：先豆包两种模式，再列出设置里存过的模型，
+  /// 最后给一个「跟随聊天室」。
+  async #openEngineMenu() {
+    const button = this.element.querySelector("#engine-button");
+    const rect = button.getBoundingClientRect();
+    button.setAttribute("aria-expanded", "true");
+
+    showContextMenu(rect.left, rect.top - 8, [{ label: "正在获取模型…", disabled: true }], {
+      placement: "above",
+    });
+
+    let names = [];
+    try {
+      names = (await invoke("list_saved_models")) ?? [];
+    } catch (error) {
+      console.error("获取模型列表失败:", error);
+    }
+
+    const config = this.#engineConfig ?? { protocol: "", model: "", doubaoMode: "fast", reasoningEffort: "" };
+    const entries = [
+      {
+        label: "豆包 · 快速",
+        checked: config.protocol === "doubao" && config.doubaoMode !== "expert",
+        action: () => void this.#applyEngine({ ...config, protocol: "doubao", model: "", doubaoMode: "fast" }),
+      },
+      {
+        label: "豆包 · 专家",
+        checked: config.protocol === "doubao" && config.doubaoMode === "expert",
+        action: () => void this.#applyEngine({ ...config, protocol: "doubao", model: "", doubaoMode: "expert" }),
+      },
+    ];
+
+    if (names.length) {
+      entries.push({ label: "—", disabled: true });
+      for (const name of names) {
+        entries.push({
+          label: name,
+          checked: config.protocol === "openai" && config.model === name,
+          action: () => void this.#applyEngine({ ...config, protocol: "openai", model: name, doubaoMode: "fast" }),
+        });
+      }
+    }
+
+    entries.push({ label: "—", disabled: true });
+    entries.push({
+      label: "跟随聊天室",
+      checked: !config.protocol,
+      action: () => void this.#applyEngine({ ...config, protocol: "", model: "" }),
+    });
+
+    // 思考强度。和聊天室一样，空串表示跟随主配置。
+    entries.push({ label: "—", disabled: true });
+    const effort = config.reasoningEffort ?? "";
+    for (const level of [
+      { value: "", label: "强度：跟随聊天室" },
+      { value: "off", label: "强度：关闭" },
+      { value: "low", label: "强度：低" },
+      { value: "medium", label: "强度：中" },
+      { value: "high", label: "强度：高" },
+    ]) {
+      entries.push({
+        label: level.label,
+        checked: effort === level.value,
+        action: () => void this.#applyEngine({ ...config, reasoningEffort: level.value }),
+      });
+    }
+
+    showContextMenu(rect.left, rect.top - 8, entries, { placement: "above" });
+    button.setAttribute("aria-expanded", "false");
+  }
+
+  async #applyEngine(next) {
+    try {
+      await invoke("set_translate_config", { config: next });
+      this.#engineConfig = next;
+      await this.#loadEngine();
+    } catch (error) {
+      console.error("切换翻译模型失败:", error);
     }
   }
 
@@ -211,12 +344,14 @@ export class TranslateView extends PanelView {
           <div class="pane-head">
             <strong>原文</strong>
             <div class="pane-tools">
+              <button class="chip" id="attach" title="选图片一起翻译">图片</button>
               <button class="chip" id="paste">粘贴</button>
               <button class="chip" id="clear">清空</button>
             </div>
           </div>
           <div class="pane-body">
             <textarea class="source" id="tr-source" placeholder="粘贴或输入要翻译的内容…"></textarea>
+            <div class="attachments" id="attachments" hidden></div>
           </div>
           <div class="pane-foot">
             <span id="count">0 字</span>
@@ -243,7 +378,9 @@ export class TranslateView extends PanelView {
         </section>
 
         <footer class="translate-footer">
-          <button class="domain" id="domain">领域：通用 ▾</button>
+          <button class="thinking-toggle" id="engine-button" type="button" aria-haspopup="menu" aria-expanded="false" title="翻译用的模型（和聊天室分开）">模型</button>
+          <button class="thinking-toggle" id="domain">领域：通用</button>
+          <input type="file" id="image-input" accept="image/*" multiple hidden />
           <span class="translate-spacer"></span>
           <button class="primary" id="go" disabled>翻译 <kbd>↵</kbd></button>
         </footer>
@@ -279,6 +416,19 @@ export class TranslateView extends PanelView {
 
     this.element.querySelector("#history-toggle").addEventListener("click", () => {
       void this.#toggleHistory();
+    });
+
+    // 图片：选完读成 data URL 挂到缩略图条上，翻译时随请求一起发出去。
+    this.element.querySelector("#attach").addEventListener("click", () => {
+      this.element.querySelector("#image-input").click();
+    });
+    this.element.querySelector("#image-input").addEventListener("change", (event) => {
+      void this.#addImages([...(event.target.files ?? [])]);
+      event.target.value = "";
+    });
+
+    this.element.querySelector("#engine-button").addEventListener("click", () => {
+      void this.#openEngineMenu();
     });
 
     dom.source.addEventListener("input", () => this.#refresh());
@@ -422,7 +572,8 @@ export class TranslateView extends PanelView {
 
   #refresh() {
     this.#dom.count.textContent = `${this.#dom.source.value.length} 字`;
-    this.#dom.go.disabled = this.#state.translating || !this.#dom.source.value.trim();
+    const hasInput = Boolean(this.#dom.source.value.trim()) || this.#images.length > 0;
+    this.#dom.go.disabled = this.#state.translating || !hasInput;
   }
 
   #setOutput(segments, phonetic = null) {
@@ -458,7 +609,8 @@ export class TranslateView extends PanelView {
 
   async #translate() {
     const text = this.#dom.source.value.trim();
-    if (!text || this.#state.translating) return;
+    // 只有图片、没有文字也能翻。
+    if ((!text && this.#images.length === 0) || this.#state.translating) return;
 
     const dom = this.#dom;
     this.#state.translating = true;
@@ -477,6 +629,7 @@ export class TranslateView extends PanelView {
           .entries()
           .map((item) => `${item.source} = ${item.target}`)
           .join("\n"),
+        images: this.#images.map((item) => item.data),
       });
       const body = typeof result === "string" ? result : result?.text ?? "";
       const phonetic = typeof result === "string" ? null : result?.phonetic ?? null;

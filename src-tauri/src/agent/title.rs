@@ -92,19 +92,33 @@ pub(crate) async fn ask_openai_with_model(
     prompt: &str,
     model: Option<&str>,
 ) -> Result<String, String> {
+    ask_openai_full(app, prompt, model, None).await
+}
+
+/// 模型名和思考强度都能临时覆盖。翻译页用自己的配置。
+pub(crate) async fn ask_openai_full(
+    app: &AppHandle,
+    prompt: &str,
+    model: Option<&str>,
+    effort: Option<&str>,
+) -> Result<String, String> {
     let config = models::snapshot(app)?;
     if config.api_key.is_empty() {
         return Err("还没配置 API Key".into());
     }
     crate::agent::doubao::util::install_crypto_provider();
 
-    let body = json!({
+    let mut body = json!({
         "model": model.unwrap_or(&config.model),
         "messages": [{ "role": "user", "content": prompt }],
         "stream": false,
         // 不设 max_tokens：deepseek-v4.1-flash 这类模型会先花额度推理，
         // 卡小了 content 直接是空串。正文本来就只有一行，不用管上限。
     });
+    let effort = effort.unwrap_or(&config.reasoning_effort);
+    if !effort.is_empty() && effort != "off" {
+        body["reasoning_effort"] = json!(effort);
+    }
     let response = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(30))
         .build()
