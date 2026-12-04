@@ -213,6 +213,16 @@ pub fn set_shortcuts_suspended(
     Ok(())
 }
 
+/// 空串表示「不绑定快捷键」——用户在录制时按 ESC 就是这样。
+fn parse_optional(text: &str) -> Result<Option<Shortcut>, String> {
+    if text.trim().is_empty() {
+        return Ok(None);
+    }
+    text.parse::<Shortcut>()
+        .map(Some)
+        .map_err(|error| error.to_string())
+}
+
 #[tauri::command]
 pub fn update_shortcut(
     app: AppHandle,
@@ -220,39 +230,47 @@ pub fn update_shortcut(
     new_chat: String,
     history: String,
 ) -> Result<ShortcutConfig, String> {
-    if toggle == new_chat || toggle == history || new_chat == history {
-        return Err("快捷键不能重复".into());
-    }
     let next = ShortcutConfig {
         toggle,
         new_chat,
         history,
     };
     let next_shortcuts = [
-        next.toggle.parse::<Shortcut>().map_err(|error| error.to_string())?,
-        next.new_chat.parse::<Shortcut>().map_err(|error| error.to_string())?,
-        next.history.parse::<Shortcut>().map_err(|error| error.to_string())?,
+        parse_optional(&next.toggle)?,
+        parse_optional(&next.new_chat)?,
+        parse_optional(&next.history)?,
     ];
+    // 只有真正绑定了的才参与重复判断；否则三个都清空会被判成「重复」。
+    let filled: Vec<&Shortcut> = next_shortcuts.iter().flatten().collect();
+    for (index, left) in filled.iter().enumerate() {
+        for right in filled.iter().skip(index + 1) {
+            if left == right {
+                return Err("快捷键不能重复".into());
+            }
+        }
+    }
     let state = app.state::<ShortcutSettings>();
     let mut config = state.config.lock().map_err(|error| error.to_string())?;
     let previous_shortcuts = [
-        config.toggle.parse::<Shortcut>().map_err(|error| error.to_string())?,
-        config.new_chat.parse::<Shortcut>().map_err(|error| error.to_string())?,
-        config.history.parse::<Shortcut>().map_err(|error| error.to_string())?,
+        parse_optional(&config.toggle)?,
+        parse_optional(&config.new_chat)?,
+        parse_optional(&config.history)?,
     ];
     let shortcuts = app.global_shortcut();
-    for shortcut in &previous_shortcuts {
-        shortcuts.unregister(*shortcut).map_err(|error| error.to_string())?;
+    for shortcut in previous_shortcuts.iter().flatten() {
+        shortcuts
+            .unregister(*shortcut)
+            .map_err(|error| error.to_string())?;
     }
     let rollback = || {
-        for shortcut in &next_shortcuts {
+        for shortcut in next_shortcuts.iter().flatten() {
             let _ = shortcuts.unregister(*shortcut);
         }
-        for shortcut in &previous_shortcuts {
+        for shortcut in previous_shortcuts.iter().flatten() {
             let _ = shortcuts.register(*shortcut);
         }
     };
-    for shortcut in &next_shortcuts {
+    for shortcut in next_shortcuts.iter().flatten() {
         if let Err(error) = shortcuts.register(*shortcut) {
             rollback();
             return Err(error.to_string());

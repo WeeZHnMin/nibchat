@@ -44,10 +44,25 @@ export function settingsViewHtml() {
       <section class="settings-section">
         <div class="settings-section-head">
           <h2>全局快捷键</h2>
-          <p>NibChat 在后台或托盘时同样有效。</p>
+          <p>NibChat 在后台或托盘时同样有效。点一下开始录制，按 ESC 清空该项。</p>
         </div>
         <div class="settings-card">${shortcutRows}</div>
         <p class="settings-error" id="shortcut-error" role="status" hidden></p>
+      </section>
+
+      <section class="settings-section">
+        <div class="settings-section-head">
+          <h2>启动</h2>
+          <p>登录系统后自动打开 NibChat，窗口默认收在托盘里，按快捷键随时唤出。</p>
+        </div>
+        <div class="settings-card settings-card--padded">
+          <label class="setting-switch">
+            <input type="checkbox" id="autostart-toggle" />
+            <span class="setting-switch-track" aria-hidden="true"></span>
+            <span class="setting-switch-label">开机自动启动</span>
+          </label>
+          <p class="settings-error" id="autostart-error" role="status" hidden></p>
+        </div>
       </section>
 
       <section class="settings-section">

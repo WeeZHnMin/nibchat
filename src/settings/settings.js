@@ -1,11 +1,14 @@
 import { invoke } from "@tauri-apps/api/core";
 import { ShortcutGroup } from "../ui/shortcut-recorder";
 import { PanelView } from "../app/views";
+import { disable as disableAutostart, enable as enableAutostart, isEnabled as isAutostartEnabled } from "@tauri-apps/plugin-autostart";
 
 export class SettingsView extends PanelView {
   #group;
   #errorLabel;
   #suspended = false;
+  #autostartToggle;
+  #autostartError;
 
   constructor(options) {
     super(options);
@@ -23,6 +26,42 @@ export class SettingsView extends PanelView {
     void invoke("get_shortcuts")
       .then((saved) => this.#group.apply(saved))
       .catch((error) => console.error("Unable to load shortcuts:", error));
+
+    this.#autostartToggle = document.querySelector("#autostart-toggle");
+    this.#autostartError = document.querySelector("#autostart-error");
+    this.#autostartToggle?.addEventListener("change", () => this.#applyAutostart());
+    void this.#loadAutostart();
+  }
+
+  async #loadAutostart() {
+    if (!this.#autostartToggle) return;
+    try {
+      this.#autostartToggle.checked = await isAutostartEnabled();
+      this.#autostartError.hidden = true;
+    } catch (error) {
+      this.#autostartToggle.checked = false;
+      this.#autostartToggle.disabled = true;
+      this.#autostartError.textContent = `开机启动不可用：${error}`;
+      this.#autostartError.hidden = false;
+    }
+  }
+
+  async #applyAutostart() {
+    if (!this.#autostartToggle) return;
+    const next = this.#autostartToggle.checked;
+    this.#autostartToggle.disabled = true;
+    try {
+      if (next) await enableAutostart();
+      else await disableAutostart();
+      this.#autostartError.hidden = true;
+    } catch (error) {
+      // 设置失败就把勾选拨回去，别让界面显示一个没生效的状态。
+      this.#autostartToggle.checked = !next;
+      this.#autostartError.textContent = `设置失败：${error}`;
+      this.#autostartError.hidden = false;
+    } finally {
+      this.#autostartToggle.disabled = false;
+    }
   }
 
   activate() {

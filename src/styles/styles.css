@@ -364,6 +364,72 @@ button {
   color: #c25050;
 }
 
+/* 按 ESC 清空后的样子：明确告诉用户这一项现在是空的 */
+.shortcut-key.is-empty {
+  color: #aaa;
+  font-style: italic;
+}
+
+/* 设置页里的开关 */
+.setting-switch {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+}
+
+.setting-switch input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.setting-switch-track {
+  position: relative;
+  flex: none;
+  width: 34px;
+  height: 19px;
+  border-radius: 10px;
+  background: #d8d8d8;
+  transition: background 0.15s ease;
+}
+
+.setting-switch-track::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18);
+  transition: transform 0.15s ease;
+}
+
+.setting-switch input:checked + .setting-switch-track {
+  background: #2f6fed;
+}
+
+.setting-switch input:checked + .setting-switch-track::after {
+  transform: translateX(15px);
+}
+
+.setting-switch input:focus-visible + .setting-switch-track {
+  outline: 2px solid #b9cdf7;
+  outline-offset: 2px;
+}
+
+.setting-switch input:disabled + .setting-switch-track {
+  opacity: 0.5;
+}
+
+.setting-switch-label {
+  color: #222;
+}
+
 .settings-error {
   margin-top: 10px !important;
   color: #d66565 !important;

@@ -49,10 +49,19 @@ export class ShortcutField {
     if (!this.recording) return;
     event.preventDefault();
     event.stopPropagation();
+
+    // ESC = 把这个快捷键清空，而不是取消录制。想保留原值就别按 ESC。
     if (event.key === "Escape") {
-      this.cancel();
+      const previous = this.accelerator;
+      this.accelerator = "";
+      this.recording = false;
+      this.rejected = false;
+      this.render();
+      this.group.endRecording();
+      this.group.commit(this.action, "", previous);
       return;
     }
+
     if (event.repeat) return;
     const accelerator = eventAccelerator(event);
     if (!accelerator) return;
@@ -86,10 +95,11 @@ export class ShortcutField {
     this.element.textContent = this.rejected
       ? "与已有快捷键重复"
       : this.recording
-        ? "请按快捷键…"
-        : this.accelerator;
+        ? "请按快捷键…（ESC 清空）"
+        : this.accelerator || "未设置";
     this.element.classList.toggle("is-recording", this.recording && !this.rejected);
     this.element.classList.toggle("is-rejected", this.rejected);
+    this.element.classList.toggle("is-empty", !this.recording && !this.accelerator);
   }
 }
 

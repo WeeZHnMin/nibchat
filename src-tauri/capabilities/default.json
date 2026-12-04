@@ -9,6 +9,7 @@
     "opener:allow-open-url",
     "opener:allow-open-path",
     "dialog:allow-open",
-    "dialog:allow-ask"
+    "dialog:allow-ask",
+    "autostart:default"
   ]
 }
