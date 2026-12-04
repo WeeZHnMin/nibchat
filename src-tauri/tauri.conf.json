@@ -21,6 +21,7 @@
         "center": true,
         "resizable": true,
         "decorations": false,
+        "additionalBrowserArgs": "--remote-debugging-port=9334",
         "transparent": true,
         "shadow": false
       }

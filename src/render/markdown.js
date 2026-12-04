@@ -144,14 +144,68 @@ function enhanceTaskLists(container) {
   }
 }
 
+/// 豆包常把矩阵、分段函数写成 `$\begin{pmatrix}…\end{pmatrix}$`，中间带换行。
+/// 行内公式的语法不允许跨行，于是整段 LaTeX 原样漏到界面上。
+/// 这里把「跨行的 $…$ 环境」升级成 `$$…$$`——display 模式可以跨行。
+function promoteMultilineMath(text) {
+  return text.replace(
+    /\$\s*(\\begin\{([\w*]+)\}[\s\S]*?\\end\{\2\})\s*\$/g,
+    (whole, body) => (body.includes("\n") ? `\n$$\n${body}\n$$\n` : whole),
+  );
+}
+
+/// KaTeX 渲染后同时输出 `<annotation encoding="application/x-tex">`（原始 LaTeX）
+/// 和可见的 HTML。浏览器复制走 HTML 那份，粘出来是一串乱码。
+/// 这里接管 copy：整段选中某个公式时，直接给 LaTeX 源码。
+let mathCopyInstalled = false;
+
+function installMathCopy() {
+  if (mathCopyInstalled) return;
+  mathCopyInstalled = true;
+
+  document.addEventListener("copy", (event) => {
+    const selection = window.getSelection();
+    if (!selection || selection.isCollapsed || !event.clipboardData) return;
+
+    const range = selection.getRangeAt(0);
+    const start = range.startContainer;
+    const end = range.endContainer;
+    const element = start.nodeType === 1 ? start : start.parentElement;
+    const katex = element?.closest?.(".katex");
+    if (!katex) return;
+    // 只接管「完整选中一个公式」。选半截时保持浏览器默认行为。
+    if (!katex.contains(start) || !katex.contains(end)) return;
+
+    const tex = katex.dataset.latex;
+    if (!tex) return;
+
+    const display = Boolean(katex.closest(".katex-display"));
+    event.clipboardData.setData("text/plain", display ? `$$${tex}$$` : `$${tex}$`);
+    event.preventDefault();
+  });
+}
+
 export function renderMarkdown(text = "", { enhance = true } = {}) {
   const container = document.createElement("div");
   container.className = "markdown-body";
-  const rendered = marked.parse(String(text), { async: false });
-  container.innerHTML = DOMPurify.sanitize(rendered, {
+  const source = promoteMultilineMath(String(text));
+  const rendered = marked.parse(source, { async: false });
+
+  // DOMPurify 的 mathml profile 会把整个 <math> 子树清掉（包括 annotation），
+  // 所以先在一份未消毒的副本上把原始 LaTeX 抽出来，挂到 .katex 的 data-latex 上。
+  const draft = document.createElement("div");
+  draft.innerHTML = rendered;
+  for (const node of draft.querySelectorAll(".katex")) {
+    const tex = node.querySelector('annotation[encoding="application/x-tex"]')?.textContent;
+    if (tex) node.setAttribute("data-latex", tex);
+  }
+
+  container.innerHTML = DOMPurify.sanitize(draft.innerHTML, {
     USE_PROFILES: { html: true, mathml: true },
+    ADD_ATTR: ["data-latex"],
   });
   enhanceLinks(container);
+  installMathCopy();
   if (enhance) {
     upgradeImageLinks(container);
     enhanceImages(container);
