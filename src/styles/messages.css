@@ -566,14 +566,20 @@
   overflow: hidden;
   border: 0;
   border-radius: 13px;
+  /* 清掉原生按钮外观：WebView2 里 appearance:auto 会让圆角背景在四角漏出直角 */
+  appearance: none;
   background: #eee;
   cursor: zoom-in;
 }
 
 .image-preview-button img {
+  display: block;
   width: 100%;
   max-height: 340px;
   object-fit: contain;
+  /* 父级的 overflow 裁剪在 WebView2 里对 <img> 不可靠，
+     自己再圆一次，四角才不会露出图片的直角。 */
+  border-radius: 13px;
 }
 
 .generated-image figcaption {
