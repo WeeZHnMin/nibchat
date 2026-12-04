@@ -69,17 +69,27 @@ fn load_shortcuts(app: &AppHandle) -> ShortcutConfig {
     let Ok(config) = serde_json::from_slice::<ShortcutConfig>(&bytes) else {
         return ShortcutConfig::default();
     };
-    let valid = config.toggle.parse::<Shortcut>().is_ok()
-        && config.new_chat.parse::<Shortcut>().is_ok()
-        && config.history.parse::<Shortcut>().is_ok()
-        && config.toggle != config.new_chat
-        && config.toggle != config.history
-        && config.new_chat != config.history;
-    if valid {
-        config
-    } else {
-        ShortcutConfig::default()
+
+    // 空串是合法的「没绑定」。之前这里直接用 parse::<Shortcut>() 校验，
+    // 用户按 ESC 清空后重启就全部判为无效，于是整个配置退回默认值——
+    // 看起来就像快捷键被重置了。
+    let parsed = [
+        parse_optional(&config.toggle),
+        parse_optional(&config.new_chat),
+        parse_optional(&config.history),
+    ];
+    if parsed.iter().any(|item| item.is_err()) {
+        return ShortcutConfig::default();
     }
+    let filled: Vec<&Shortcut> = parsed.iter().flatten().flatten().collect();
+    for (index, left) in filled.iter().enumerate() {
+        for right in filled.iter().skip(index + 1) {
+            if left == right {
+                return ShortcutConfig::default();
+            }
+        }
+    }
+    config
 }
 
 fn save_shortcuts(app: &AppHandle, config: &ShortcutConfig) -> Result<(), String> {
@@ -107,16 +117,16 @@ fn register_all(
     let mut registered = Vec::new();
     let mut failures = Vec::new();
     for (action, accelerator) in entries(config) {
-        let parsed = match accelerator.parse::<Shortcut>() {
-            Ok(shortcut) => shortcut,
-            Err(error) => {
+        // 空串 = 用户按 ESC 清空了这一项，不该当成「注册失败」。
+        let Ok(Some(parsed)) = parse_optional(accelerator) else {
+            if parse_optional(accelerator).is_err() {
                 failures.push(ShortcutFailure {
                     action: action.into(),
                     accelerator: accelerator.clone(),
-                    reason: error.to_string(),
+                    reason: "快捷键格式无法识别".into(),
                 });
-                continue;
             }
+            continue;
         };
         match shortcuts.register(parsed) {
             Ok(()) => registered.push(parsed),
