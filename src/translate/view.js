@@ -3,6 +3,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { PanelView } from "../app/views";
 import { copyText } from "../ui/clipboard";
 import { showContextMenu } from "../ui/context-menu";
+// read_clipboard_image 给的是原始 RGBA 像素，得靠它转成真正的 PNG 文件。
+import { pixelsToFile } from "../chat/clipboard-image";
 
 const LANGUAGES = [
   { code: "auto", label: "自动检测" },
@@ -531,18 +533,15 @@ export class TranslateView extends PanelView {
     });
 
     this.element.querySelector("#paste").addEventListener("click", async () => {
-      // 剪贴板里是图就贴图，是文字就贴文字。WebView2 的 clipboard API
-      // 拿不到图片，所以这里走 Rust。
+      // 剪贴板里是图就贴图，是文字就贴文字。
+      // read_clipboard_image 给的是**原始 RGBA 像素**，不是 PNG，
+      // 直接当 data URL 用会花屏——必须过一遍 pixelsToFile 编码。
       try {
         if (await invoke("clipboard_has_image")) {
-          const image = await invoke("read_clipboard_image");
-          if (image?.pixels) {
-            this.#images.push({
-              data: `data:image/png;base64,${image.pixels}`,
-              name: `clipboard-${Date.now()}.png`,
-            });
-            this.#renderAttachments();
-            this.#refresh();
+          const shot = await invoke("read_clipboard_image");
+          const file = await pixelsToFile(shot, `pasted-${Date.now()}.png`);
+          if (file) {
+            await this.#addImages([file]);
             return;
           }
         }
