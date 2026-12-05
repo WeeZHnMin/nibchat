@@ -1,6 +1,5 @@
 use std::path::{Path, PathBuf};
-
-pub const UPLOAD_DIR: &str = "uploads";
+use crate::app::paths::UPLOAD_DIR;
 
 pub const MAX_UPLOAD_BYTES: usize = 32 * 1024 * 1024;
 

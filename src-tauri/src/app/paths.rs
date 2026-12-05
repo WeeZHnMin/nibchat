@@ -4,6 +4,9 @@ use tauri::{AppHandle, Manager};
 
 const APP_DIR: &str = "NibChat";
 
+/// 工作目录下存放附件的子目录名。
+pub const UPLOAD_DIR: &str = "uploads";
+
 // 改名之前叫 LiteChat，老用户的数据在这个目录里，启动时搬一次
 const LEGACY_APP_DIR: &str = "LiteChat";
 
@@ -492,4 +495,55 @@ mod tests {
 
         let _ = std::fs::remove_dir_all(&root);
     }
+}
+
+/// 在 PATH 里找一个可执行文件。Windows 会按 PATHEXT 补扩展名。
+const WINDOWS_EXTS: [&str; 6] = ["exe", "cmd", "bat", "com", "ps1", "py"];
+
+pub fn which_node() -> Option<std::path::PathBuf> {
+    which("node")
+}
+
+pub fn which(name: &str) -> Option<std::path::PathBuf> {
+    if name.contains('\\') || name.contains('/') {
+        let path = std::path::Path::new(name);
+        return path.is_file().then(|| path.to_path_buf());
+    }
+    let paths = std::env::var_os("PATH")?;
+    #[cfg(windows)]
+    let pathext: Vec<String> = {
+        let raw = std::env::var("PATHEXT").unwrap_or_default();
+        let mut list: Vec<String> = raw
+            .split(';')
+            .filter(|part| !part.is_empty())
+            .map(|part| part.trim_start_matches('.').to_ascii_lowercase())
+            .collect();
+        for ext in WINDOWS_EXTS {
+            let ext = ext.to_string();
+            if !list.contains(&ext) {
+                list.push(ext);
+            }
+        }
+        list
+    };
+    for dir in std::env::split_paths(&paths) {
+        let direct = dir.join(name);
+        if direct.is_file() {
+            return Some(direct);
+        }
+        #[cfg(windows)]
+        {
+            for ext in &pathext {
+                let candidate = dir.join(format!("{name}.{ext}"));
+                if candidate.is_file() {
+                    return Some(candidate);
+                }
+            }
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = &dir;
+        }
+    }
+    None
 }

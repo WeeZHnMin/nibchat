@@ -71,62 +71,12 @@ pub fn tool_key(server: &str, tool: &str) -> String {
 }
 
 #[cfg(windows)]
-const WINDOWS_EXTS: [&str; 6] = ["exe", "cmd", "bat", "com", "ps1", "py"];
-
-pub fn which_node() -> Option<std::path::PathBuf> {
-    which("node")
-}
-
-fn which(name: &str) -> Option<std::path::PathBuf> {
-    if name.contains('\\') || name.contains('/') {
-        let path = std::path::Path::new(name);
-        return path.is_file().then(|| path.to_path_buf());
-    }
-    let paths = std::env::var_os("PATH")?;
-    #[cfg(windows)]
-    let pathext: Vec<String> = {
-        let raw = std::env::var("PATHEXT").unwrap_or_default();
-        let mut list: Vec<String> = raw
-            .split(';')
-            .filter(|part| !part.is_empty())
-            .map(|part| part.trim_start_matches('.').to_ascii_lowercase())
-            .collect();
-        for ext in WINDOWS_EXTS {
-            let ext = ext.to_string();
-            if !list.contains(&ext) {
-                list.push(ext);
-            }
-        }
-        list
-    };
-    for dir in std::env::split_paths(&paths) {
-        let direct = dir.join(name);
-        if direct.is_file() {
-            return Some(direct);
-        }
-        #[cfg(windows)]
-        {
-            for ext in &pathext {
-                let candidate = dir.join(format!("{name}.{ext}"));
-                if candidate.is_file() {
-                    return Some(candidate);
-                }
-            }
-        }
-        #[cfg(not(windows))]
-        {
-            let _ = &dir;
-        }
-    }
-    None
-}
-
 fn resolve_program(command: &str) -> Result<std::path::PathBuf, String> {
     let trimmed = command.trim();
     if trimmed.is_empty() {
         return Err("启动命令为空".into());
     }
-    which(trimmed).ok_or_else(|| {
+    crate::app::paths::which(trimmed).ok_or_else(|| {
         format!(
             "找不到可执行文件 “{trimmed}”。请确认已安装并在 PATH 中，或填写完整路径{}",
             if cfg!(windows) {

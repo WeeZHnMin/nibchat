@@ -821,7 +821,7 @@ fn render_pdf_pages(
         .and_then(|value| value.to_str())
         .unwrap_or("document");
     let dir = root
-        .join(crate::tools::mcp::uploads::UPLOAD_DIR)
+        .join(crate::app::paths::UPLOAD_DIR)
         .join(format!("{stem}_pages"));
     std::fs::create_dir_all(&dir).map_err(|error| format!("无法创建图片目录：{error}"))?;
 

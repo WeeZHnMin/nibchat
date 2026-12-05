@@ -193,7 +193,7 @@ pub async fn doubao_login(app: AppHandle) -> Result<LoginState, String> {
         std::fs::create_dir_all(directory).map_err(|error| error.to_string())?;
     }
 
-    let node = crate::tools::mcp::which_node()
+    let node = crate::app::paths::which_node()
         .ok_or_else(|| "未找到 Node.js，豆包登录需要它。请安装 Node 18 或更新版本。".to_string())?;
 
     let mut command = tokio::process::Command::new(node);
