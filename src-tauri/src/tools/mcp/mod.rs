@@ -70,7 +70,6 @@ pub fn tool_key(server: &str, tool: &str) -> String {
     format!("{server}__{tool}")
 }
 
-#[cfg(windows)]
 fn resolve_program(command: &str) -> Result<std::path::PathBuf, String> {
     let trimmed = command.trim();
     if trimmed.is_empty() {
