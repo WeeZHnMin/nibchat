@@ -128,7 +128,7 @@ pub struct Chat {
 
     /// 最近一次请求被判风控/限流的结果。
     /// 单独存一份是因为 `send_once` 出错时返回的是 `String`，
-    /// 结构化状态得让调用方（turn.rs）能取到并推给前端。
+    /// 结构化状态得让调用方（turn 模块）能取到并推给前端。
     pub last_risk: Option<RiskEvent>,
 }
 
