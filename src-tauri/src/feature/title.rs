@@ -217,4 +217,68 @@ mod tests {
         let long = "字".repeat(50);
         assert_eq!(clean(&long).chars().count(), MAX_CHARS);
     }
+
+    fn msg(role: &str, parts: serde_json::Value) -> StoredMessage {
+        StoredMessage {
+            id: "m".into(),
+            conversation_id: "c".into(),
+            role: role.into(),
+            parts,
+            created_at: 0,
+        }
+    }
+
+    fn text_part(text: &str) -> serde_json::Value {
+        serde_json::json!({ "type": "text", "text": text })
+    }
+
+    #[test]
+    fn digest_labels_each_side() {
+        let out = digest(&[
+            msg("user", serde_json::json!([text_part("你好")])),
+            msg("assistant", serde_json::json!([text_part("你好，有什么可以帮你的")])),
+        ]);
+        assert!(out.contains("用户：你好"));
+        assert!(out.contains("助手：你好，有什么可以帮你的"));
+    }
+
+    #[test]
+    fn non_text_parts_are_skipped_not_turned_into_blank_lines() {
+        let out = digest(&[
+            msg("user", serde_json::json!([{ "type": "image", "data": "xxx" }])),
+            msg("user", serde_json::json!([text_part("真正的问题")])),
+        ]);
+        assert!(!out.contains("用户：\n"), "纯图片消息不该产生空角色行");
+        assert!(out.contains("用户：真正的问题"));
+    }
+
+    #[test]
+    fn blank_text_is_dropped() {
+        let out = digest(&[
+            msg("user", serde_json::json!([text_part("   ")])),
+            msg("assistant", serde_json::json!([text_part("有内容")])),
+        ]);
+        assert!(!out.contains("用户：\n"));
+        assert!(out.contains("助手：有内容"));
+    }
+
+    #[test]
+    fn digest_stops_once_it_exceeds_the_budget() {
+        // 一条就超过 1200 字符，循环应当在第一条之后停下。
+        let big = "字".repeat(MAX_DIGEST_CHARS + 10);
+        let out = digest(&[
+            msg("user", serde_json::json!([text_part(&big)])),
+            msg("assistant", serde_json::json!([text_part("不该出现")])),
+        ]);
+        assert!(!out.contains("不该出现"), "超预算后要停下，别把整段历史都拼上");
+    }
+
+    #[test]
+    fn multiple_text_parts_in_one_message_are_joined() {
+        let out = digest(&[msg(
+            "user",
+            serde_json::json!([text_part("第一段"), text_part("第二段")]),
+        )]);
+        assert!(out.contains("用户：第一段 第二段"));
+    }
 }
