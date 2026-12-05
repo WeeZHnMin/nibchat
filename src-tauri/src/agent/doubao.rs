@@ -30,9 +30,7 @@ pub struct LoginState {
 }
 
 fn identity_path(app: &AppHandle) -> Result<std::path::PathBuf, String> {
-    crate::app::paths::config_dir(app)
-        .map(|dir| dir.join(IDENTITY_FILE))
-        .map_err(|error| error.to_string())
+    crate::app::paths::config_dir(app).map(|dir| dir.join(IDENTITY_FILE))
 }
 
 fn script_path() -> Result<std::path::PathBuf, String> {

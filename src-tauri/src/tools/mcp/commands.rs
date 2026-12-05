@@ -70,7 +70,6 @@ pub fn save_attachment(app: AppHandle, name: String, data: String) -> Result<Str
 pub fn import_folder(app: AppHandle, path: String) -> Result<crate::tools::mcp::uploads::FolderSaved, String> {
     let root = app.state::<McpManager>().workspace();
     crate::tools::mcp::uploads::import_folder(&root, std::path::Path::new(&path))
-        .map_err(|error| error.to_string())
 }
 
 #[tauri::command]
@@ -94,7 +93,6 @@ pub fn save_folder(
         .collect::<Result<_, String>>()?;
     let root = app.state::<McpManager>().workspace();
     crate::tools::mcp::uploads::save_folder(&root, &name, &decoded)
-        .map_err(|error| error.to_string())
 }
 
 #[tauri::command]
