@@ -11,21 +11,7 @@
   },
   "app": {
     "macOSPrivateApi": true,
-    "windows": [
-      {
-        "title": "NibChat",
-        "width": 540,
-        "height": 666,
-        "minWidth": 320,
-        "minHeight": 480,
-        "center": true,
-        "resizable": true,
-        "decorations": false,
-        "additionalBrowserArgs": "--remote-debugging-port=9334",
-        "transparent": true,
-        "shadow": false
-      }
-    ],
+    "windows": [],
     "security": {
       "csp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost https: http://localhost:* http://127.0.0.1:* ws://localhost:* ws://127.0.0.1:*; style-src 'self' 'unsafe-inline'; img-src 'self' asset: http://asset.localhost data: blob: https: http:; font-src 'self' data:; media-src 'self' asset: http://asset.localhost blob: data: https: http:",
       "assetProtocol": {

@@ -8,6 +8,33 @@ mod app;
 mod feature;
 mod tools;
 
+/// 建主窗口。
+///
+/// 以前写在 `tauri.conf.json` 的 `app.windows` 里，但那里没法按构建类型
+/// 分支——`additionalBrowserArgs` 会被 dev 和 release 一起带上，等于打包版
+/// 也开着 CDP 调试端口（任何本地进程都能连上去读对话、发命令）。
+/// 改成代码建窗口，调试端口只在 `debug_assertions` 下加。
+fn build_main_window(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
+    let mut builder =
+        tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::default())
+            .title("NibChat")
+            .inner_size(540.0, 666.0)
+            .min_inner_size(320.0, 480.0)
+            .center()
+            .resizable(true)
+            .decorations(false)
+            .transparent(true)
+            .shadow(false);
+
+    #[cfg(debug_assertions)]
+    {
+        builder = builder.additional_browser_args("--remote-debugging-port=9334");
+    }
+
+    builder.build()?;
+    Ok(())
+}
+
 fn main() {
     tauri::Builder::default()
         .manage(app::shortcuts::ShortcutSettings::default())
@@ -25,6 +52,7 @@ fn main() {
                 .build(),
         )
         .setup(|app| {
+            build_main_window(app)?;
             app::bootstrap::initialize(app.handle())?;
             app::shortcuts::register(app.handle())?;
             app::tray::setup(app)?;
