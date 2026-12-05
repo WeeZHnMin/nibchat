@@ -1,3 +1,5 @@
+/* ---- 设计变量 ---- */
+
 :root {
   font-family: Inter, "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
   color: #171717;
@@ -63,6 +65,8 @@ button {
   -webkit-tap-highlight-color: transparent;
 }
 
+/* ---- 窗口骨架 ---- */
+
 .window-shell {
   position: relative;
   display: flex;
@@ -75,6 +79,8 @@ button {
   background: #fff;
   box-shadow: 0 8px 30px rgb(0 0 0 / 12%);
 }
+
+/* ---- 标题栏 ---- */
 
 .titlebar {
   position: relative;
@@ -121,6 +127,8 @@ button {
   margin-left: auto;
   gap: 6px;
 }
+
+/* ---- 整页容器（设置 / 历史） ---- */
 
 .settings-view {
   flex: 1;
@@ -294,6 +302,8 @@ button {
 .settings-card--padded > .mcp-list {
   margin-top: 10px;
 }
+
+/* ---- 设置页 ---- */
 
 .setting-row {
   display: flex;
@@ -701,6 +711,8 @@ button {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
+/* ---- MCP 服务管理 ---- */
+
 .mcp-preset {
   display: flex;
   flex-direction: column;
@@ -987,6 +999,8 @@ button {
   overflow-wrap: anywhere;
 }
 
+/* ---- 按钮 ---- */
+
 .primary-button {
   display: inline-flex;
   height: 32px;
@@ -1027,6 +1041,8 @@ button {
 .composer[hidden] {
   display: none;
 }
+
+/* ---- 上下文菜单 ---- */
 
 .context-menu {
   position: fixed;
@@ -1214,6 +1230,8 @@ button {
   background: #fdf2f2;
 }
 
+/* ---- 图标按钮 ---- */
+
 .icon-button {
   display: inline-flex;
   width: 26px;
@@ -1258,6 +1276,8 @@ button {
   min-height: 0;
   overflow-y: auto;
 }
+
+/* ---- 输入区：输入框、工具条、各开关 ---- */
 
 .composer {
   position: absolute;
@@ -1521,6 +1541,8 @@ button {
     color: #777;
   }
 }
+
+/* ---- 窄窗口适配 ---- */
 
 @media (max-width: 400px) {
   .window-shell {

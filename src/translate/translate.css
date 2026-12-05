@@ -13,6 +13,8 @@
   display: none;
 }
 
+/* ---- 整页容器 ---- */
+
 .translate-page {
   display: flex;
   flex: 1;
@@ -117,6 +119,8 @@
 .translate-view .pane + .pane {
   border-top: 1px solid #f4f4f4;
 }
+
+/* ---- 面板头与工具条 ---- */
 
 .pane-head {
   display: flex;
@@ -236,6 +240,8 @@ textarea.source::placeholder {
   border-top: 1px solid #f2f2f2;
 }
 
+/* ---- 领域选择 ---- */
+
 .domain {
   display: inline-flex;
   align-items: center;
@@ -294,6 +300,8 @@ kbd {
 }
 
 /* ── 术语表弹窗 ─────────────────────── */
+/* ---- 术语表 ---- */
+
 .terms-overlay {
   position: fixed;
   inset: 0;
@@ -578,6 +586,8 @@ kbd {
   margin-top: 4px;
 }
 
+/* ---- 历史行 ---- */
+
 .history-row {
   display: block;
   width: 100%;
@@ -658,6 +668,8 @@ kbd {
 }
 /* 翻译页自己的按钮：不复用聊天室的 thinking-toggle，
    免得那边改样式这边跟着塌。 */
+/* ---- 引擎 / 强度 pill ---- */
+
 .translate-pill {
   max-width: 170px;
   padding: 4px 10px;
