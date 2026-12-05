@@ -1,15 +1,6 @@
 import { PanelView } from "../app/views";
 import { invoke } from "@tauri-apps/api/core";
-
-/// 历史条目上的时间：今天只显示时分，更早的带上日期。
-function formatTime(ms) {
-  if (!ms) return "";
-  const date = new Date(ms);
-  const pad = (value) => String(value).padStart(2, "0");
-  const clock = `${pad(date.getHours())}:${pad(date.getMinutes())}`;
-  if (date.toDateString() === new Date().toDateString()) return clock;
-  return `${date.getMonth() + 1}/${date.getDate()} ${clock}`;
-}
+import { formatTime } from "../ui/format";
 
 /// 翻译历史是独立的一页，和翻译页平级——不是塞在翻译页里的一块。
 export class TranslateHistoryView extends PanelView {

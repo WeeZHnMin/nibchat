@@ -5,6 +5,7 @@ import { showImagePreview } from "../render/media";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { captureWithSnippingTool, pixelsToFile } from "./clipboard-image";
 import { copyText } from "../ui/clipboard";
+import { formatFileSize } from "../ui/format";
 
 function formatCount(value) {
   if (value >= 10000) return `${Math.round(value / 1000)}k`;
@@ -72,14 +73,6 @@ export function initComposer({
     badge.setAttribute("aria-hidden", "true");
     badge.textContent = extension.slice(0, 4).toUpperCase() || "?";
     return { badge, kind: entry.kind };
-  }
-
-  function formatFileSize(bytes) {
-    if (!Number.isFinite(bytes) || bytes <= 0) return "";
-    const units = ["B", "KB", "MB", "GB"];
-    const index = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1);
-    const value = bytes / 1024 ** index;
-    return `${index === 0 ? value : value.toFixed(value < 10 ? 1 : 0)} ${units[index]}`;
   }
 
   function renderAttachments() {

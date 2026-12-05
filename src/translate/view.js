@@ -5,6 +5,7 @@ import { copyText } from "../ui/clipboard";
 import { showContextMenu } from "../ui/context-menu";
 // 剪贴板图片是原始 RGBA，得用它转成 PNG。
 import { pixelsToFile } from "../chat/clipboard-image";
+import { formatTime } from "../ui/format";
 
 const LANGUAGES = [
   { code: "auto", label: "自动检测" },
@@ -65,16 +66,6 @@ const terms = {
     }
   },
 };
-
-/// 历史条目上的时间：今天只显示时分，更早的带上日期。
-function formatTime(ms) {
-  if (!ms) return "";
-  const date = new Date(ms);
-  const pad = (value) => String(value).padStart(2, "0");
-  const clock = `${pad(date.getHours())}:${pad(date.getMinutes())}`;
-  if (date.toDateString() === new Date().toDateString()) return clock;
-  return `${date.getMonth() + 1}/${date.getDate()} ${clock}`;
-}
 
 function labelOf(list, code) {
   return list.find((item) => item.code === code)?.label ?? code;

@@ -1,6 +1,7 @@
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { showContextMenu } from "../ui/context-menu";
+import { formatFileSize } from "../ui/format";
 
 export function safeResourceUrl(value, allowImageData = false) {
   if (typeof value !== "string" || !value.trim()) return "";
@@ -247,13 +248,6 @@ export function renderImagePart(part) {
 
   figure.append(preview, caption);
   return figure;
-}
-
-export function formatFileSize(size) {
-  if (!Number.isFinite(size) || size <= 0) return "";
-  const units = ["B", "KB", "MB", "GB"];
-  const index = Math.min(Math.floor(Math.log(size) / Math.log(1024)), units.length - 1);
-  return `${(size / 1024 ** index).toFixed(index ? 1 : 0)} ${units[index]}`;
 }
 
 /// 生成歌曲的卡片：封面 + 标题 + 时长 + 本地播放器 + 歌词折叠。
