@@ -268,9 +268,8 @@ fn sigv4_sign(method: &str, path: &str, query: &[(String, String)], sts: &Sts, p
 
     let payload_hash = body_hash
         .clone()
-        // GET 没有 body，但**不能**用 "UNSIGNED-PAYLOAD"：那要求请求里显式声明
-        // （X-Amz-Content-Sha256 query param 或同名 header），而抓包里两者都没有。
-        // 网关按标准规则算空串的 sha256，用 UNSIGNED-PAYLOAD 会直接 SignatureDoesNotMatch。
+        // GET 无 body 时必须签空串的 sha256；用 UNSIGNED-PAYLOAD 会 SignatureDoesNotMatch
+        // （那个值要求请求里显式声明，而抓包里没有）。
         .unwrap_or_else(|| sha256_hex(b""));
 
     let canonical_request = format!(
@@ -397,7 +396,6 @@ fn describe(error: &reqwest::Error) -> String {
     parts.join(" ← ")
 }
 
-/// 把 ImageX 网关的错误体压成一行。
 /// 把 ImageX 网关的错误体压成一行。
 /// 这类响应 HTTP 状态可能是 200（错误在 `ResponseMetadata.Error` 里），不能只看状态码。
 fn gateway_error(text: &str) -> Option<String> {

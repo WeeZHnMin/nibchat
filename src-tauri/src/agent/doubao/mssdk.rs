@@ -30,6 +30,10 @@ pub fn b64_s1_decode(text: &str) -> Vec<u8> {
     base64_std_decode(&std)
 }
 
+/// 生成 `strData`：`'A'` + 1 字节 key + RC4(key, fingerprint 的 JSON)。
+///
+/// key 只有 1 字节是照抄网页端的——服务端按固定长度解，改成多字节会解不开。
+/// 代价是两次调用有 1/256 的概率撞出相同结果，单测里不能只比两次。
 pub fn generate_strdata(fingerprint: &Value) -> String {
     let mut key = [0u8; 1];
     key.copy_from_slice(&uuid::Uuid::new_v4().into_bytes()[..1]);
@@ -102,8 +106,13 @@ mod tests {
     }
 
     #[test]
-    fn strdata_changes_every_call() {
+    fn strdata_changes_across_calls() {
+        // key 只有 1 字节，两次调用撞车的概率是 1/256。取 16 个样本再比，
+        // 全相同的概率降到 (1/256)^15，实际不可能出现；而只比两次的话，
+        // 大约每 256 次跑测就会假红一次。
         let fingerprint = serde_json::json!({"a": 1});
-        assert_ne!(generate_strdata(&fingerprint), generate_strdata(&fingerprint));
+        let samples: Vec<String> = (0..16).map(|_| generate_strdata(&fingerprint)).collect();
+        let unique: std::collections::HashSet<&String> = samples.iter().collect();
+        assert!(unique.len() > 1, "16 次调用全都一样，key 的随机性失效了");
     }
 }
