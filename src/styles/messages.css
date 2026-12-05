@@ -69,18 +69,6 @@
   }
 }
 
-@media (prefers-color-scheme: dark) {
-  .empty-mark {
-    color: #ececec;
-  }
-  .empty-rule {
-    background: #ececec;
-    opacity: 0.2;
-  }
-  .empty-tagline {
-    color: #6e6e6e;
-  }
-}
 
 /* ---- 消息气泡 ---- */
 
@@ -1182,7 +1170,42 @@
   min-height: 100px;
 }
 
+
+@media (max-width: 400px) {
+  .conversation { padding: 16px 13px 116px; }
+  .message { margin-bottom: 16px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .conversation { scroll-behavior: auto; }
+}
+
+.folder-tree {
+  width: 100%;
+  max-height: 320px;
+  margin: 10px 0 0;
+  padding: 10px 12px;
+  overflow: auto;
+  border-radius: 8px;
+  background: #f4f4f5;
+  font-family: "Cascadia Code", Consolas, monospace;
+  font-size: 10px;
+  line-height: 1.7;
+  white-space: pre;
+}
+
 @media (prefers-color-scheme: dark) {
+  .empty-mark {
+    color: #ececec;
+  }
+  .empty-rule {
+    background: #ececec;
+    opacity: 0.2;
+  }
+  .empty-tagline {
+    color: #6e6e6e;
+  }
+
   .message--user .message-content { color: #eee; background: #272828; }
   .markdown-body { color: #e6e6e6; }
   .markdown-body a { color: #82b7ed; }
@@ -1219,32 +1242,7 @@
   .approval-label { color: #aaa; }
   .approval-body { background: #101111; color: #bbb; }
   .image-placeholder { border-color: #3a3b3b; color: #777; background: #1e1f1f; }
-}
 
-@media (max-width: 400px) {
-  .conversation { padding: 16px 13px 116px; }
-  .message { margin-bottom: 16px; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .conversation { scroll-behavior: auto; }
-}
-
-.folder-tree {
-  width: 100%;
-  max-height: 320px;
-  margin: 10px 0 0;
-  padding: 10px 12px;
-  overflow: auto;
-  border-radius: 8px;
-  background: #f4f4f5;
-  font-family: "Cascadia Code", Consolas, monospace;
-  font-size: 10px;
-  line-height: 1.7;
-  white-space: pre;
-}
-
-@media (prefers-color-scheme: dark) {
   .folder-tree { background: #161717; color: #bbb; }
   .generated-music { border-color: #2a2b2b; background: #121313; }
   .music-title { color: #ececec; }
