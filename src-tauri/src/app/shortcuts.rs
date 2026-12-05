@@ -197,7 +197,8 @@ pub fn handle_shortcut(app: &AppHandle, shortcut: &Shortcut, state: ShortcutStat
             let _ = window.emit("shortcut:history", ());
         }
         Some("translate") => {
-            show_main_window(&window);
+            // 这里只管广播，不碰可见性。窗口是显示还是收起由前端决定——
+            // Rust 先 show 一下再让前端 hide，会看到窗口闪一下就消失。
             let _ = window.emit("shortcut:translate", ());
         }
         _ => {}

@@ -1,6 +1,7 @@
 import "katex/dist/katex.min.css";
 import "highlight.js/styles/github-dark.css";
 import { listen } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import "./styles/styles.css";
 import "./styles/messages.css";
 import { invoke } from "@tauri-apps/api/core";
@@ -213,7 +214,28 @@ window.nibChat = {
 if (window.__TAURI_INTERNALS__) {
   void listen("shortcut:new-chat", startNewChat);
   void listen("shortcut:history", () => manager.open(history));
-void listen("shortcut:translate", () => manager.open(translate));
+// 翻译快捷键当开关用，和 Ctrl+Shift+V 一个手感。
+//
+// 可见性必须在这里判断：Rust 那边先 show 再交给前端决定，用户会看到
+// 窗口闪一下就消失。所以 Rust 只负责广播，显示还是收起由这里定。
+void listen("shortcut:translate", async () => {
+  if (!window.__TAURI_INTERNALS__) return;
+  const win = getCurrentWindow();
+  const visible = await win.isVisible().catch(() => true);
+
+  if (!visible) {
+    await win.show().catch(() => {});
+    await win.setFocus().catch(() => {});
+    manager.open(translate);
+    return;
+  }
+
+  if (translate.isOpen) {
+    void invoke("hide_to_tray");
+    return;
+  }
+  manager.open(translate);
+});
 // 从翻译窗口退回来时，把光标放回输入框。
 void listen("main://focus-input", () => composer.focus());
 }
