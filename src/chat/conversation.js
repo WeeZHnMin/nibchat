@@ -184,6 +184,8 @@ export function createConversationRunner({
     const fail = (message) => {
       if (settled) return;
       settled = true;
+      // 先取内容再 fail：出错不该把已经收到的正文、已下载的图片和歌曲一起丢掉。
+      const parts = stream.parts;
       cleanup();
       stream.fail(new Error(message));
       if (running.get(conversationId) === entry) {
@@ -192,7 +194,14 @@ export function createConversationRunner({
       }
       if (!stream.isMounted) stream.dispose?.();
       updateBusy(conversationId);
-      void drainQueue(conversationId, entry);
+      onPendingSettled?.(interleaved.filter((item) => !item.accepted));
+      if (parts.length) {
+        void persistSplit(stream, parts, interleaved, conversationId)
+          .catch((error) => console.error("保存失败消息时出错:", error))
+          .finally(() => drainQueue(conversationId, entry));
+      } else {
+        void drainQueue(conversationId, entry);
+      }
     };
 
     unlisten.push(

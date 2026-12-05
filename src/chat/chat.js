@@ -14,6 +14,21 @@ function getConversation() {
   return document.querySelector("#conversation");
 }
 
+/// 把视口滚到某条消息的位置，留 24px 上边距。
+///
+/// 只在「回复的第一段出现」和「回复结束」时调一次。长回复逐字吐的过程中
+/// 每帧都滚会把视线一直拽在底部，用户想往回看根本看不了。
+function scrollToAnchor(element, behavior = "smooth") {
+  requestAnimationFrame(() => {
+    const conversation = getConversation();
+    if (!conversation || !element) return;
+    const delta =
+      element.getBoundingClientRect().top - conversation.getBoundingClientRect().top;
+    const target = Math.max(0, conversation.scrollTop + delta - 24);
+    conversation.scrollTo({ top: target, behavior });
+  });
+}
+
 /// 空对话时显示品牌字标，一旦有消息就藏起来。
 /// 以「除空状态外还有没有子节点」为准，不依赖调用顺序。
 function syncEmptyState() {

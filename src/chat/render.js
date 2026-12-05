@@ -90,16 +90,6 @@ export function createToolBlock() {
   };
 }
 
-function scrollToAnchor(element, behavior = "smooth") {
-  requestAnimationFrame(() => {
-    const conversation = getConversation();
-    const delta =
-      element.getBoundingClientRect().top - conversation.getBoundingClientRect().top;
-    const target = Math.max(0, conversation.scrollTop + delta - 24);
-    conversation.scrollTo({ top: target, behavior });
-  });
-}
-
 export function renderPart(part, role) {
   if (["markdown", "text"].includes(part.type)) {
     if (role === "user") {
