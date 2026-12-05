@@ -1,15 +1,10 @@
 //! 用系统语音包朗读文本。
 //!
-//! 走过两版弯路，结论记在这里，免得以后又想改回去：
+//! 不能用 WebView2 的 `speechSynthesis`（这台机器上 `getVoices()` 是空数组），
+//! 也不用 `tts` crate（它只枚举到三个中文语音，看不见 Zira）。两者都不是
+//! 「系统语音包」，只有 PowerShell 的 `System.Speech` 能看到全部。
 //!
-//! 1. WebView2 的 `speechSynthesis` 在这台机器上 `getVoices()` 返回空数组。
-//!    Chromium 那套 TTS 通道和 Windows 的语音包是两回事，所以前端不能自己念。
-//! 2. 改用 `tts` crate（SAPI 的封装）之后中文能读、英文读不了。查日志发现
-//!    它枚举到的语音只有三个中文的（Huihui / Yaoyao / Kangkang），
-//!    系统里明明还装着 `Microsoft Zira Desktop [en-US]`，它看不见。
-//!
-//! 所以现在直接让 PowerShell 的 `System.Speech` 去念——它能看到全部语音。
-//! 脚本里用户文本走环境变量传，不拼进命令行，免得引号或特殊字符把脚本截断。
+//! 用户文本走环境变量传，不拼进命令行，免得引号把脚本截断。
 
 use tauri::AppHandle;
 

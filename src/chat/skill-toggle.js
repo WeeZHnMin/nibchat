@@ -81,12 +81,10 @@ export function currentImageModel() {
   return current === 3 ? imageModel : null;
 }
 
-/// 技能只有豆包链路支持。切到 OpenAI 协议时把按钮整个收起来，
-/// 让工具栏自然让位给「目录」——那里不该出现一个按了也没用的按钮。
+/// 技能只支持豆包链路，切到 OpenAI 时把按钮收起来。
 ///
-/// 另外每次「进入豆包」都把技能清成「无技能」：上一次留下的音乐/图片
-/// 技能不该自动套到新的对话上，那会让用户莫名其妙收到一首歌。
-/// 只在协议真的发生变化时清，同协议内切模型不动它。
+/// 协议真的切换时清掉已选技能：上次留下的音乐/图片技能不该被自动套到
+/// 新对话上，否则用户会莫名其妙收到一首歌。同协议内切模型不动它。
 export function syncSkillVisibility(protocol) {
   knownProtocol = protocol;
   if (buttonEl) buttonEl.hidden = protocol !== "doubao";

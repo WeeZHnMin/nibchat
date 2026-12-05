@@ -40,17 +40,13 @@ impl Default for TranslateConfig {
 }
 
 impl TranslateConfig {
-    /// 空串表示「跟聊天室走」，所以要先落到实际协议上。
-    ///
-    /// 豆包那条翻译链路暂时停用（要走上传 + attachment_block，太长），
-    /// 所以就算配置里写着 doubao 也按 OpenAI 处理，免得界面上显示豆包
-    /// 却根本翻不出东西。
+    /// 空串 = 跟聊天室走。豆包翻译链路暂时停用，所以无论配置写 doubao
+    /// 还是聊天室用豆包，最终都落到 OpenAI——否则界面显示豆包却翻不出东西。
     pub fn effective_protocol(&self, app: &AppHandle) -> Protocol {
         match self.protocol.as_str() {
             "openai" => Protocol::OpenAi,
             "doubao" => Protocol::OpenAi,
             _ => match models::protocol(app) {
-                // 跟随聊天室时同理：聊天室用豆包也不借给翻译。
                 Protocol::Doubao => Protocol::OpenAi,
                 other => other,
             },

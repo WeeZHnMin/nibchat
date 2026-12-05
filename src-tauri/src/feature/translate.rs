@@ -76,11 +76,11 @@ fn split_phonetic(raw: &str) -> (String, Option<String>) {
     (trimmed.to_string(), None)
 }
 
-/// 告诉界面现在用的是哪家大模型。翻译不接独立的翻译 API，
-/// 就是借当前协议的那个模型，所以这里如实报出协议和模型名。
+/// 告诉界面现在用的是哪家大模型。翻译不接独立 API，借的是当前协议的
+/// 对话模型，所以如实报出协议和模型名。
 #[tauri::command]
 pub fn translate_engine(app: AppHandle) -> serde_json::Value {
-    // 翻译和聊天是两份独立的模型配置，这里只看翻译自己的那份。
+    // 只读翻译自己的配置，和聊天室那份分开。
     let config = translate_config::load(&app);
     let protocol = match config.effective_protocol(&app) {
         Protocol::Doubao => "doubao",
@@ -218,8 +218,7 @@ async fn ask_openai_images(
     Ok(text)
 }
 
-/// 走当前会话所用协议的模型。和生成标题共用同一套调用，
-/// 所以不需要用户额外配一个翻译引擎。
+/// 翻译入口。协议、模型、强度都取自翻译自己的配置。
 #[tauri::command]
 pub async fn translate_text(
     app: AppHandle,
@@ -240,11 +239,9 @@ pub async fn translate_text(
     let prompt = if images.is_empty() {
         base
     } else if content.is_empty() {
-        // 纯图片的情况要单独说清楚：只写「翻译下面的内容」模型会理解成
-        // 「识别一下」，最后只给 OCR 结果不翻译。
-        //
-        // target 为空表示前端判断不了方向（图里是什么语言要看了才知道），
-        // 这时让模型自己决定：中文内容翻英文，其他语言翻中文。
+        // 纯图片要单独写指令：只说「翻译下面的内容」，下面又是空的，
+        // 模型会理解成「识别一下」，只给 OCR 结果。
+        // target 为空表示方向未知（图里什么语言得看了才知道），交给模型判断。
         let target_label = if target.trim().is_empty() {
             "与原文不同的语言——原文是中文就翻成英文，原文是其他语言就翻成简体中文"
                 .to_string()
@@ -264,9 +261,7 @@ pub async fn translate_text(
             }
         )
     } else {
-        // 文字和图片都有。默认两边都翻：只写「翻译下面的内容」的话，
-        // 模型容易只盯着文本框，把图片当上下文忽略掉。
-        // 输出顺序固定成「先文字后图片」，用户一眼能对上自己贴了啥。
+        // 两边都有。不写清「图片也要翻」，模型会把它当上下文忽略掉。
         format!(
             "下面有一段文字和 {} 张图片。\n\
              把**文字里的内容和图片里的文字**都翻译成{}。{}\n\
@@ -286,8 +281,7 @@ pub async fn translate_text(
 
     let config = translate_config::load(&app);
     let raw = match config.effective_protocol(&app) {
-        // 豆包那条先关掉：它要走上传 + attachment_block，链路长、
-        // 出错点也多，翻译这块先只走 OpenAI 协议。
+        // 豆包链路暂时关掉（见 translate_config::effective_protocol）。
         Protocol::Doubao => {
             return Err("翻译暂时只支持 OpenAI 协议的模型，请在模型菜单里换一个。".into())
         }

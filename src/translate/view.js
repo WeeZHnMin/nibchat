@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { PanelView } from "../app/views";
 import { copyText } from "../ui/clipboard";
 import { showContextMenu } from "../ui/context-menu";
-// read_clipboard_image 给的是原始 RGBA 像素，得靠它转成真正的 PNG 文件。
+// 剪贴板图片是原始 RGBA，得用它转成 PNG。
 import { pixelsToFile } from "../chat/clipboard-image";
 
 const LANGUAGES = [
@@ -175,7 +175,7 @@ export class TranslateView extends PanelView {
     }
   }
 
-  /// 读成 data URL 备用。最多 4 张，再多模型也吃不下，反而拖慢上传。
+  /// 读成 data URL 挂到队列上。
   async #addImages(files) {
     for (const file of files) {
       if (this.#images.length >= 4) break;
@@ -282,9 +282,7 @@ export class TranslateView extends PanelView {
     this.element.append(overlay);
   }
 
-  /// 翻译用的模型是独立配置，和聊天室互不影响。
-  /// 菜单结构和聊天室那张卡片一致：先豆包两种模式，再列出设置里存过的模型，
-  /// 最后给一个「跟随聊天室」。
+  /// 模型菜单。翻译的模型是独立配置，和聊天室互不影响。
   async #openEngineMenu() {
     const button = this.element.querySelector("#engine-button");
     const rect = button.getBoundingClientRect();

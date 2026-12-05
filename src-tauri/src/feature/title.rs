@@ -95,7 +95,7 @@ pub(crate) async fn ask_openai_with_model(
     ask_openai_full(app, prompt, model, None).await
 }
 
-/// 模型名和思考强度都能临时覆盖。翻译页用自己的配置。
+/// 在它基础上再加思考强度覆盖。
 pub(crate) async fn ask_openai_full(
     app: &AppHandle,
     prompt: &str,

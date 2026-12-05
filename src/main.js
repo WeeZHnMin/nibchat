@@ -214,14 +214,9 @@ window.nibChat = {
 if (window.__TAURI_INTERNALS__) {
   void listen("shortcut:new-chat", startNewChat);
   void listen("shortcut:history", () => manager.open(history));
-// 翻译快捷键当开关用，和 Ctrl+Shift+V 一个手感。
-//
-// payload 是「按下的那一刻窗口是否已经可见」：
-//   false → 这次是 Rust 刚把窗口叫醒的，直接切到翻译页，绝不能再 hide
-//   true  → 窗口本来就开着，翻译页在就收起，不在就切过去
-//
-// 不这样传的话，隐藏状态下按快捷键前端收不到事件，或者收到了又把
-// 刚显示的窗口立刻藏回去。
+// 翻译快捷键当开关用。payload 是按下那一刻窗口是否已可见：
+// false = Rust 刚把窗口叫醒，直接切到翻译页，不能再 hide；
+// true  = 窗口本来开着，翻译页在就收起，不在就切过去。
 void listen("shortcut:translate", (event) => {
   if (event.payload === false) {
     manager.open(translate);

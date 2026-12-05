@@ -1,12 +1,8 @@
 //! 跨链路共享的「工具加载图片」队列。
 //!
-//! MCP 的 `read_media_files` / `render_pdf_pages` 不直接返回图片，而是通过
-//! `MediaSink::attach_image` 把路径写进这个队列，由**下一轮**自行消费：
-//!
-//! - OpenAI 链路读成 `image_url`，作为多模态入参
-//! - 豆包链路没有多模态通道，读出来走 `upload_all` 变成 attachment
-//!
-//! 放在这里而不是某一条链路的模块里，是因为两条链路都要用它。
+//! `read_media_files` / `render_pdf_pages` 不直接返回图片，而是把路径写进
+//! 这个队列，由下一轮自行消费：OpenAI 链路读成 `image_url`，豆包链路
+//! 上传成 attachment。两条链路都要用，所以放在中间而不是各自的模块里。
 
 use std::collections::HashMap;
 use std::sync::Mutex;
