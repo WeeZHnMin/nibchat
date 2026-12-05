@@ -6,7 +6,7 @@
     <title>NibChat — 免费接入网页版豆包的轻量桌面 AI 助手（Windows / macOS）</title>
     <meta
       name="description"
-      content="NibChat 是一个 8 MB 的轻量 AI 助手：不用 API Key，扫码登录豆包网页版就能在电脑上用豆包——读文件、搜代码、改代码、跑命令，写操作全程本地确认。也支持任意 OpenAI 兼容接口、MCP、PDF/Word/Excel 解析。"
+      content="NibChat 是一个 8 MB 的轻量 AI 助手：不用 API Key，扫码登录豆包网页版就能在电脑上用豆包——读文件、搜代码、改代码、跑命令，默认每次操作都要你确认。也支持任意 OpenAI 兼容接口、MCP、PDF/Word/Excel 解析、中英翻译和图片生成。"
     />
     <meta
       name="keywords"
@@ -146,7 +146,7 @@
             "name": "豆包能操作我电脑上的文件吗？",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "可以，但受控。只读操作（读文件、列目录、搜代码、解析 PDF/Word/Excel）直接执行；写文件、改文件、删除文件、执行命令每次都会弹窗让你确认，你拒绝之后它不会再重试。"
+              "text": "可以，但受控。默认每一档权限下，每次工具调用都会先弹窗问你——读取类也不例外；切到「全部允许」才直接执行。拒绝之后它不会偷偷重试。"
             }
           },
           {
@@ -1276,7 +1276,7 @@
                 </svg>
                 工具调用
               </h3>
-              <p>内置 <code>shell</code> 服务：读文件、搜代码、改文件、跑 PowerShell。写操作会弹窗让你确认。</p>
+              <p>内置 <code>shell</code> 服务：读文件、搜代码、改文件、跑 PowerShell。默认每次调用都问你，只有切到「全部允许」才不弹。</p>
             </article>
 
             <article class="card reveal">
@@ -1310,6 +1310,28 @@
                 流式渲染
               </h3>
               <p>Markdown、KaTeX 公式、代码高亮、表格、图片、引用卡片，边生成边渲染。</p>
+            </article>
+
+            <article class="card reveal">
+              <h3>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                  <path d="M4 5h9M8.5 3v2c0 4-2.5 7-5.5 8.5" />
+                  <path d="M6 9.5c1.2 2 3 3.6 5.5 4.5" />
+                  <path d="M13 20l3.5-8 3.5 8M14.3 17.5h4.4" />
+                </svg>
+                翻译页
+              </h3>
+              <p>中英双向自动判断，能贴图、能用术语表。用的是你配的对话模型，模型配置和聊天室各一套。</p>
+            </article>
+
+            <article class="card reveal">
+              <h3>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                  <path d="M12 3l2.4 6.1L21 11.5l-6.6 2.4L12 20l-2.4-6.1L3 11.5l6.6-2.4z" />
+                </svg>
+                生成图片与音乐
+              </h3>
+              <p>豆包技能。图片可选 5 种 Seedream 模型；歌曲落盘后本地播放，离线也能听。</p>
             </article>
 
             <article class="card reveal">
@@ -1538,8 +1560,8 @@
 
           <div class="tool-grid">
             <div class="tool-card reveal">
-              <h4>只读工具 · 不会打扰你</h4>
-              <p class="hint">豆包可以直接调用，用来了解你的项目</p>
+              <h4>读取工具 · 用来了解你的项目</h4>
+              <p class="hint">默认也要过你这一关；切到「全部允许」才直接执行</p>
               <ul>
                 <li><code>read_file</code><span>按行读取文本，带行号</span></li>
                 <li><code>list_dir</code><span>列目录，带大小与类型</span></li>
@@ -1548,6 +1570,8 @@
                 <li><code>read_binary_info</code><span>真实类型、魔数、是否文本</span></li>
                 <li><code>read_document</code><span>解析 PDF / Word / Excel</span></li>
                 <li><code>extract_pdf_images</code><span>把 PDF 里的图片导出成文件</span></li>
+                <li><code>render_pdf_pages</code><span>把指定页渲染成图片，扫描件也能看</span></li>
+                <li><code>read_media_files</code><span>一次读最多 8 张图片</span></li>
                 <li><code>list_tools</code><span>它自己能看到哪些工具</span></li>
               </ul>
             </div>
@@ -1617,6 +1641,10 @@
             <figure class="shot reveal" data-src="https://cdn.jsdelivr.net/gh/WeeZHnMin/nibchat@master/docs/screenshots/chat.png" style="margin: 0">
               <img src="https://cdn.jsdelivr.net/gh/WeeZHnMin/nibchat@master/docs/screenshots/chat.png" alt="聊天界面" loading="lazy" />
               <span>对话</span>
+            </figure>
+            <figure class="shot reveal" data-src="https://cdn.jsdelivr.net/gh/WeeZHnMin/nibchat@master/docs/screenshots/Translator.png" style="margin: 0">
+              <img src="https://cdn.jsdelivr.net/gh/WeeZHnMin/nibchat@master/docs/screenshots/Translator.png" alt="翻译页" loading="lazy" />
+              <span>翻译</span>
             </figure>
             <figure class="shot reveal" data-src="https://cdn.jsdelivr.net/gh/WeeZHnMin/nibchat@master/docs/screenshots/settings.png" style="margin: 0">
               <img src="https://cdn.jsdelivr.net/gh/WeeZHnMin/nibchat@master/docs/screenshots/settings.png" alt="设置界面" loading="lazy" />
@@ -1744,8 +1772,7 @@ pnpm tauri build</pre>
             <details class="reveal">
               <summary>豆包能操作我电脑上的文件吗？</summary>
               <p>
-                可以，但受控。只读操作（读文件、列目录、搜代码、解析 PDF/Word/Excel）直接执行；
-                写文件、改文件、删除文件、执行命令每次都会弹窗让你确认，你拒绝之后它不会再重试。
+                可以，但受控。默认每一档权限下，每次工具调用都会先弹窗问你——读取类也不例外；切到「全部允许」才直接执行。拒绝之后它不会偷偷重试。
               </p>
             </details>
 
