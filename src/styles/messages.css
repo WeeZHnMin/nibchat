@@ -224,6 +224,59 @@
   line-height: 1.65;
 }
 
+/* 语法高亮：highlight.js 会给 token 加 hljs-* 类，没有这套规则的话
+   整段代码都是同一个颜色。配色沿用 GitHub Dark，和上面的 #0d1117 背景配套。 */
+.hljs-comment,
+.hljs-quote {
+  color: #8b949e;
+  font-style: italic;
+}
+
+.hljs-keyword,
+.hljs-selector-tag,
+.hljs-literal,
+.hljs-type {
+  color: #ff7b72;
+}
+
+.hljs-string,
+.hljs-regexp,
+.hljs-attr,
+.hljs-template-tag {
+  color: #a5d6ff;
+}
+
+.hljs-number,
+.hljs-symbol,
+.hljs-variable,
+.hljs-template-variable,
+.hljs-meta {
+  color: #79c0ff;
+}
+
+.hljs-title,
+.hljs-section {
+  color: #d2a8ff;
+}
+
+.hljs-built_in,
+.hljs-class .hljs-title {
+  color: #ffa657;
+}
+
+.hljs-tag,
+.hljs-name {
+  color: #7ee787;
+}
+
+.hljs-emphasis {
+  font-style: italic;
+}
+
+.hljs-strong {
+  font-weight: 600;
+}
+
 .markdown-body blockquote {
   padding-left: 11px;
   border-left: 3px solid #d4d4d4;
