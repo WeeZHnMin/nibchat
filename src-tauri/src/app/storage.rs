@@ -573,6 +573,39 @@ impl Storage {
 mod tests {
     use super::*;
 
+    #[test]
+    fn protocol_falls_back_to_openai_for_anything_unknown() {
+        assert_eq!(normalize_protocol(Some("doubao")), "doubao");
+        assert_eq!(normalize_protocol(Some("  doubao  ")), "doubao");
+        assert_eq!(normalize_protocol(Some("openai")), "openai");
+        // 老库、拼错、空值都落到 openai——这是历史默认，不能变成其他值。
+        assert_eq!(normalize_protocol(None), "openai");
+        assert_eq!(normalize_protocol(Some("")), "openai");
+        assert_eq!(normalize_protocol(Some("豆包")), "openai");
+    }
+
+    #[test]
+    fn doubao_mode_accepts_every_spelling() {
+        for expert in ["expert", "专家", "3", "deep", " expert "] {
+            assert_eq!(
+                normalize_doubao_mode(Some(expert)).as_deref(),
+                Some("expert"),
+                "{expert} 应归一成 expert"
+            );
+        }
+        for fast in ["fast", "快速", "0"] {
+            assert_eq!(
+                normalize_doubao_mode(Some(fast)).as_deref(),
+                Some("fast"),
+                "{fast} 应归一成 fast"
+            );
+        }
+        // 认不出来返回 None，由调用方自己决定默认值。
+        assert_eq!(normalize_doubao_mode(None), None);
+        assert_eq!(normalize_doubao_mode(Some("")), None);
+        assert_eq!(normalize_doubao_mode(Some("ultra")), None);
+    }
+
     fn temp_dir(tag: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!(
             "nibchat-storage-{tag}-{}",

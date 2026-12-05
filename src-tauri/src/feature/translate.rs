@@ -389,4 +389,44 @@ mod tests {
         assert!(phonetic.is_none(), "路径不该被当成音标");
         assert!(body.contains("译文"));
     }
+
+    #[test]
+    fn auto_source_says_auto_and_carries_the_text() {
+        let prompt = build_prompt("hello", "auto", "zh-CN", "general", "");
+        assert!(prompt.contains("自动判断源语言"), "auto 时说明交给模型判断");
+        assert!(prompt.contains("简体中文"), "要出现目标语言名");
+        assert!(prompt.contains("hello"), "原文必须拼进去");
+        assert!(
+            !prompt.contains("必须严格使用下面的对照关系"),
+            "没给术语就不该出现术语段"
+        );
+    }
+
+    #[test]
+    fn explicit_source_names_the_language() {
+        let prompt = build_prompt("hello", "en", "zh-CN", "general", "");
+        assert!(prompt.contains("英语"), "明确指定源语言时要写出语言名");
+        assert!(!prompt.contains("自动判断源语言"));
+    }
+
+    #[test]
+    fn glossary_is_appended_only_when_given() {
+        let prompt = build_prompt("context", "auto", "zh-CN", "tech", "context = 上下文");
+        assert!(prompt.contains("必须严格使用下面的对照关系"));
+        assert!(prompt.contains("context = 上下文"));
+    }
+
+    #[test]
+    fn blank_glossary_does_not_add_the_section() {
+        let prompt = build_prompt("x", "auto", "en", "general", "   \n  ");
+        assert!(!prompt.contains("必须严格使用下面的对照关系"));
+    }
+
+    #[test]
+    fn domain_hint_is_injected() {
+        let tech = build_prompt("x", "auto", "en", "tech", "");
+        assert!(tech.contains("技术文档"), "技术领域提示要带上");
+        let legal = build_prompt("x", "auto", "en", "legal", "");
+        assert!(legal.contains("法律文本"));
+    }
 }
