@@ -3,6 +3,8 @@
 use tauri::AppHandle;
 
 use crate::agent::models::{self, Protocol};
+// ask_doubao 现在只被暂时停用的 ask_doubao_images 用到。
+#[allow(unused_imports)]
 use crate::agent::title::ask_doubao;
 use crate::app::translate_config;
 
@@ -114,6 +116,8 @@ fn decode_data_url(data: &str) -> Option<(String, Vec<u8>)> {
 }
 
 /// 豆包侧：先把图片上传拿到 uri/identifier，再作为 attachment_block 发出去。
+/// 暂时不用了（翻译先只走 OpenAI 协议），保留着以后接回来。
+#[allow(dead_code)]
 async fn ask_doubao_images(
     app: &AppHandle,
     prompt: &str,
@@ -282,7 +286,11 @@ pub async fn translate_text(
 
     let config = translate_config::load(&app);
     let raw = match config.effective_protocol(&app) {
-        Protocol::Doubao => ask_doubao_images(&app, &prompt, &images).await?,
+        // 豆包那条先关掉：它要走上传 + attachment_block，链路长、
+        // 出错点也多，翻译这块先只走 OpenAI 协议。
+        Protocol::Doubao => {
+            return Err("翻译暂时只支持 OpenAI 协议的模型，请在模型菜单里换一个。".into())
+        }
         Protocol::OpenAi => {
             let model = config.effective_model(&app);
             let effort = config.effective_reasoning(&app);

@@ -197,9 +197,17 @@ pub fn handle_shortcut(app: &AppHandle, shortcut: &Shortcut, state: ShortcutStat
             let _ = window.emit("shortcut:history", ());
         }
         Some("translate") => {
-            // 这里只管广播，不碰可见性。窗口是显示还是收起由前端决定——
-            // Rust 先 show 一下再让前端 hide，会看到窗口闪一下就消失。
-            let _ = window.emit("shortcut:translate", ());
+            // 窗口藏起来的时候前端不一定能及时收到事件（WebView2 在后台
+            // 会被挂起），所以「叫醒窗口」这件事必须由 Rust 来做。
+            //
+            // 但也不能像上一版那样先 show 再让前端判断要不要 hide——
+            // 那会闪一下。所以把显示前的可见性一起广播出去，前端拿到
+            // false 就知道「这次是刚被叫醒的」，直接切到翻译页，不 hide。
+            let was_visible = window.is_visible().unwrap_or(false);
+            if !was_visible {
+                show_main_window(&window);
+            }
+            let _ = window.emit("shortcut:translate", was_visible);
         }
         _ => {}
     }

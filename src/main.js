@@ -216,20 +216,17 @@ if (window.__TAURI_INTERNALS__) {
   void listen("shortcut:history", () => manager.open(history));
 // 翻译快捷键当开关用，和 Ctrl+Shift+V 一个手感。
 //
-// 可见性必须在这里判断：Rust 那边先 show 再交给前端决定，用户会看到
-// 窗口闪一下就消失。所以 Rust 只负责广播，显示还是收起由这里定。
-void listen("shortcut:translate", async () => {
-  if (!window.__TAURI_INTERNALS__) return;
-  const win = getCurrentWindow();
-  const visible = await win.isVisible().catch(() => true);
-
-  if (!visible) {
-    await win.show().catch(() => {});
-    await win.setFocus().catch(() => {});
+// payload 是「按下的那一刻窗口是否已经可见」：
+//   false → 这次是 Rust 刚把窗口叫醒的，直接切到翻译页，绝不能再 hide
+//   true  → 窗口本来就开着，翻译页在就收起，不在就切过去
+//
+// 不这样传的话，隐藏状态下按快捷键前端收不到事件，或者收到了又把
+// 刚显示的窗口立刻藏回去。
+void listen("shortcut:translate", (event) => {
+  if (event.payload === false) {
     manager.open(translate);
     return;
   }
-
   if (translate.isOpen) {
     void invoke("hide_to_tray");
     return;

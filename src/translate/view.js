@@ -302,18 +302,9 @@ export class TranslateView extends PanelView {
     }
 
     const config = this.#engineConfig ?? { protocol: "", model: "", doubaoMode: "fast", reasoningEffort: "" };
-    const entries = [
-      {
-        label: "豆包 · 快速",
-        checked: config.protocol === "doubao" && config.doubaoMode !== "expert",
-        action: () => void this.#applyEngine({ ...config, protocol: "doubao", model: "", doubaoMode: "fast" }),
-      },
-      {
-        label: "豆包 · 专家",
-        checked: config.protocol === "doubao" && config.doubaoMode === "expert",
-        action: () => void this.#applyEngine({ ...config, protocol: "doubao", model: "", doubaoMode: "expert" }),
-      },
-    ];
+    // 豆包那条暂时关掉了（要走上传 + attachment_block，链路太长），
+    // 菜单里先不列，等接回来再放回第一项。
+    const entries = [];
 
     if (names.length) {
       entries.push({ label: "—", disabled: true });
