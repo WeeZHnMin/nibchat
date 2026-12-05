@@ -60,7 +60,7 @@ fn database_path(app: &AppHandle) -> Result<PathBuf, String> {
 }
 
 // 迁移只加表/加列，保证旧版本打开新库也能正常跑。
-const SCHEMA_VERSION: i64 = 5;
+const SCHEMA_VERSION: i64 = 6;
 
 fn migrate(connection: &Connection) -> Result<(), String> {
     let version: i64 = connection
@@ -139,6 +139,18 @@ fn migrate(connection: &Connection) -> Result<(), String> {
                  CREATE INDEX IF NOT EXISTS idx_translate_history_created
                      ON translate_history(created_at DESC);
                  PRAGMA user_version = 5;",
+            )
+            .map_err(|error| error.to_string())?;
+    }
+
+    // 会话列表按 updated_at 倒序取全部（没有 LIMIT）。表上没有这个索引时，
+    // SQLite 每次都要把整表读出来再排序；会话说攒到几百条会有感知。
+    if version < 6 {
+        connection
+            .execute_batch(
+                "CREATE INDEX IF NOT EXISTS idx_conversations_updated
+                     ON conversations(updated_at DESC);
+                 PRAGMA user_version = 6;",
             )
             .map_err(|error| error.to_string())?;
     }
