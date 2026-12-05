@@ -130,8 +130,11 @@ pub fn block_deltas(name: &str, data: &str) -> Vec<BlockDelta> {
         for block in blocks {
             let block_type = block["block_type"].as_i64().unwrap_or(0);
             // 识别过的类型：10000 文本 / 10040 思考 / 10101 引用 / 10052 附件 / 2074 生成图。
-            // 其余类型的原文打出来，用于确认音乐、图片等新技能的 block 结构。
-            if !matches!(block_type, 10000 | 10040 | 10101 | 10052 | 2074) {
+            // 其余类型打出来，用于确认音乐、图片等新技能的 block 结构。
+            // 要开 `NIBCHAT_DOUBAO_DEBUG=1` 才打——原文有 1200 字符，常开会刷屏。
+            if !matches!(block_type, 10000 | 10040 | 10101 | 10052 | 2074)
+                && std::env::var("NIBCHAT_DOUBAO_DEBUG").is_ok()
+            {
                 let raw = block.to_string();
                 let brief: String = raw.chars().take(1200).collect();
                 eprintln!("[doubao-sse] 未识别 block_type={block_type} 原文: {brief}");

@@ -233,7 +233,6 @@ fn write_clipboard(image: &image::RgbaImage) -> Result<(), String> {
 pub async fn capture_with_snipping_tool() -> Result<ClipboardImage, String> {
     let baseline = clipboard_sequence();
     launch_snipping_tool()?;
-    eprintln!("[shot] 已唤起截图工具，等待剪贴板更新");
 
     let mut seen_overlay = false;
     let mut gone_checks = 0;
@@ -243,7 +242,6 @@ pub async fn capture_with_snipping_tool() -> Result<ClipboardImage, String> {
 
         if clipboard_sequence() != baseline {
             let image = read_clipboard()?;
-            eprintln!("[shot] 已截取剪贴板图片 {}x{}", image.width(), image.height());
             return Ok(ClipboardImage {
                 width: image.width(),
                 height: image.height(),
@@ -264,7 +262,6 @@ pub async fn capture_with_snipping_tool() -> Result<ClipboardImage, String> {
         if !seen_overlay {
             gone_checks += 1;
             if gone_checks >= 12 {
-                eprintln!("[shot] 截图工具未出现");
                 return Err("截图工具未能启动，请重试".into());
             }
             continue;
@@ -272,7 +269,6 @@ pub async fn capture_with_snipping_tool() -> Result<ClipboardImage, String> {
 
         gone_checks += 1;
         if gone_checks >= 2 {
-            eprintln!("[shot] 截图窗口已关闭且剪贴板未变，判定为取消");
             return Err("已取消截图".into());
         }
     }
