@@ -383,68 +383,6 @@ kbd {
 }
 
 /* ── 暗色 ───────────────────────────── */
-@media (prefers-color-scheme: dark) {
-  .langbar,
-  .translate-view .pane + .pane,
-  .translate-footer {
-    border-color: #242424;
-  }
-
-  .lang-button,
-  .lang-terms,
-  .domain {
-    border-color: #333;
-    background: #1c1c1c;
-    color: #ddd;
-  }
-
-  .lang-button:hover {
-    background: #242424;
-  }
-
-  .pane-head,
-  .chip {
-    color: #8f8f8f;
-  }
-
-  .pane-head strong {
-    color: #ccc;
-  }
-
-  .chip:hover:not(:disabled) {
-    background: #242424;
-    color: #f4f4f4;
-  }
-
-  textarea.source,
-  .output {
-    color: #f4f4f4;
-  }
-
-  .seg:hover {
-    background: #1d2942;
-  }
-
-  .phonetic {
-    color: #8f8f8f;
-  }
-
-  .terms-dialog {
-    background: #1c1c1c;
-  }
-
-  .terms-input {
-    border-color: #333;
-    background: #161616;
-    color: #f0f0f0;
-  }
-
-  .terms-actions .chip {
-    border-color: #333;
-    background: #1c1c1c;
-    color: #ddd;
-  }
-}
 
 /* ── 翻译历史面板 ───────────────────── */
 .translate-header .translate-spacer {
@@ -509,20 +447,6 @@ kbd {
   text-overflow: ellipsis;
 }
 
-@media (prefers-color-scheme: dark) {
-  .translate-history {
-    border-color: #242424;
-    background: #1c1c1c;
-  }
-
-  .history-item:hover {
-    background: #1d2942;
-  }
-
-  .history-input {
-    color: #ddd;
-  }
-}
 /* ── 附件缩略图 ─────────────────────── */
 .attachments {
   display: flex;
@@ -647,25 +571,6 @@ kbd {
   font-size: 10px;
 }
 
-@media (prefers-color-scheme: dark) {
-  .history-row {
-    border-color: #2a2a2a;
-    background: #1c1c1c;
-  }
-
-  .history-row:hover {
-    border-color: #33507f;
-    background: #1d2433;
-  }
-
-  .history-row-input {
-    color: #eee;
-  }
-
-  .history-row-output {
-    color: #a8a8a8;
-  }
-}
 /* 翻译页自己的按钮：不复用聊天室的 thinking-toggle，
    免得那边改样式这边跟着塌。 */
 /* ---- 引擎 / 强度 pill ---- */
@@ -695,17 +600,6 @@ kbd {
   color: #2f6fed;
 }
 
-@media (prefers-color-scheme: dark) {
-  .translate-pill {
-    border-color: #333;
-    color: #8f8f8f;
-  }
-
-  .translate-pill:hover {
-    border-color: #444;
-    color: #ddd;
-  }
-}
 /* 附件大图预览。外层 .image-lightbox 的样式复用 messages.css 里的。 */
 .image-lightbox-img {
   max-width: 100%;
@@ -736,4 +630,108 @@ kbd {
 
 .image-lightbox-button:hover {
   background: rgb(255 255 255 / 22%);
+}
+
+@media (prefers-color-scheme: dark) {
+  .langbar,
+  .translate-view .pane + .pane,
+  .translate-footer {
+    border-color: #242424;
+  }
+
+  .lang-button,
+  .lang-terms,
+  .domain {
+    border-color: #333;
+    background: #1c1c1c;
+    color: #ddd;
+  }
+
+  .lang-button:hover {
+    background: #242424;
+  }
+
+  .pane-head,
+  .chip {
+    color: #8f8f8f;
+  }
+
+  .pane-head strong {
+    color: #ccc;
+  }
+
+  .chip:hover:not(:disabled) {
+    background: #242424;
+    color: #f4f4f4;
+  }
+
+  textarea.source,
+  .output {
+    color: #f4f4f4;
+  }
+
+  .seg:hover {
+    background: #1d2942;
+  }
+
+  .phonetic {
+    color: #8f8f8f;
+  }
+
+  .terms-dialog {
+    background: #1c1c1c;
+  }
+
+  .terms-input {
+    border-color: #333;
+    background: #161616;
+    color: #f0f0f0;
+  }
+
+  .terms-actions .chip {
+    border-color: #333;
+    background: #1c1c1c;
+    color: #ddd;
+  }
+
+  .translate-history {
+    border-color: #242424;
+    background: #1c1c1c;
+  }
+
+  .history-item:hover {
+    background: #1d2942;
+  }
+
+  .history-input {
+    color: #ddd;
+  }
+
+  .history-row {
+    border-color: #2a2a2a;
+    background: #1c1c1c;
+  }
+
+  .history-row:hover {
+    border-color: #33507f;
+    background: #1d2433;
+  }
+
+  .history-row-input {
+    color: #eee;
+  }
+
+  .history-row-output {
+    color: #a8a8a8;
+  }
+
+  .translate-pill {
+    border-color: #333;
+    color: #8f8f8f;
+  }
+
+  .translate-pill:hover {
+    border-color: #444;
+    color: #ddd;
+  }
 }
