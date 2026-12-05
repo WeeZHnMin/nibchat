@@ -39,6 +39,18 @@ export function renderShell() {
             <button class="icon-button" id="translate-history-back" type="button" aria-label="返回翻译" title="返回翻译">${icon("back")}</button>
             <h1>翻译历史</h1>
           </header>
+          <div class="history-search">
+            <input
+              type="search"
+              id="translate-history-search"
+              class="history-search-input"
+              placeholder="搜索原文或译文…"
+              autocomplete="off"
+              spellcheck="false"
+              aria-label="搜索翻译历史"
+            />
+            <span class="history-search-count" id="translate-history-count"></span>
+          </div>
           <div class="translate-history-list" id="translate-history-list" role="list" tabindex="0"></div>
           <p class="history-hint" id="translate-history-empty" hidden></p>
         </div>

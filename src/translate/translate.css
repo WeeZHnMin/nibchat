@@ -434,6 +434,56 @@ kbd {
   margin-top: 4px;
 }
 
+/* 搜索框：原文和译文一起匹配，右侧显示命中数量。 */
+.history-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 0 6px;
+}
+
+.history-search-input {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid #ececec;
+  border-radius: 7px;
+  background: #fff;
+  color: #333;
+  font: inherit;
+  font-size: 12px;
+  outline: none;
+}
+
+.history-search-input::placeholder {
+  color: #b4b4b4;
+}
+
+.history-search-input:focus {
+  border-color: #2f6fed;
+}
+
+/* type=search 在 WebView2 里会带一个原生清除按钮，和整体风格不搭。 */
+.history-search-input::-webkit-search-cancel-button {
+  appearance: none;
+}
+
+.history-search-count {
+  flex: 0 0 auto;
+  color: #b4b4b4;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+/* 命中的关键词。只换底色，不换字色，避免和正文颜色打架。 */
+.history-row mark {
+  padding: 0 1px;
+  border-radius: 3px;
+  background: #fff3b0;
+  color: inherit;
+}
+
 /* ---- 历史行 ---- */
 
 .history-row {
@@ -624,6 +674,21 @@ kbd {
   .history-row {
     border-color: #2a2a2a;
     background: #1c1c1c;
+  }
+
+  .history-search-input {
+    border-color: #333;
+    background: #1c1c1c;
+    color: #eee;
+  }
+
+  .history-search-input::placeholder {
+    color: #777;
+  }
+
+  .history-row mark {
+    background: #5c4d00;
+    color: #ffe98a;
   }
 
   .history-row:hover {
