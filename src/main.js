@@ -139,7 +139,7 @@ manager.setBaseline(
         return true;
       }
       // 藏到托盘，而不是最小化到任务栏——和关闭按钮的处理保持一致。
-      if (window.__TAURI_INTERNALS__) void invoke("hide_to_tray");
+      if (window.__TAURI_INTERNALS__) void invoke("hide_to_tray").catch(() => {});
       return true;
     },
   }),
@@ -223,7 +223,7 @@ void listen("shortcut:translate", (event) => {
     return;
   }
   if (translate.isOpen) {
-    void invoke("hide_to_tray");
+    void invoke("hide_to_tray").catch(() => {});
     return;
   }
   manager.open(translate);
