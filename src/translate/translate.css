@@ -477,23 +477,26 @@ kbd {
 /* ---- 引擎 / 强度 pill ---- */
 
 .translate-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
   max-width: 170px;
-  padding: 4px 10px;
+  padding: 0 10px;
   overflow: hidden;
-  border: 1px solid #e3e3e3;
+  border: 1px solid #ececec;
   border-radius: 7px;
-  color: #8a8a8a;
-  background: transparent;
+  background: #fff;
+  color: #555;
   font: inherit;
-  font-size: 10px;
+  font-size: 11px;
   text-overflow: ellipsis;
   white-space: nowrap;
   cursor: pointer;
 }
 
 .translate-pill:hover {
-  border-color: #cfcfcf;
-  color: #555;
+  border-color: #d0d0d0;
+  color: #333;
 }
 
 .translate-pill[aria-expanded="true"] {
@@ -605,11 +608,12 @@ kbd {
 
   .translate-pill {
     border-color: #333;
-    color: #8f8f8f;
+    background: #1c1c1c;
+    color: #ddd;
   }
 
   .translate-pill:hover {
     border-color: #444;
-    color: #ddd;
+    color: #f4f4f4;
   }
 }
