@@ -433,6 +433,19 @@ export class TranslateView extends PanelView {
       event.target.value = "";
     });
 
+    // Ctrl+V 直接贴图。剪贴板里既有图又有文字时，图走附件，文字照常落进
+    // textarea，所以只在真的取到图的时候才 preventDefault。
+    dom.source.addEventListener("paste", (event) => {
+      const items = [...(event.clipboardData?.items ?? [])];
+      const files = items
+        .filter((item) => item.kind === "file" && item.type.startsWith("image/"))
+        .map((item) => item.getAsFile())
+        .filter(Boolean);
+      if (!files.length) return;
+      event.preventDefault();
+      void this.#addImages(files);
+    });
+
     this.element.querySelector("#engine-button").addEventListener("click", () => {
       void this.#openEngineMenu();
     });
@@ -451,8 +464,22 @@ export class TranslateView extends PanelView {
     });
 
     this.element.querySelector("#paste").addEventListener("click", async () => {
+      // 剪贴板里是图就贴图，是文字就贴文字。WebView2 的 clipboard API
+      // 拿不到图片，所以这里走 Rust。
       try {
-        dom.source.value = await navigator.clipboard.readText();
+        if (await invoke("clipboard_has_image")) {
+          const image = await invoke("read_clipboard_image");
+          if (image?.pixels) {
+            this.#images.push({
+              data: `data:image/png;base64,${image.pixels}`,
+              name: `clipboard-${Date.now()}.png`,
+            });
+            this.#renderAttachments();
+            this.#refresh();
+            return;
+          }
+        }
+        dom.source.value = await invoke("read_clipboard_text");
       } catch {
         // 拿不到就聚焦输入框，让用户自己按 Ctrl+V。
       }
