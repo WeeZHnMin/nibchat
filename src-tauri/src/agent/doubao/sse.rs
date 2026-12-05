@@ -120,6 +120,26 @@ pub fn message_index(data: &str) -> Option<i64> {
     parse(data)?.get("meta")?.get("index_in_conv")?.as_i64()
 }
 
+/// 豆包在卡片类内容旁边会带一个纯占位文本块，形如「[卡片]」。
+///
+/// 网页端拿它渲染卡片；我们这边卡片由 2074（生成图）和 10075（歌曲）单独处理，
+/// 这段占位留着就会在图片或歌曲下方多出一行字。
+///
+/// 只认「整块就是一个方括号占位」的极短文本，正文里正常出现的方括号不受影响。
+fn is_placeholder_text(text: &str) -> bool {
+    let trimmed = text.trim();
+    if trimmed.chars().count() > 12 {
+        return false;
+    }
+    let Some(inner) = trimmed.strip_prefix('[').and_then(|rest| rest.strip_suffix(']')) else {
+        return false;
+    };
+    matches!(
+        inner,
+        "卡片" | "图片" | "图像" | "视频" | "音乐" | "歌曲" | "文件" | "附件" | "链接" | "网页"
+    )
+}
+
 pub fn block_deltas(name: &str, data: &str) -> Vec<BlockDelta> {
     let Some(value) = parse(data) else {
         return Vec::new();
@@ -143,6 +163,10 @@ pub fn block_deltas(name: &str, data: &str) -> Vec<BlockDelta> {
                 .as_str()
                 .or_else(|| block["content"]["thinking_block"]["text"].as_str())
                 .unwrap_or("");
+            // 卡片类内容豆包会额外带一个纯占位文本块，卡片本身由 2074/10075 单独处理。
+            if block_type == 10000 && is_placeholder_text(text) {
+                continue;
+            }
             out.push(BlockDelta {
                 block_type,
                 block_id: block["block_id"].as_str().unwrap_or("").to_string(),
@@ -574,6 +598,33 @@ mod tests {
         let mut parser = Parser::new();
         let events = parser.feed(b"event: X\ndata: a\ndata: b\n\n");
         assert_eq!(events[0].data, "a\nb");
+    }
+
+    #[test]
+    fn card_placeholder_is_dropped() {
+        // 生成图片时豆包会在图片块旁边带一个「[卡片]」文本块，网页端拿它画卡片。
+        let data = r#"{"patch_op":[{"patch_object":1,"patch_type":1,"patch_value":{"content_block":[{"block_type":10000,"block_id":"a1","content":{"text_block":{"text":"[卡片]"}}}]}}]}"#;
+        assert!(block_deltas("STREAM_CHUNK", data).is_empty());
+    }
+
+    #[test]
+    fn normal_text_kept_even_with_brackets() {
+        assert_eq!(
+            block_deltas("STREAM_MSG_NOTIFY", r#"{"content":{"content_block":[{"block_type":10000,"content":{"text_block":{"text":"参见 [1] 和 [附录]"}}}]}}"#).len(),
+            1,
+            "正文里的方括号不该被当成占位"
+        );
+    }
+
+    #[test]
+    fn placeholder_detection_is_narrow() {
+        assert!(is_placeholder_text("[卡片]"));
+        assert!(is_placeholder_text("  [图片]  "));
+        assert!(is_placeholder_text("[音乐]"));
+        assert!(!is_placeholder_text("[1]"), "数字引用不算占位");
+        assert!(!is_placeholder_text("这不是占位"));
+        assert!(!is_placeholder_text("[卡片]但是后面还有正文"));
+        assert!(!is_placeholder_text(""));
     }
 
     fn block(block_type: i64, block_id: &str, parent_id: &str, text: &str) -> BlockDelta {
