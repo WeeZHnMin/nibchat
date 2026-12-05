@@ -313,3 +313,29 @@ pub fn update_shortcut(
     *config = next.clone();
     Ok(next)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn empty_string_means_unbound() {
+        // 用户按 ESC 清空后存进配置的就是空串，不能当成配置损坏。
+        assert!(matches!(parse_optional(""), Ok(None)));
+        assert!(matches!(parse_optional("   "), Ok(None)));
+        assert!(matches!(parse_optional("\t\n"), Ok(None)));
+    }
+
+    #[test]
+    fn valid_accelerator_parses_into_some() {
+        let parsed = parse_optional("CmdOrControl+Shift+V");
+        assert!(parsed.is_ok(), "有效快捷键不该报错");
+        assert!(parsed.unwrap().is_some());
+    }
+
+    #[test]
+    fn garbage_reports_an_error_instead_of_silently_resetting() {
+        let parsed = parse_optional("这不是快捷键");
+        assert!(parsed.is_err(), "无法解析的内容要明确报错");
+    }
+}

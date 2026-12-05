@@ -183,3 +183,38 @@ pub async fn generate_conversation_title(
 ) -> Result<String, String> {
     generate(&app, &conversation_id).await
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn book_title_marks_are_stripped() {
+        assert_eq!(clean("「如何配置虚拟环境」"), "如何配置虚拟环境");
+        assert_eq!(clean("《猫猫头像的来历》"), "猫猫头像的来历");
+    }
+
+    #[test]
+    fn label_prefix_is_stripped() {
+        assert_eq!(clean("标题：猫猫头像"), "猫猫头像");
+        assert_eq!(clean("标题: 猫猫头像"), "猫猫头像");
+    }
+
+    #[test]
+    fn hash_and_blank_lines_are_skipped() {
+        assert_eq!(clean("# 会话标题\n正文"), "会话标题");
+        assert_eq!(clean("\n\n  实际标题  \n"), "实际标题");
+    }
+
+    #[test]
+    fn empty_input_gives_empty_string() {
+        assert_eq!(clean(""), "");
+        assert_eq!(clean("   \n  \n"), "");
+    }
+
+    #[test]
+    fn overly_long_title_is_cut_to_max() {
+        let long = "字".repeat(50);
+        assert_eq!(clean(&long).chars().count(), MAX_CHARS);
+    }
+}

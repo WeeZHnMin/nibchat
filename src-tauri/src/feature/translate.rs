@@ -343,3 +343,50 @@ pub fn list_translations(
         .ok_or("存储还没初始化")?;
     storage.translations(limit.unwrap_or(100).clamp(1, 500))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn phonetic_on_its_own_line_is_split_out() {
+        let (body, phonetic) = split_phonetic("机缘巧合\n/ˌserənˈdɪpəti/");
+        assert_eq!(body, "机缘巧合");
+        assert_eq!(phonetic.as_deref(), Some("/ˌserənˈdɪpəti/"));
+    }
+
+    #[test]
+    fn sentence_without_phonetic_keeps_everything() {
+        let (body, phonetic) = split_phonetic("这是一整句译文。");
+        assert_eq!(body, "这是一整句译文。");
+        assert!(phonetic.is_none());
+    }
+
+    #[test]
+    fn slash_inside_a_line_is_not_a_phonetic() {
+        let (body, phonetic) = split_phonetic("路径是 /usr/local/bin");
+        assert_eq!(body, "路径是 /usr/local/bin");
+        assert!(phonetic.is_none());
+    }
+
+    #[test]
+    fn empty_input_yields_empty_body() {
+        let (body, phonetic) = split_phonetic("");
+        assert!(body.is_empty());
+        assert!(phonetic.is_none());
+    }
+
+    #[test]
+    fn too_short_slash_line_is_not_a_phonetic() {
+        assert!(split_phonetic("译文\n//").1.is_none());
+    }
+
+    #[test]
+    fn absolute_path_on_its_own_line_is_not_a_phonetic() {
+        // 音标的形状是「以 / 开头、以 / 结尾」的短行。绝对路径也以 / 开头，
+        // 但不以 / 结尾，所以不该被误当成音标吃掉。
+        let (body, phonetic) = split_phonetic("译文\n/usr/local/bin");
+        assert!(phonetic.is_none(), "路径不该被当成音标");
+        assert!(body.contains("译文"));
+    }
+}
