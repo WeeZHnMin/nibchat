@@ -260,7 +260,24 @@ pub async fn translate_text(
             }
         )
     } else {
-        format!("{base}\n图里如果有文字，直接翻译图里的文字。")
+        // 文字和图片都有。默认两边都翻：只写「翻译下面的内容」的话，
+        // 模型容易只盯着文本框，把图片当上下文忽略掉。
+        // 输出顺序固定成「先文字后图片」，用户一眼能对上自己贴了啥。
+        format!(
+            "下面有一段文字和 {} 张图片。\n\
+             把**文字里的内容和图片里的文字**都翻译成{}。{}\n\
+             先输出文字的译文；如果图片里也有文字，再空一行输出图片里的译文。\n\
+             图片里没有文字就只输出文字的译文，不要提到「图片里没有文字」。\n\
+             两边都不要输出原文，不要解释。{}",
+            images.len(),
+            language_name(&target),
+            domain_hint(&domain),
+            if terms.trim().is_empty() {
+                String::new()
+            } else {
+                format!("\n必须严格使用下面的对照关系：\n{}\n", terms.trim())
+            }
+        ) + "\n\n" + content
     };
 
     let config = translate_config::load(&app);
