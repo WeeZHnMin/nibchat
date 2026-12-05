@@ -44,7 +44,7 @@ fn digest(messages: &[StoredMessage]) -> String {
         }
         let role = if message.role == "user" { "用户" } else { "助手" };
         out.push_str(role);
-        out.push_str("：");
+        out.push('：');
         out.push_str(&text);
         out.push('\n');
         if out.chars().count() > MAX_DIGEST_CHARS {

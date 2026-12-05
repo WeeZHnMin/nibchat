@@ -729,18 +729,33 @@ async fn commit(
 /// 第 5 步：预处理，把 uri 与 identifier 交给服务端登记。
 ///
 /// `pre_generate_id` 是回传的：第一条不带，响应给出，后续带上。
-async fn pre_handle(
-    http: &reqwest::Client,
-    identity: &Identity,
-    ms_token: &str,
-    abogus: &mut Abogus,
-    attachment: &Attachment,
+/// 一次 pre_handle 调用的参数。十个字段，打包后调用点能看清每个值是什么。
+struct PreHandleArgs<'a> {
+    http: &'a reqwest::Client,
+    identity: &'a Identity,
+    ms_token: &'a str,
+    abogus: &'a mut Abogus,
+    attachment: &'a Attachment,
     kind: Kind,
-    store_uri: &str,
-    identifier: &str,
-    local_message_id: &str,
-    pre_generate_id: Option<&str>,
-) -> Result<Option<String>, String> {
+    store_uri: &'a str,
+    identifier: &'a str,
+    local_message_id: &'a str,
+    pre_generate_id: Option<&'a str>,
+}
+
+async fn pre_handle(args: PreHandleArgs<'_>) -> Result<Option<String>, String> {
+    let PreHandleArgs {
+        http,
+        identity,
+        ms_token,
+        abogus,
+        attachment,
+        kind,
+        store_uri,
+        identifier,
+        local_message_id,
+        pre_generate_id,
+    } = args;
     let mut file = json!({
         "file_name": attachment.name,
         "key": store_uri,
@@ -850,18 +865,18 @@ pub async fn upload_all(
             let image = commit(&http, &prepared, &applied, kind).await?;
 
             let identifier = random_uuid();
-            let next = pre_handle(
-                &http,
+            let next = pre_handle(PreHandleArgs {
+                http: &http,
                 identity,
                 ms_token,
                 abogus,
                 attachment,
                 kind,
-                &applied.store_uri,
-                &identifier,
-                &local_message_id,
-                pre_generate_id.as_deref(),
-            )
+                store_uri: &applied.store_uri,
+                identifier: &identifier,
+                local_message_id: &local_message_id,
+                pre_generate_id: pre_generate_id.as_deref(),
+            })
             .await?;
             if next.is_some() {
                 pre_generate_id = next;

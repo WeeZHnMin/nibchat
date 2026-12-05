@@ -113,17 +113,17 @@ pub async fn doubao_send_chat(
     let handle = app.clone();
     let id = stream_id.clone();
     tauri::async_runtime::spawn(async move {
-        let result = run(
-            handle.clone(),
+        let result = run(TurnRequest {
+            app: handle.clone(),
             conversation_id,
             user_id,
-            text,
+            user_text: text,
             parts,
-            id.clone(),
+            stream_id: id.clone(),
             doubao_mode,
             skill,
             image_model,
-        )
+        })
         .await;
         handle.state::<ActiveStreams>().unregister(&id);
         match result {
@@ -184,7 +184,8 @@ pub fn doubao_status(
     })
 }
 
-async fn run(
+/// 一次完整对话请求的入参。九个字段各自有名字，比按位置传好读。
+struct TurnRequest {
     app: AppHandle,
     conversation_id: String,
     user_id: String,
@@ -194,7 +195,20 @@ async fn run(
     doubao_mode: Option<String>,
     skill: Option<u16>,
     image_model: Option<String>,
-) -> Result<(), String> {
+}
+
+async fn run(request: TurnRequest) -> Result<(), String> {
+    let TurnRequest {
+        app,
+        conversation_id,
+        user_id,
+        user_text,
+        parts,
+        stream_id,
+        doubao_mode,
+        skill,
+        image_model,
+    } = request;
     let mode = doubao_mode
         .as_deref()
         .and_then(Mode::parse)
@@ -292,18 +306,18 @@ async fn run(
         } else {
             media_batch.as_ref().unwrap_or(&empty_batch)
         };
-        let round_result = stream_round(
-            &app,
-            &mut chat,
-            &prompt,
+        let round_result = stream_round(RoundCall {
+            app: &app,
+            chat: &mut chat,
+            prompt: &prompt,
             mode,
-            round_attachments,
-            &stream_id,
+            attachments: round_attachments,
+            stream_id: &stream_id,
             round,
             // 技能只在第一轮生效：后续轮次是工具结果回灌，再带一次会被当成新的技能调用。
-            if round == 0 { skill } else { None },
-            if round == 0 { image_model.as_deref() } else { None },
-        )
+            skill: if round == 0 { skill } else { None },
+            image_model: if round == 0 { image_model.as_deref() } else { None },
+        })
         .await?;
 
         // 用户点了停止：读流会被叫停，已经收到的工具块还留在 blocks 里。
@@ -671,17 +685,32 @@ async fn download_image(
     Ok((path, data, actual))
 }
 
-async fn stream_round(
-    app: &AppHandle,
-    chat: &mut Chat,
-    prompt: &str,
+/// 一轮读流需要的全部上下文。参数有九个，直接列出来调用点太难对，
+/// 打包成结构体后每个值都有名字。
+struct RoundCall<'a> {
+    app: &'a AppHandle,
+    chat: &'a mut Chat,
+    prompt: &'a str,
     mode: Mode,
-    attachments: &UploadBatch,
-    stream_id: &str,
+    attachments: &'a UploadBatch,
+    stream_id: &'a str,
     round: usize,
     skill: Option<u16>,
-    image_model: Option<&str>,
-) -> Result<Round, String> {
+    image_model: Option<&'a str>,
+}
+
+async fn stream_round(call: RoundCall<'_>) -> Result<Round, String> {
+    let RoundCall {
+        app,
+        chat,
+        prompt,
+        mode,
+        attachments,
+        stream_id,
+        round,
+        skill,
+        image_model,
+    } = call;
     let mut filter = ToolFilter::new();
     let mut blocks: Vec<(String, String)> = Vec::new();
     let mut open: Option<(String, bool, usize)> = None;
