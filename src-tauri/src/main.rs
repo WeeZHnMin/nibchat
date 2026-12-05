@@ -15,6 +15,9 @@ mod tools;
 /// 也开着 CDP 调试端口（任何本地进程都能连上去读对话、发命令）。
 /// 改成代码建窗口，调试端口只在 `debug_assertions` 下加。
 fn build_main_window(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
+    // release 构建里下面那段 cfg 分支被排除，mut 就用不上了；
+    // 但 dev 构建需要它，所以不能简单去掉。
+    #[allow(unused_mut)]
     let mut builder =
         tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::default())
             .title("NibChat")
