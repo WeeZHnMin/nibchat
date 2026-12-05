@@ -5,6 +5,5 @@ pub mod paths;
 pub mod shortcuts;
 pub mod speech;
 pub mod storage;
-pub mod translate_config;
 pub mod tray;
 pub mod window;

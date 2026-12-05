@@ -5,8 +5,8 @@ use tauri::AppHandle;
 use crate::agent::models::{self, Protocol};
 // ask_doubao 现在只被暂时停用的 ask_doubao_images 用到。
 #[allow(unused_imports)]
-use crate::agent::title::ask_doubao;
-use crate::app::translate_config;
+use crate::feature::title::ask_doubao;
+use crate::feature::translate_config;
 
 fn language_name(code: &str) -> &str {
     match code {

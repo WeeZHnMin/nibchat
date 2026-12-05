@@ -761,7 +761,7 @@ fn extract_pdf_images(root: &Path, args: &Value) -> Result<String, String> {
         .ok_or("缺少 path 参数")?;
     let target = resolve(root, path)?;
     let bytes = std::fs::read(&target).map_err(|error| format!("无法读取 {path}: {error}"))?;
-    let extracted = crate::agent::pdf_images::extract(root, &target, &bytes)?;
+    let extracted = crate::agent::document::pdf_images::extract(root, &target, &bytes)?;
 
     if extracted.images.is_empty() {
         let mut message = format!("{path} 里没有提取到图片。");
@@ -810,8 +810,8 @@ fn render_pdf_pages(
     };
     let dpi = args.get("dpi").and_then(Value::as_u64).map(|v| v as u32);
 
-    let total = crate::agent::pdf_text::page_count(&bytes)?;
-    let rendered = crate::agent::pdf_text::render_pages(&bytes, range, dpi)?;
+    let total = crate::agent::document::pdf_text::page_count(&bytes)?;
+    let rendered = crate::agent::document::pdf_text::render_pages(&bytes, range, dpi)?;
     if rendered.is_empty() {
         return Err(format!("{path} 没有可渲染的页面（共 {total} 页）"));
     }
@@ -840,10 +840,10 @@ fn render_pdf_pages(
             page.page, relative_path, page.width, page.height
         ));
     }
-    if rendered.len() as u32 >= crate::agent::pdf_text::MAX_RENDER_PAGES {
+    if rendered.len() as u32 >= crate::agent::document::pdf_text::MAX_RENDER_PAGES {
         lines.push(format!(
             "（单次最多渲染 {} 页，需要更多请再调用一次指定范围）",
-            crate::agent::pdf_text::MAX_RENDER_PAGES
+            crate::agent::document::pdf_text::MAX_RENDER_PAGES
         ));
     }
     Ok(lines.join("\n"))

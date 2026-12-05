@@ -4,7 +4,7 @@ use crate::agent::providers::{self, ChatMessage, ContentPart, ProviderConfig, St
 use crate::app::storage::Storage;
 use super::media::{QueuedImages, StreamMedia};
 use super::projection::build_messages;
-use super::text::truncate;
+use super::document::text::truncate;
 use serde::Serialize;
 use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager};

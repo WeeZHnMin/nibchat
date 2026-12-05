@@ -1,3 +1,9 @@
+//! 文档读取：PDF / Word / Excel / 纯文本，以及 PDF 页面渲染。
+
+pub mod pdf_images;
+pub mod pdf_text;
+pub mod text;
+
 use std::io::Read;
 
 pub const MAX_TEXT_CHARS: usize = 12_000;
@@ -237,7 +243,7 @@ fn format_number(value: f64) -> String {
 }
 
 fn read_pdf(name: &str, bytes: &[u8]) -> Result<Extracted, String> {
-    let pages = crate::agent::pdf_text::extract_text(bytes)
+    let pages = pdf_text::extract_text(bytes)
         .map_err(|error| format!("{name}：{error}"))?;
 
     let mut result = Extracted::new("PDF");

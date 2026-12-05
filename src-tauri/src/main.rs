@@ -5,6 +5,7 @@
 
 mod agent;
 mod app;
+mod feature;
 mod tools;
 
 fn main() {
@@ -70,12 +71,12 @@ fn main() {
             agent::permissions::respond_approval,
             agent::permissions::get_permission_state,
             agent::permissions::set_approval_mode,
-            agent::title::generate_conversation_title,
-            agent::translate::translate_text,
-            agent::translate::translate_engine,
-            agent::translate::list_translations,
-            app::translate_config::get_translate_config,
-            app::translate_config::set_translate_config,
+            feature::title::generate_conversation_title,
+            feature::translate::translate_text,
+            feature::translate::translate_engine,
+            feature::translate::list_translations,
+            feature::translate_config::get_translate_config,
+            feature::translate_config::set_translate_config,
             app::speech::speak_text,
             app::clipboard::clipboard_has_image,
             app::clipboard::read_clipboard_image,
