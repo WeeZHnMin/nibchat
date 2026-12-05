@@ -266,10 +266,8 @@ pub struct MusicTrack {
 
 /// 从事件里捞出这次出现的歌曲。
 ///
-/// 字段是**分批**到达的：先 `title`，再 `lyric` + `cover`，最后才是 `vid` +
-/// `video_model`（含下载地址）。所以这里不要求 `video_model` 必须存在，
-/// 空字段交给调用方按 `video_id` 合并——否则最后一次 patch 不带 cover，
-/// 会把前面拿到的封面覆盖成空。
+/// 字段分批到达，所以不要求 `video_model` 存在；空字段交给调用方按
+/// `video_id` 合并，否则最后一次 patch 不带 cover 会把前面的封面冲掉。
 pub fn music_tracks(name: &str, data: &str) -> Vec<MusicTrack> {
     let Some(value) = parse(data) else {
         return Vec::new();

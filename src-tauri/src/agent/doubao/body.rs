@@ -123,9 +123,9 @@ fn local_permissions() -> serde_json::Value {
 
 /// 单个附件在 `attachment_block.attachments` 里的形状。
 ///
-/// 图片与文档是两套互斥字段：图片 `type:1` + `image{...}` + `parse_state:0`；
-/// 文档 `type:3` + `file{...}` + `parse_state:1`。
-/// 注意文档的 `file.file_type` 是 0，不是 pre_handle 里的 1/2——两套编号。
+/// 图片与文档是互斥的两套字段：图片 `type:1` + `image{}` + `parse_state:0`，
+/// 文档 `type:3` + `file{}` + `parse_state:1`。注意文档的 `file.file_type`
+/// 是 0，不是 pre_handle 里的 1/2——两套编号互不推导。
 fn attachment_item(item: &Uploaded) -> Value {
     match item.kind {
         Kind::Image => {
