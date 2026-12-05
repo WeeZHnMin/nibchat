@@ -1561,7 +1561,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore]
+    #[ignore = "联调用：需要真实豆包登录态和网络，默认不跑"]
     fn doubao_live_tool_protocol() {
         let path = std::env::var("NIBCHAT_DOUBAO_IDENTITY")
             .map(std::path::PathBuf::from)

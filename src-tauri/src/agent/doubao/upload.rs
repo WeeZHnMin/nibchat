@@ -1116,7 +1116,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore]
+    #[ignore = "联调用：需要真实豆包登录态和网络，默认不跑"]
     fn doubao_live_upload_png() {
         let identity = live_identity();
         assert!(identity.is_logged_in(), "登录态里没有 sessionid");
@@ -1237,7 +1237,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore]
+    #[ignore = "联调用：需要真实豆包登录态和网络，默认不跑"]
     fn doubao_live_upload_pdf_sizes() {
         let identity = live_identity();
         let token = identity.ms_token();
@@ -1276,7 +1276,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore]
+    #[ignore = "联调用：需要真实豆包登录态和网络，默认不跑"]
     fn doubao_live_upload_documents() {
         let identity = live_identity();
         assert!(identity.is_logged_in());

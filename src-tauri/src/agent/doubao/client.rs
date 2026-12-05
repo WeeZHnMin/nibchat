@@ -748,7 +748,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore]
+    #[ignore = "联调用：需要真实豆包登录态和网络，默认不跑"]
     fn doubao_live_expert() {
         let path = std::env::var("NIBCHAT_DOUBAO_IDENTITY")
             .map(std::path::PathBuf::from)
@@ -847,7 +847,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore]
+    #[ignore = "联调用：需要真实豆包登录态和网络，默认不跑"]
     fn doubao_live_capability_note() {
         let path = std::env::var("NIBCHAT_DOUBAO_IDENTITY")
             .map(std::path::PathBuf::from)
@@ -880,7 +880,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore]
+    #[ignore = "联调用：需要真实豆包登录态和网络，默认不跑"]
     fn doubao_live_citation() {
         let path = std::env::var("NIBCHAT_DOUBAO_IDENTITY")
             .map(std::path::PathBuf::from)
@@ -924,7 +924,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore]
+    #[ignore = "联调用：需要真实豆包登录态和网络，默认不跑"]
     fn doubao_live_attachment_round() {
         let path = std::env::var("NIBCHAT_DOUBAO_IDENTITY")
             .map(std::path::PathBuf::from)
@@ -989,7 +989,7 @@ mod tests {
     /// 1. `PluginResult` 回填 96x96 → 服务端真的解析了这张图（不是原样存着）
     /// 2. 模型答「红」→ 真的走了视觉通道（颜色没法从文件名猜出来）
     #[test]
-    #[ignore]
+    #[ignore = "联调用：需要真实豆包登录态和网络，默认不跑"]
     fn doubao_live_image_round() {
         let path = std::env::var("NIBCHAT_DOUBAO_IDENTITY")
             .map(std::path::PathBuf::from)
@@ -1065,7 +1065,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore]
+    #[ignore = "联调用：需要真实豆包登录态和网络，默认不跑"]
     fn doubao_live_probe() {
         let path = std::env::var("NIBCHAT_DOUBAO_IDENTITY")
             .map(std::path::PathBuf::from)
