@@ -47,14 +47,37 @@
   border-bottom: 1px solid #f4f4f4;
 }
 
-.lang-button,
-.lang-button:hover,
+/* 语言选择按钮。规格和页脚的 .translate-pill 保持一致——
+   同一页里两种「白色描边小控件」长得不一样会很明显。 */
+.lang-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid #ececec;
+  border-radius: 7px;
+  background: #fff;
+  color: #555;
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.lang-button:hover {
+  border-color: #d0d0d0;
+  background: #fcfcfc;
+  color: #333;
+}
+
 .lang-button strong {
   font-weight: 500;
 }
 
+/* 「自动检测」不再靠变淡来区分——那会让它和页脚的 pill 明显不同色。
+   状态本身从按钮文字就能看出来，不需要额外的颜色提示。 */
 .lang-button.is-auto {
-  color: #8a8a8a;
+  color: #555;
 }
 
 .lang-swap {
@@ -544,8 +567,18 @@ kbd {
   }
 
   .lang-button,
-  .lang-button:hover {
+  .domain,
+  .translate-pill {
+    border-color: #333;
+    background: #1c1c1c;
+    color: #ddd;
+  }
+
+  .lang-button:hover,
+  .translate-pill:hover {
+    border-color: #444;
     background: #242424;
+    color: #f4f4f4;
   }
 
   .pane-head,
