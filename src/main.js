@@ -232,8 +232,4 @@ void listen("shortcut:translate", (event) => {
 void listen("main://focus-input", () => composer.focus());
 }
 
-if (new URLSearchParams(window.location.search).has("demo")) {
-  import("./app/demo").then(({ loadDemo }) => loadDemo(renderMessage));
-} else {
-  void history.loadLatest();
-}
+void history.loadLatest();
