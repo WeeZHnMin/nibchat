@@ -44,7 +44,7 @@ pub fn get_workspace(app: AppHandle) -> Result<String, String> {
 pub fn open_workspace_file(app: AppHandle, path: String) -> Result<(), String> {
     use tauri_plugin_opener::OpenerExt;
     let root = app.state::<McpManager>().workspace();
-    let target = crate::tools::mcp::files::resolve(&root, &path)?;
+    let target = crate::app::paths::resolve(&root, &path)?;
     if !target.is_file() {
         return Err(format!("文件不存在：{path}"));
     }

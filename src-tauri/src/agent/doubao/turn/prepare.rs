@@ -60,7 +60,7 @@ pub(super) fn collect_attachments(app: &AppHandle, parts: &serde_json::Value) ->
                 let Some(path) = part.get("path").and_then(|value| value.as_str()) else {
                     continue;
                 };
-                let Ok(target) = crate::tools::mcp::files::resolve(&root, path) else {
+                let Ok(target) = crate::app::paths::resolve(&root, path) else {
                     continue;
                 };
                 if !target.is_file() {

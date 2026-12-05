@@ -345,7 +345,7 @@ fn attach_queued_images(
 
     let mut parts = Vec::new();
     for path in paths.iter().take(MAX_IMAGES_PER_ROUND) {
-        let target = match crate::tools::mcp::files::resolve(&root, path) {
+        let target = match crate::app::paths::resolve(&root, path) {
             Ok(target) => target,
             Err(_) => continue,
         };

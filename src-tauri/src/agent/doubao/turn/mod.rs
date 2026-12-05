@@ -767,7 +767,7 @@ async fn take_queued_media(
     let root = app.state::<McpManager>().workspace();
     let mut attachments: Vec<Attachment> = Vec::new();
     for path in paths {
-        let Ok(target) = crate::tools::mcp::files::resolve(&root, &path) else {
+        let Ok(target) = crate::app::paths::resolve(&root, &path) else {
             continue;
         };
         let Ok(bytes) = std::fs::read(&target) else {

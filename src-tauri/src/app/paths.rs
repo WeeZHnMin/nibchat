@@ -1,5 +1,5 @@
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use tauri::{AppHandle, Manager};
 
 const APP_DIR: &str = "NibChat";
@@ -547,3 +547,39 @@ pub fn which(name: &str) -> Option<std::path::PathBuf> {
     }
     None
 }
+
+/// 把工具传入的路径解析成真实路径。
+///
+/// **边界已放开**（用户明确要求）：接受绝对路径，也允许 `..` 上溯越过工作目录。
+/// 也就是说模型能读写整块磁盘，弹窗只保护"写/删/执行"这类破坏性动作，
+/// 读取类工具（read_file / read_document / read_media_files / render_pdf_pages …）
+/// 不再受工作目录约束。
+///
+/// 仍然拦 `Prefix` / `RootDir`：那是 Windows 的 `C:` 盘符段或 `\` 根，
+/// 出现在"相对路径"的 components 里说明写法本身有问题（绝对路径已在上方提前返回）。
+pub fn resolve(root: &Path, value: &str) -> Result<PathBuf, String> {
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        return Ok(root.to_path_buf());
+    }
+    let raw = Path::new(trimmed);
+    if raw.is_absolute() {
+        return Ok(raw.to_path_buf());
+    }
+
+    let mut target = root.to_path_buf();
+    for component in raw.components() {
+        match component {
+            Component::Normal(part) => target.push(part),
+            Component::CurDir => {}
+            Component::ParentDir => {
+                target.pop();
+            }
+            Component::Prefix(_) | Component::RootDir => {
+                return Err("非法路径".into());
+            }
+        }
+    }
+    Ok(target)
+}
+
