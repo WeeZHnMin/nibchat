@@ -89,10 +89,13 @@ function detectScript(text) {
 
 /// 源语言是「自动检测」时，目标语言要是和输入撞了，就翻到另一边去。
 /// 中文进 → 英文出，英文进 → 中文出。
+///
+/// 只有图片没有文字时判断不了方向，返回空串让后端去处理：
+/// 那边会让模型自己看内容决定翻成中文还是英文。
 function resolveDirection(text, source, target) {
   if (source !== "auto") return target;
   const script = detectScript(text);
-  if (!script) return target;
+  if (!script) return text.trim() ? target : "";
   const targetIsChinese = target.startsWith("zh");
   if (script === "zh" && targetIsChinese) return "en";
   if (script === "en" && target === "en") return "zh-CN";
@@ -195,22 +198,86 @@ export class TranslateView extends PanelView {
     this.#images.forEach((item, index) => {
       const thumb = document.createElement("div");
       thumb.className = "attachment";
+
       const img = document.createElement("img");
       img.src = item.data;
       img.alt = item.name;
+      img.title = "点击放大";
+
       const remove = document.createElement("button");
       remove.type = "button";
       remove.className = "attachment-remove";
       remove.title = "移除";
       remove.textContent = "✕";
-      remove.addEventListener("click", () => {
+      remove.addEventListener("click", (event) => {
+        event.stopPropagation();
         this.#images.splice(index, 1);
         this.#renderAttachments();
         this.#refresh();
       });
+
       thumb.append(img, remove);
+      thumb.addEventListener("click", (event) => {
+        if (event.target === remove) return;
+        this.#previewImage(item);
+      });
       box.append(thumb);
     });
+  }
+
+  /// 点缩略图放大看，顺便能复制回剪贴板。
+  #previewImage(item) {
+    const overlay = document.createElement("div");
+    overlay.className = "image-lightbox";
+
+    const img = document.createElement("img");
+    img.src = item.data;
+    img.alt = item.name;
+    img.className = "image-lightbox-img";
+
+    const bar = document.createElement("div");
+    bar.className = "image-lightbox-bar";
+    const copy = document.createElement("button");
+    copy.type = "button";
+    copy.className = "image-lightbox-button";
+    copy.textContent = "复制图片";
+    copy.addEventListener("click", async () => {
+      const base64 = item.data.split(",").pop() ?? "";
+      try {
+        await invoke("copy_image_to_clipboard", { png: base64 });
+        copy.textContent = "已复制";
+        setTimeout(() => {
+          copy.textContent = "复制图片";
+        }, 1200);
+      } catch (error) {
+        copy.textContent = `复制失败`;
+        console.error("复制图片失败:", error);
+      }
+    });
+
+    const close = document.createElement("button");
+    close.type = "button";
+    close.className = "image-lightbox-button";
+    close.textContent = "关闭";
+    close.addEventListener("click", () => overlay.remove());
+
+    bar.append(copy, close);
+    overlay.append(img, bar);
+    overlay.addEventListener("click", (event) => {
+      if (event.target === overlay) overlay.remove();
+    });
+    document.addEventListener(
+      "keydown",
+      (event) => {
+        if (event.key === "Escape" && overlay.isConnected) {
+          event.stopPropagation();
+          overlay.remove();
+        }
+      },
+      { capture: true, once: true },
+    );
+
+    this.element.append(overlay);
   }
 
   /// 翻译用的模型是独立配置，和聊天室互不影响。

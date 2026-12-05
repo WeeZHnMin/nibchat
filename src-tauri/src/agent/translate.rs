@@ -235,6 +235,30 @@ pub async fn translate_text(
     let base = build_prompt(content, &source, &target, &domain, &terms);
     let prompt = if images.is_empty() {
         base
+    } else if content.is_empty() {
+        // 纯图片的情况要单独说清楚：只写「翻译下面的内容」模型会理解成
+        // 「识别一下」，最后只给 OCR 结果不翻译。
+        //
+        // target 为空表示前端判断不了方向（图里是什么语言要看了才知道），
+        // 这时让模型自己决定：中文内容翻英文，其他语言翻中文。
+        let target_label = if target.trim().is_empty() {
+            "与原文不同的语言——原文是中文就翻成英文，原文是其他语言就翻成简体中文"
+                .to_string()
+        } else {
+            language_name(&target).to_string()
+        };
+        format!(
+            "把图片里的所有文字翻译成{}。{}\n\
+             只输出译文，不要输出原文，不要逐字对照，不要解释。\n\
+             图片里有几段就翻几段，段落之间用一个空行隔开。{}",
+            target_label,
+            domain_hint(&domain),
+            if terms.trim().is_empty() {
+                String::new()
+            } else {
+                format!("\n必须严格使用下面的对照关系：\n{}\n", terms.trim())
+            }
+        )
     } else {
         format!("{base}\n图里如果有文字，直接翻译图里的文字。")
     };
