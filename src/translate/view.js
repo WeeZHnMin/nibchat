@@ -302,7 +302,7 @@ export class TranslateView extends PanelView {
 
         <div class="langbar">
           <button class="lang-button is-auto" id="source-lang"><strong>自动检测</strong> ▾</button>
-          <button class="lang-swap" id="swap" title="交换语言">⇄</button>
+          <button class="lang-swap" id="swap" aria-label="交换源语言和目标语言" title="交换语言">⇄</button>
           <button class="lang-button" id="target-lang"><strong>中文（简体）</strong> ▾</button>
           <span class="lang-spacer"></span>
           <button class="lang-terms" id="terms" title="自定义术语对照">术语库</button>
@@ -318,7 +318,7 @@ export class TranslateView extends PanelView {
             </div>
           </div>
           <div class="pane-body">
-            <textarea class="source" id="tr-source" placeholder="粘贴或输入要翻译的内容…"></textarea>
+            <textarea class="source" id="tr-source" aria-label="要翻译的内容" placeholder="粘贴或输入要翻译的内容…"></textarea>
             <div class="attachments" id="attachments" hidden></div>
           </div>
           <div class="pane-foot">
