@@ -1299,6 +1299,7 @@ button {
   height: 32px;
   flex: 0 0 30px;
   align-items: center;
+  gap: 6px;
 }
 
 .thinking-toggle {
@@ -1344,14 +1345,6 @@ button {
 
 .workspace-toggle {
   max-width: 130px;
-}
-
-.composer-toolbar {
-  gap: 6px;
-}
-
-.plus-button {
-  margin-left: 0;
 }
 
 .permission-toggle.is-open-mode {
@@ -1557,14 +1550,7 @@ button {
     padding: 0 12px;
   }
 
-  /* 用汉字当图标的按钮（目前只有「译」） */
-.icon-button--text {
-  font-size: 12px;
-  font-weight: 500;
-  font-family: inherit;
-}
-
-.titlebar-actions {
+  .titlebar-actions {
     gap: 4px;
   }
 
