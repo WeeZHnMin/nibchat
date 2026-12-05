@@ -33,31 +33,22 @@ fn domain_hint(code: &str) -> &str {
     }
 }
 
-fn build_prompt(text: &str, source: &str, target: &str, domain: &str, terms: &str) -> String {
+fn build_prompt(text: &str, source: &str, target: &str, domain: &str) -> String {
     let from = if source == "auto" {
         "自动判断源语言".to_string()
     } else {
         language_name(source).to_string()
     };
-    let glossary = if terms.trim().is_empty() {
-        String::new()
-    } else {
-        format!(
-            "\n必须严格使用下面的对照关系，不要另起译法：\n{}\n",
-            terms.trim()
-        )
-    };
 
     format!(
         "把下面的内容翻译成{}（源语言：{}）。{}\n\
          只输出译文本身，不要解释、不要加引号、不要重复原文。\n\
-         保留原有的段落划分，段落之间用一个空行隔开。{}\n\
+         保留原有的段落划分，段落之间用一个空行隔开。\n\
          如果原文只有一个单词，最后另起一行写出这个原文单词的 IPA 音标，用斜杠包住，\
          例如 /ˌserənˈdɪpəti/；是整句或整段时不要写音标行。\n\n{}",
         language_name(target),
         from,
         domain_hint(domain),
-        glossary,
         text
     )
 }
@@ -226,7 +217,6 @@ pub async fn translate_text(
     source: String,
     target: String,
     domain: String,
-    terms: String,
     images: Option<Vec<String>>,
 ) -> Result<TranslateResult, String> {
     let content = text.trim();
@@ -235,7 +225,7 @@ pub async fn translate_text(
         return Err("没有要翻译的内容".into());
     }
 
-    let base = build_prompt(content, &source, &target, &domain, &terms);
+    let base = build_prompt(content, &source, &target, &domain);
     let prompt = if images.is_empty() {
         base
     } else if content.is_empty() {
@@ -251,14 +241,9 @@ pub async fn translate_text(
         format!(
             "把图片里的所有文字翻译成{}。{}\n\
              只输出译文，不要输出原文，不要逐字对照，不要解释。\n\
-             图片里有几段就翻几段，段落之间用一个空行隔开。{}",
+             图片里有几段就翻几段，段落之间用一个空行隔开。",
             target_label,
             domain_hint(&domain),
-            if terms.trim().is_empty() {
-                String::new()
-            } else {
-                format!("\n必须严格使用下面的对照关系：\n{}\n", terms.trim())
-            }
         )
     } else {
         // 两边都有。不写清「图片也要翻」，模型会把它当上下文忽略掉。
@@ -267,15 +252,10 @@ pub async fn translate_text(
              把**文字里的内容和图片里的文字**都翻译成{}。{}\n\
              先输出文字的译文；如果图片里也有文字，再空一行输出图片里的译文。\n\
              图片里没有文字就只输出文字的译文，不要提到「图片里没有文字」。\n\
-             两边都不要输出原文，不要解释。{}",
+             两边都不要输出原文，不要解释。",
             images.len(),
             language_name(&target),
             domain_hint(&domain),
-            if terms.trim().is_empty() {
-                String::new()
-            } else {
-                format!("\n必须严格使用下面的对照关系：\n{}\n", terms.trim())
-            }
         ) + "\n\n" + content
     };
 
@@ -392,41 +372,24 @@ mod tests {
 
     #[test]
     fn auto_source_says_auto_and_carries_the_text() {
-        let prompt = build_prompt("hello", "auto", "zh-CN", "general", "");
+        let prompt = build_prompt("hello", "auto", "zh-CN", "general");
         assert!(prompt.contains("自动判断源语言"), "auto 时说明交给模型判断");
         assert!(prompt.contains("简体中文"), "要出现目标语言名");
         assert!(prompt.contains("hello"), "原文必须拼进去");
-        assert!(
-            !prompt.contains("必须严格使用下面的对照关系"),
-            "没给术语就不该出现术语段"
-        );
     }
 
     #[test]
     fn explicit_source_names_the_language() {
-        let prompt = build_prompt("hello", "en", "zh-CN", "general", "");
+        let prompt = build_prompt("hello", "en", "zh-CN", "general");
         assert!(prompt.contains("英语"), "明确指定源语言时要写出语言名");
         assert!(!prompt.contains("自动判断源语言"));
     }
 
     #[test]
-    fn glossary_is_appended_only_when_given() {
-        let prompt = build_prompt("context", "auto", "zh-CN", "tech", "context = 上下文");
-        assert!(prompt.contains("必须严格使用下面的对照关系"));
-        assert!(prompt.contains("context = 上下文"));
-    }
-
-    #[test]
-    fn blank_glossary_does_not_add_the_section() {
-        let prompt = build_prompt("x", "auto", "en", "general", "   \n  ");
-        assert!(!prompt.contains("必须严格使用下面的对照关系"));
-    }
-
-    #[test]
     fn domain_hint_is_injected() {
-        let tech = build_prompt("x", "auto", "en", "tech", "");
+        let tech = build_prompt("x", "auto", "en", "tech");
         assert!(tech.contains("技术文档"), "技术领域提示要带上");
-        let legal = build_prompt("x", "auto", "en", "legal", "");
+        let legal = build_prompt("x", "auto", "en", "legal");
         assert!(legal.contains("法律文本"));
     }
 }

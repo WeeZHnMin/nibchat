@@ -7,10 +7,9 @@ import { showContextMenu } from "../ui/context-menu";
 import { pixelsToFile } from "../chat/clipboard-image";
 import { formatTime } from "../ui/format";
 import { DOMAINS, LANGUAGES, detectScript, labelOf, resolveDirection } from "./languages";
-import { terms } from "./terms";
 
 export class TranslateView extends PanelView {
-  #state = { source: "auto", target: "zh-CN", domain: "general", translating: false };
+  #state = { source: "auto", target: "auto", domain: "general", translating: false };
   #dom = {};
   /// 待翻译的图片，存 data URL。一次最多 4 张，再多模型也吃不下。
   #images = [];
@@ -303,9 +302,7 @@ export class TranslateView extends PanelView {
         <div class="langbar">
           <button class="lang-button is-auto" id="source-lang"><strong>自动检测</strong> ▾</button>
           <button class="lang-swap" id="swap" aria-label="交换源语言和目标语言" title="交换语言">⇄</button>
-          <button class="lang-button" id="target-lang"><strong>中文（简体）</strong> ▾</button>
-          <span class="lang-spacer"></span>
-          <button class="lang-terms" id="terms" title="自定义术语对照">术语库</button>
+          <button class="lang-button is-auto" id="target-lang"><strong>自动检测</strong> ▾</button>
         </div>
 
         <section class="pane">
@@ -448,32 +445,22 @@ export class TranslateView extends PanelView {
     });
 
     this.element.querySelector("#swap").addEventListener("click", () => {
-      if (this.#state.source === "auto") this.#state.source = "en";
       [this.#state.source, this.#state.target] = [this.#state.target, this.#state.source];
       this.#renderLabels();
     });
 
     dom.sourceLang.addEventListener("click", () => {
       this.#menu(dom.sourceLang, LANGUAGES, this.#state.source, (code) => {
-        if (code === this.#state.target) {
-          this.#state.target = this.#state.source === "auto" ? "zh-CN" : this.#state.source;
-        }
         this.#state.source = code;
         this.#renderLabels();
       });
     });
 
     dom.targetLang.addEventListener("click", () => {
-      this.#menu(
-        dom.targetLang,
-        LANGUAGES.filter((item) => item.code !== "auto"),
-        this.#state.target,
-        (code) => {
-          if (code === this.#state.source) this.#state.source = "auto";
-          this.#state.target = code;
-          this.#renderLabels();
-        },
-      );
+      this.#menu(dom.targetLang, LANGUAGES, this.#state.target, (code) => {
+        this.#state.target = code;
+        this.#renderLabels();
+      });
     });
 
     dom.domain.addEventListener("click", () => {
@@ -481,27 +468,6 @@ export class TranslateView extends PanelView {
         this.#state.domain = code;
         this.#renderLabels();
       });
-    });
-
-    this.element.querySelector("#terms").addEventListener("click", () => {
-      const entries = terms.entries();
-      this.#menu(
-        this.element.querySelector("#terms"),
-        [
-          {
-            code: "__info",
-            label: entries.length ? `已定义 ${entries.length} 条术语` : "还没有术语",
-          },
-          { code: "__edit", label: "编辑术语表…" },
-          ...(entries.length ? [{ code: "__clear", label: "清空术语表" }] : []),
-        ],
-        null,
-        (code) => {
-          if (code === "__edit") this.#openTerms();
-          if (code === "__clear") terms.clear();
-        },
-        (item) => item.code.startsWith("__info"),
-      );
     });
 
     this.element.querySelector("#copy").addEventListener("click", () =>
@@ -616,16 +582,12 @@ export class TranslateView extends PanelView {
     const started = performance.now();
 
     try {
-      const target = resolveDirection(text, this.#state.source, this.#state.target);
+      const target = resolveDirection(text, this.#state.target);
       const result = await invoke("translate_text", {
         text,
         source: this.#state.source,
         target,
         domain: this.#state.domain,
-        terms: terms
-          .entries()
-          .map((item) => `${item.source} = ${item.target}`)
-          .join("\n"),
         images: this.#images.map((item) => item.data),
       });
       const body = typeof result === "string" ? result : result?.text ?? "";
@@ -644,45 +606,6 @@ export class TranslateView extends PanelView {
       dom.go.innerHTML = "翻译 <kbd>↵</kbd>";
       this.#refresh();
     }
-  }
-
-  #openTerms() {
-    const overlay = document.createElement("div");
-    overlay.className = "terms-overlay";
-    overlay.innerHTML = `
-      <div class="terms-dialog" role="dialog" aria-label="术语表">
-        <h3>术语表</h3>
-        <p>一行一条，写成 <code>原文 = 译文</code>。翻译时会按这里的固定译法走。</p>
-        <textarea class="terms-input" spellcheck="false" placeholder="prompt = 提示词&#10;token = 令牌"></textarea>
-        <div class="terms-actions">
-          <button class="chip" data-act="cancel">取消</button>
-          <button class="primary" data-act="save">保存</button>
-        </div>
-      </div>
-    `;
-    const area = overlay.querySelector(".terms-input");
-    area.value = terms.raw();
-
-    const close = () => overlay.remove();
-    overlay.addEventListener("click", (event) => {
-      if (event.target === overlay) close();
-    });
-    overlay.querySelector('[data-act="cancel"]').addEventListener("click", close);
-    overlay.querySelector('[data-act="save"]').addEventListener("click", () => {
-      terms.save(area.value.trim());
-      close();
-    });
-    // 这里的 ESC 只关弹窗，不能冒泡到 ViewManager 把整个视图也关掉。
-    overlay.addEventListener("keydown", (event) => {
-      if (event.key === "Escape") {
-        event.stopPropagation();
-        event.preventDefault();
-        close();
-      }
-    });
-
-    this.element.append(overlay);
-    area.focus();
   }
 }
 
