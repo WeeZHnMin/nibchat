@@ -120,10 +120,7 @@ pub fn load(app: &AppHandle) -> TranslateConfig {
     let Ok(path) = config_path(app) else {
         return TranslateConfig::default();
     };
-    let Ok(bytes) = fs::read(path) else {
-        return TranslateConfig::default();
-    };
-    serde_json::from_slice(&bytes).unwrap_or_default()
+    crate::app::paths::read_json(&path).unwrap_or_default()
 }
 
 pub fn save(app: &AppHandle, config: &TranslateConfig) -> Result<(), String> {

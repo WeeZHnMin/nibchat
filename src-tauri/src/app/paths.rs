@@ -90,6 +90,16 @@ pub fn ensure_workspace(app: &AppHandle) -> Result<PathBuf, String> {
 
 const MAX_WORKSPACE_HISTORY: usize = 10;
 
+/// 读一个 JSON 配置文件。不存在或解析失败都返回 `None`。
+///
+/// 会剥掉 UTF-8 BOM：记事本和部分编辑器写文件时会带上它，而 serde_json
+/// 遇到 BOM 直接解析失败，配置就静默退回默认值——用户会以为设置没保存。
+pub fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Option<T> {
+    let bytes = fs::read(path).ok()?;
+    let body = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF][..]).unwrap_or(&bytes);
+    serde_json::from_slice(body).ok()
+}
+
 fn history_path(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(config_dir(app)?.join("workspaces.json"))
 }
@@ -97,8 +107,7 @@ fn history_path(app: &AppHandle) -> Result<PathBuf, String> {
 pub fn workspace_history(app: &AppHandle) -> Vec<String> {
     history_path(app)
         .ok()
-        .and_then(|path| fs::read(path).ok())
-        .and_then(|bytes| serde_json::from_slice::<Vec<String>>(&bytes).ok())
+        .and_then(|path| read_json::<Vec<String>>(&path))
         .unwrap_or_default()
         .into_iter()
         .filter(|path| Path::new(path).is_dir())

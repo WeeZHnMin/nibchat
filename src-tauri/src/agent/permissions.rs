@@ -72,10 +72,7 @@ impl Permissions {
         let path = crate::app::paths::config_dir(app)
             .map(|dir| dir.join("permissions.json"))
             .unwrap_or_else(|_| std::path::PathBuf::from("permissions.json"));
-        let stored = std::fs::read(&path)
-            .ok()
-            .and_then(|bytes| serde_json::from_slice::<StoredPrefs>(&bytes).ok())
-            .unwrap_or_default();
+        let stored = crate::app::paths::read_json::<StoredPrefs>(&path).unwrap_or_default();
         Self {
             inner: Mutex::new(Inner {
                 mode: stored.mode,

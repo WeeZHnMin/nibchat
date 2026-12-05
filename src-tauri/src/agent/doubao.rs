@@ -58,8 +58,7 @@ fn script_path() -> Result<std::path::PathBuf, String> {
 }
 
 fn read_identity(path: &std::path::Path) -> Option<serde_json::Value> {
-    let bytes = std::fs::read(path).ok()?;
-    serde_json::from_slice::<serde_json::Value>(&bytes).ok()
+    crate::app::paths::read_json::<serde_json::Value>(path)
 }
 
 fn has_session_cookie(identity: &serde_json::Value) -> bool {

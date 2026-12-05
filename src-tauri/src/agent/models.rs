@@ -205,8 +205,7 @@ impl ModelSettings {
     pub fn load(app: &AppHandle) -> Self {
         let config = config_path(app)
             .ok()
-            .and_then(|path| fs::read(path).ok())
-            .and_then(|bytes| serde_json::from_slice::<ModelConfig>(&bytes).ok())
+            .and_then(|path| crate::app::paths::read_json::<ModelConfig>(&path))
             .map(|mut config| {
                 config.reasoning_effort = normalize_effort(&config.reasoning_effort, config.thinking);
 

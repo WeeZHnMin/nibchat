@@ -67,10 +67,7 @@ fn load_shortcuts(app: &AppHandle) -> ShortcutConfig {
     let Ok(path) = shortcuts_path(app) else {
         return ShortcutConfig::default();
     };
-    let Ok(bytes) = fs::read(path) else {
-        return ShortcutConfig::default();
-    };
-    let Ok(config) = serde_json::from_slice::<ShortcutConfig>(&bytes) else {
+    let Some(config) = crate::app::paths::read_json::<ShortcutConfig>(&path) else {
         return ShortcutConfig::default();
     };
 
