@@ -158,6 +158,12 @@ async fn run(program: &str, args: &[&str], cwd: Option<&str>) -> Result<String, 
         }
         command.current_dir(directory);
     }
+    // release 版没有控制台，不设这个标志每跑一条命令都会闪一个黑窗。
+    #[cfg(windows)]
+    {
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
     let mut child = command
         .spawn()
         .map_err(|error| format!("启动失败: {error}"))?;

@@ -18,8 +18,11 @@ pub fn open_external(app: AppHandle, url: String) -> Result<(), String> {
 #[cfg(windows)]
 fn fallback(plugin_error: &str, target: &str) -> Result<(), String> {
     use std::os::windows::process::CommandExt;
-    // raw_arg 才能把带 & 的 URL 原样交给 cmd
+    // raw_arg 才能把带 & 的 URL 原样交给 cmd。
+    // CREATE_NO_WINDOW：release 下没有控制台，否则会闪一个黑窗。
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     let status = std::process::Command::new("cmd")
+        .creation_flags(CREATE_NO_WINDOW)
         .raw_arg(format!("/C start \"\" \"{target}\""))
         .status()
         .map_err(|error| format!("打开失败：{plugin_error}；系统调用也失败：{error}"))?;

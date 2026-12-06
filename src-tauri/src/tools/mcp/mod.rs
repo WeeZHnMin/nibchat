@@ -210,6 +210,12 @@ impl McpManager {
         let program = resolve_program(&config.command)?;
         let command = Command::new(&program).configure(|cmd| {
             cmd.args(&config.args).envs(&config.env);
+            // 后台常驻的子进程不该弹控制台窗口。
+            #[cfg(windows)]
+            {
+                const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+                cmd.creation_flags(CREATE_NO_WINDOW);
+            }
         });
         let transport = TokioChildProcess::new(command)
             .map_err(|error| format!("无法启动 {}: {error}", config.command))?;

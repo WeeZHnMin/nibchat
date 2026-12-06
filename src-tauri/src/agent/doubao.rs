@@ -203,6 +203,12 @@ pub async fn doubao_login(app: AppHandle) -> Result<LoginState, String> {
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(false);
+    // 登录态在后台采集，别弹控制台窗口。
+    #[cfg(windows)]
+    {
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
 
     let output = command
         .output()
