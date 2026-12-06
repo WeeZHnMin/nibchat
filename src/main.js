@@ -173,7 +173,16 @@ initWindowControls({
 function startNewChat() {
   resetChat();
   manager.closeActive();
+  focusInputWhenReady();
+}
+
+/// 把光标放进输入框。窗口刚从托盘/任务栏被 Rust 唤起时，WebView 往往还没
+/// 拿到系统焦点，立刻 focus 会失效；这里在几个短延时后各补一次。
+function focusInputWhenReady() {
   composer.focus();
+  for (const delay of [40, 120, 300]) {
+    window.setTimeout(() => composer.focus(), delay);
+  }
 }
 
 window.addEventListener("nibchat:send", async (event) => {
@@ -216,13 +225,17 @@ if (window.__TAURI_INTERNALS__) {
   void listen("shortcut:new-chat", startNewChat);
   void listen("shortcut:history", () => manager.open(history));
 
-  // 显示/隐藏窗口：窗口从托盘弹出时回到聊天界面。
-  void listen("shortcut:chat", () => manager.closeActive());
+  // 显示/隐藏窗口：窗口从托盘弹出时回到聊天界面，并把光标放到输入框。
+  void listen("shortcut:chat", () => {
+    manager.closeActive();
+    focusInputWhenReady();
+  });
 
   // 翻译快捷键当开关用：payload 是按下时窗口是否已可见。
   void listen("shortcut:translate", (event) => {
     if (event.payload === false) {
       manager.open(translate);
+      translate.focusSource();
       return;
     }
     if (translate.isOpen) {
@@ -230,6 +243,7 @@ if (window.__TAURI_INTERNALS__) {
       return;
     }
     manager.open(translate);
+    translate.focusSource();
   });
 
   // 双击 Ctrl：开翻译页、填进去、直接翻译。

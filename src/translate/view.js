@@ -26,9 +26,17 @@ export class TranslateView extends PanelView {
   /// 每次切进来把光标放到原文里——这个界面的主操作就是往里粘东西。
   activate() {
     super.activate();
-    this.#dom.source.focus();
+    this.focusSource();
     this.#refresh();
     void this.#loadEngine();
+  }
+
+  /// 窗口刚从托盘显示时 WebView 还没拿到系统焦点，短延时补几次聚焦。
+  focusSource() {
+    this.#dom.source.focus();
+    for (const delay of [40, 120, 300]) {
+      window.setTimeout(() => this.#dom.source.focus(), delay);
+    }
   }
 
   /// 从历史页点进来时，把那条记录的原文和译文填回当前视图。
