@@ -30,14 +30,19 @@ async function copyText(text) {
   textarea.remove();
 }
 
-function enhanceCodeBlocks(container) {
-  for (const pre of container.querySelectorAll("pre")) {
+function enhanceCodeBlocks(container, { skipLast = false } = {}) {
+  const pres = [...container.querySelectorAll("pre")];
+  pres.forEach((pre, index) => {
+    // 流式时最后一个代码块可能还没写完，先保持纯文本，等闭合后再增强。
+    if (skipLast && index === pres.length - 1) return;
     const code = pre.querySelector("code");
-    if (!code) continue;
+    if (!code) return;
     const languageClass = [...code.classList].find((name) => name.startsWith("language-"));
     const language = languageClass?.slice(9) || "text";
     code.classList.add("hljs");
-    if (hljs.getLanguage(language)) hljs.highlightElement(code);
+    if (hljs.getLanguage(language)) {
+      code.innerHTML = hljs.highlight(code.textContent, { language }).value;
+    }
     const wrapper = document.createElement("section");
     wrapper.className = "code-block";
     const header = document.createElement("header");
@@ -58,7 +63,7 @@ function enhanceCodeBlocks(container) {
     header.append(label, copy);
     pre.replaceWith(wrapper);
     wrapper.append(header, pre);
-  }
+  });
 }
 
 function enhanceLinks(container) {
@@ -250,6 +255,11 @@ export function renderMarkdown(text = "", { enhance = true } = {}) {
     upgradeImageLinks(container);
     enhanceImages(container);
     enhanceCodeBlocks(container);
+  } else {
+    // 流式：已闭合的代码块立刻高亮，正在输入的那块（最后一个、fence 未闭合）
+    // 先留纯文本，等它写完自然变成高亮块。
+    const fences = (source.match(/```/g) ?? []).length;
+    enhanceCodeBlocks(container, { skipLast: fences % 2 === 1 });
   }
   enhanceTaskLists(container);
   return container;
