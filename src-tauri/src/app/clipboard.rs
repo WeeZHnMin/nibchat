@@ -326,13 +326,13 @@ fn overlay_present() -> bool {
 }
 
 #[cfg(windows)]
-fn clipboard_sequence() -> u32 {
+pub(crate) fn clipboard_sequence() -> u32 {
     use windows_sys::Win32::System::DataExchange::GetClipboardSequenceNumber;
     unsafe { GetClipboardSequenceNumber() }
 }
 
 #[cfg(not(windows))]
-fn clipboard_sequence() -> u32 {
+pub(crate) fn clipboard_sequence() -> u32 {
     0
 }
 

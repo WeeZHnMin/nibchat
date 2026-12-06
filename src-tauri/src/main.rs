@@ -58,6 +58,10 @@ fn main() {
             build_main_window(app)?;
             app::bootstrap::initialize(app.handle())?;
             app::shortcuts::register(app.handle())?;
+            // 装不上只是双击 Ctrl 不可用，不该拦住应用启动。
+            if let Err(reason) = app::quick_translate::install(app.handle()) {
+                eprintln!("[quick-translate] {reason}");
+            }
             app::tray::setup(app)?;
             if let Some(window) = app::window::main_window(app.handle()) {
                 app::window::install_close_to_tray(&window);
@@ -66,6 +70,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             app::window::hide_to_tray,
+            app::window::show_window,
             app::window::minimize_window,
             app::window::toggle_always_on_top,
             app::shortcuts::get_shortcuts,

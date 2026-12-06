@@ -45,6 +45,27 @@ export class TranslateView extends PanelView {
     );
   }
 
+  /// 划词翻译：填进原文框并立刻翻译，覆盖上一次的输入（含图片）。
+  async quickTranslateText(text) {
+    const trimmed = String(text ?? "").trim();
+    if (!trimmed) return;
+    this.#dom.source.value = trimmed;
+    this.#images = [];
+    this.#renderAttachments();
+    this.#refresh();
+    await this.#translate();
+  }
+
+  /// 截图翻译：清空原文框，把截到的图放进去并立刻翻译。
+  async quickTranslateImage(file) {
+    if (!file) return;
+    this.#dom.source.value = "";
+    this.#images = [];
+    await this.#addImages([file]);
+    this.#refresh();
+    await this.#translate();
+  }
+
   /// 每次进来都问一次：用户可能在设置里换了协议或模型。
   async #loadEngine() {
     try {

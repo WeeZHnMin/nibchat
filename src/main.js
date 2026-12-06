@@ -23,6 +23,7 @@ import { initDoubaoSettings } from "./settings/doubao-settings";
 import { initSettings } from "./settings/settings";
 import { initTranslate } from "./translate/view";
 import { initTranslateHistory } from "./translate/history-view";
+import { captureWithSnippingTool } from "./chat/clipboard-image";
 import { renderShell } from "./app/shell";
 import { ChatView, ViewManager } from "./app/views";
 import { initWindowControls } from "./app/window-controls";
@@ -214,22 +215,43 @@ window.nibChat = {
 if (window.__TAURI_INTERNALS__) {
   void listen("shortcut:new-chat", startNewChat);
   void listen("shortcut:history", () => manager.open(history));
-// 翻译快捷键当开关用。payload 是按下那一刻窗口是否已可见：
-// false = Rust 刚把窗口叫醒，直接切到翻译页，不能再 hide；
-// true  = 窗口本来开着，翻译页在就收起，不在就切过去。
-void listen("shortcut:translate", (event) => {
-  if (event.payload === false) {
+  // 显示/隐藏窗口的快捷键：窗口从托盘弹出时回到聊天界面。
+  void listen("shortcut:chat", () => manager.closeActive());
+
+  // 翻译快捷键当开关用：payload 是按下时窗口是否已可见。
+  // false 表示 Rust 刚把窗口叫醒，直接切过去；true 表示本来开着，翻译页在就收起。
+  void listen("shortcut:translate", (event) => {
+    if (event.payload === false) {
+      manager.open(translate);
+      return;
+    }
+    if (translate.isOpen) {
+      void invoke("hide_to_tray").catch(() => {});
+      return;
+    }
     manager.open(translate);
-    return;
-  }
-  if (translate.isOpen) {
-    void invoke("hide_to_tray").catch(() => {});
-    return;
-  }
-  manager.open(translate);
-});
-// 从翻译窗口退回来时，把光标放回输入框。
-void listen("main://focus-input", () => composer.focus());
+  });
+
+  // 双击 Ctrl 取到选中文字：开翻译页、填进去、直接翻译。
+  void listen("translate://quick-text", async (event) => {
+    const text = String(event.payload ?? "").trim();
+    if (!text) return;
+    manager.open(translate);
+    await translate.quickTranslateText(text);
+  });
+
+  // 截图翻译：先截图（不弹窗，免得挡住要截的内容），截完才弹窗并翻译；Esc 取消则作罢。
+  void listen("shortcut:screenshot", async () => {
+    manager.open(translate);
+    try {
+      const file = await captureWithSnippingTool();
+      await invoke("show_window").catch(() => {});
+      await translate.quickTranslateImage(file);
+    } catch (error) {
+      const message = String(error);
+      if (!message.includes("取消")) console.warn("截图翻译失败:", message);
+    }
+  });
 }
 
 void history.loadLatest();

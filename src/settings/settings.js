@@ -19,7 +19,7 @@ export class SettingsView extends PanelView {
       elements,
       // 别在这里编造默认值：后端读盘要一次异步往返，先填"未设置"更诚实，
       // 否则界面会先闪出一组并不存在的快捷键，看起来像是被重置了。
-      config: { toggle: "", newChat: "", history: "", translate: "" },
+      config: { toggle: "", newChat: "", history: "", translate: "", screenshot: "" },
       onApply: (next) => this.#applyShortcuts(next),
       onRecordingChange: (recording) => this.#setRecording(recording),
     });

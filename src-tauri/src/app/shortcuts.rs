@@ -1,4 +1,4 @@
-use crate::app::window::{main_window, show_main_window, toggle_main_window};
+use crate::app::window::{main_window, show_main_window};
 use std::fs;
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -16,6 +16,9 @@ pub struct ShortcutConfig {
     /// 翻译默认不绑定，由用户自己设。
     #[serde(default)]
     translate: String,
+    /// 截图翻译：按键后直接调系统截图，截到的图送进翻译页。
+    #[serde(default = "default_screenshot")]
+    screenshot: String,
 }
 
 #[derive(Clone, serde::Serialize)]
@@ -39,6 +42,10 @@ fn default_history() -> String {
     "Alt+Shift+H".into()
 }
 
+fn default_screenshot() -> String {
+    "Ctrl+Alt+Shift+S".into()
+}
+
 impl Default for ShortcutConfig {
     fn default() -> Self {
         Self {
@@ -46,6 +53,7 @@ impl Default for ShortcutConfig {
             new_chat: default_new_chat(),
             history: default_history(),
             translate: String::new(),
+            screenshot: default_screenshot(),
         }
     }
 }
@@ -103,12 +111,13 @@ fn save_shortcuts(app: &AppHandle, config: &ShortcutConfig) -> Result<(), String
     fs::write(path, bytes).map_err(|error| error.to_string())
 }
 
-fn entries(config: &ShortcutConfig) -> [(&'static str, &String); 4] {
+fn entries(config: &ShortcutConfig) -> [(&'static str, &String); 5] {
     [
         ("toggle", &config.toggle),
         ("newChat", &config.new_chat),
         ("history", &config.history),
         ("translate", &config.translate),
+        ("screenshot", &config.screenshot),
     ]
 }
 
@@ -176,6 +185,8 @@ pub fn handle_shortcut(app: &AppHandle, shortcut: &Shortcut, state: ShortcutStat
         Some("history")
     } else if config.translate.parse::<Shortcut>().ok().as_ref() == Some(shortcut) {
         Some("translate")
+    } else if config.screenshot.parse::<Shortcut>().ok().as_ref() == Some(shortcut) {
+        Some("screenshot")
     } else {
         None
     };
@@ -184,7 +195,15 @@ pub fn handle_shortcut(app: &AppHandle, shortcut: &Shortcut, state: ShortcutStat
         return;
     };
     match action {
-        Some("toggle") => toggle_main_window(&window),
+        Some("toggle") => {
+            // 可见就收起；不可见就弹出并切回聊天界面。
+            if window.is_visible().unwrap_or(false) {
+                let _ = window.hide();
+            } else {
+                show_main_window(&window);
+                let _ = window.emit("shortcut:chat", ());
+            }
+        }
         Some("newChat") => {
             show_main_window(&window);
             let _ = window.emit("shortcut:new-chat", ());
@@ -194,15 +213,14 @@ pub fn handle_shortcut(app: &AppHandle, shortcut: &Shortcut, state: ShortcutStat
             let _ = window.emit("shortcut:history", ());
         }
         Some("translate") => {
-            // 窗口藏起来时 WebView2 会被挂起、前端收不到事件，所以「叫醒」
-            // 必须由 Rust 做。但不能只 show 完就让前端判断要不要 hide——
-            // 那会闪一下。把显示前的可见性一起广播出去，前端拿到 false
-            // 就知道这次是刚被叫醒的，直接切过去。
+            // 顺手把显示前的可见性广播出去：前端据此判断这次该切过去还是收起。
             let was_visible = window.is_visible().unwrap_or(false);
-            if !was_visible {
-                show_main_window(&window);
-            }
+            show_main_window(&window);
             let _ = window.emit("shortcut:translate", was_visible);
+        }
+        Some("screenshot") => {
+            // 只发起截图，不弹窗：此刻弹出来会挡住要截的内容。截图成功由前端弹窗。
+            let _ = window.emit("shortcut:screenshot", ());
         }
         _ => {}
     }
@@ -256,18 +274,21 @@ pub fn update_shortcut(
     new_chat: String,
     history: String,
     translate: String,
+    screenshot: String,
 ) -> Result<ShortcutConfig, String> {
     let next = ShortcutConfig {
         toggle,
         new_chat,
         history,
         translate,
+        screenshot,
     };
     let next_shortcuts = [
         parse_optional(&next.toggle)?,
         parse_optional(&next.new_chat)?,
         parse_optional(&next.history)?,
         parse_optional(&next.translate)?,
+        parse_optional(&next.screenshot)?,
     ];
     // 只有真正绑定了的才参与重复判断；否则三个都清空会被判成「重复」。
     let filled: Vec<&Shortcut> = next_shortcuts.iter().flatten().collect();
@@ -285,6 +306,7 @@ pub fn update_shortcut(
         parse_optional(&config.new_chat)?,
         parse_optional(&config.history)?,
         parse_optional(&config.translate)?,
+        parse_optional(&config.screenshot)?,
     ];
     let shortcuts = app.global_shortcut();
     for shortcut in previous_shortcuts.iter().flatten() {
