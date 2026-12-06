@@ -5,19 +5,13 @@ use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
-#[derive(Clone, serde::Deserialize, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, Default, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "camelCase", default)]
 pub struct ShortcutConfig {
     toggle: String,
-    #[serde(default = "default_new_chat")]
     new_chat: String,
-    #[serde(default = "default_history")]
     history: String,
-    /// 翻译默认不绑定，由用户自己设。
-    #[serde(default)]
     translate: String,
-    /// 截图翻译：按键后直接调系统截图，截到的图送进翻译页。
-    #[serde(default = "default_screenshot")]
     screenshot: String,
 }
 
@@ -32,30 +26,6 @@ pub struct ShortcutFailure {
 pub struct ShortcutSettings {
     config: Mutex<ShortcutConfig>,
     suspended: Mutex<bool>,
-}
-
-fn default_new_chat() -> String {
-    "Alt+Shift+N".into()
-}
-
-fn default_history() -> String {
-    "Alt+Shift+H".into()
-}
-
-fn default_screenshot() -> String {
-    "Ctrl+Alt+Shift+S".into()
-}
-
-impl Default for ShortcutConfig {
-    fn default() -> Self {
-        Self {
-            toggle: "Alt+Shift+L".into(),
-            new_chat: default_new_chat(),
-            history: default_history(),
-            translate: String::new(),
-            screenshot: default_screenshot(),
-        }
-    }
 }
 
 impl Default for ShortcutSettings {
@@ -87,6 +57,7 @@ fn load_shortcuts(app: &AppHandle) -> ShortcutConfig {
         parse_optional(&config.new_chat),
         parse_optional(&config.history),
         parse_optional(&config.translate),
+        parse_optional(&config.screenshot),
     ];
     if parsed.iter().any(|item| item.is_err()) {
         return ShortcutConfig::default();

@@ -215,11 +215,11 @@ window.nibChat = {
 if (window.__TAURI_INTERNALS__) {
   void listen("shortcut:new-chat", startNewChat);
   void listen("shortcut:history", () => manager.open(history));
-  // 显示/隐藏窗口的快捷键：窗口从托盘弹出时回到聊天界面。
+
+  // 显示/隐藏窗口：窗口从托盘弹出时回到聊天界面。
   void listen("shortcut:chat", () => manager.closeActive());
 
   // 翻译快捷键当开关用：payload 是按下时窗口是否已可见。
-  // false 表示 Rust 刚把窗口叫醒，直接切过去；true 表示本来开着，翻译页在就收起。
   void listen("shortcut:translate", (event) => {
     if (event.payload === false) {
       manager.open(translate);
@@ -232,7 +232,7 @@ if (window.__TAURI_INTERNALS__) {
     manager.open(translate);
   });
 
-  // 双击 Ctrl 取到选中文字：开翻译页、填进去、直接翻译。
+  // 双击 Ctrl：开翻译页、填进去、直接翻译。
   void listen("translate://quick-text", async (event) => {
     const text = String(event.payload ?? "").trim();
     if (!text) return;

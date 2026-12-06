@@ -15,10 +15,27 @@ fn encode_base64(bytes: &[u8]) -> String {
 
 #[cfg(windows)]
 fn launch_snipping_tool() -> Result<(), String> {
-    std::process::Command::new("cmd")
-        .args(["/C", "start", "", "ms-screenclip:"])
-        .spawn()
-        .map_err(|error| format!("无法打开系统截图工具: {error}"))?;
+    use windows_sys::Win32::UI::Shell::ShellExecuteW;
+    use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+
+    // 直接用 ShellExecute 打开 ms-screenclip:，不经 cmd。
+    // 走 `cmd /C start` 会在 release（无控制台）里闪一个黑窗，还偶尔把 cmd 卡住。
+    let operation: Vec<u16> = "open\0".encode_utf16().collect();
+    let target: Vec<u16> = "ms-screenclip:\0".encode_utf16().collect();
+    let result = unsafe {
+        ShellExecuteW(
+            std::ptr::null_mut(),
+            operation.as_ptr(),
+            target.as_ptr(),
+            std::ptr::null(),
+            std::ptr::null(),
+            SW_SHOWNORMAL as i32,
+        )
+    };
+    // ShellExecuteW 返回值 > 32 表示成功。
+    if (result as isize) <= 32 {
+        return Err("无法打开系统截图工具".into());
+    }
     Ok(())
 }
 

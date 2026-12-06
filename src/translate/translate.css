@@ -190,6 +190,10 @@ textarea.source::placeholder {
 }
 
 .output {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  overflow-y: auto;
   color: #292929;
   font-size: 13px;
   line-height: 1.75;
