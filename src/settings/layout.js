@@ -293,6 +293,26 @@ for line in sys.stdin:
             <span class="setting-status setting-status--on">已启用</span>
           </div>
         </div>
+        <div class="memory-card" id="memory-card">
+          <div class="memory-head">
+            <div class="setting-copy">
+              <strong>内存占用</strong>
+              <span id="memory-hint">正在读取…</span>
+            </div>
+            <button class="memory-total" id="memory-refresh" type="button" title="点击刷新">
+              <span id="memory-total-value">—</span>
+              <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
+            </button>
+          </div>
+          <div class="memory-bar" id="memory-bar">
+            <span class="memory-bar-main" id="memory-bar-main"></span>
+            <span class="memory-bar-webview" id="memory-bar-webview"></span>
+          </div>
+          <div class="memory-legend">
+            <span class="memory-dot memory-dot--main"></span><span>主进程 <em id="memory-main-value">—</em></span>
+            <span class="memory-dot memory-dot--webview"></span><span>界面 <em id="memory-webview-value">—</em></span>
+          </div>
+        </div>
       </section>
       </div>
     </section>

@@ -9,6 +9,8 @@ export class SettingsView extends PanelView {
   #suspended = false;
   #autostartToggle;
   #autostartError;
+  #memoryEls = null;
+  #memoryLoading = false;
 
   constructor(options) {
     super(options);
@@ -36,6 +38,42 @@ export class SettingsView extends PanelView {
     this.#autostartError = document.querySelector("#autostart-error");
     this.#autostartToggle?.addEventListener("change", () => this.#applyAutostart());
     void this.#loadAutostart();
+
+    this.#memoryEls = {
+      total: document.querySelector("#memory-total-value"),
+      main: document.querySelector("#memory-main-value"),
+      webview: document.querySelector("#memory-webview-value"),
+      barMain: document.querySelector("#memory-bar-main"),
+      barWebview: document.querySelector("#memory-bar-webview"),
+      hint: document.querySelector("#memory-hint"),
+      refresh: document.querySelector("#memory-refresh"),
+    };
+    this.#memoryEls.refresh?.addEventListener("click", () => void this.#loadMemory());
+  }
+
+  async #loadMemory() {
+    const els = this.#memoryEls;
+    if (!els?.total || this.#memoryLoading) return;
+    this.#memoryLoading = true;
+    els.refresh?.classList.add("is-loading");
+    try {
+      const usage = await invoke("process_memory");
+      const total = Number(usage.totalMb) || 0;
+      const main = Number(usage.mainMb) || 0;
+      const webview = Number(usage.webviewMb) || 0;
+      els.total.textContent = `${formatMb(total)} MB`;
+      els.main.textContent = `${formatMb(main)} MB`;
+      els.webview.textContent = `${formatMb(webview)} MB`;
+      const denom = total > 0 ? total : 1;
+      els.barMain.style.width = `${(main / denom) * 100}%`;
+      els.barWebview.style.width = `${(webview / denom) * 100}%`;
+      els.hint.textContent = `界面 ${usage.webviewCount} 个进程 · 点击右上角刷新`;
+    } catch (error) {
+      els.hint.textContent = `读取失败：${error}`;
+    } finally {
+      this.#memoryLoading = false;
+      els.refresh?.classList.remove("is-loading");
+    }
   }
 
   async #loadAutostart() {
@@ -83,6 +121,7 @@ export class SettingsView extends PanelView {
   activate() {
     this.toggleButton.title = "返回聊天";
     super.activate();
+    void this.#loadMemory();
   }
 
   deactivate() {
@@ -116,6 +155,11 @@ export class SettingsView extends PanelView {
       console.error("Unable to toggle global shortcuts:", error),
     );
   }
+}
+
+function formatMb(value) {
+  if (!Number.isFinite(value) || value <= 0) return "0";
+  return value >= 100 ? String(Math.round(value)) : value.toFixed(1).replace(/\.0$/, "");
 }
 
 export function initSettings(manager) {

@@ -71,6 +71,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             app::window::hide_to_tray,
             app::window::show_window,
+            app::memory::process_memory,
             app::window::minimize_window,
             app::window::toggle_always_on_top,
             app::shortcuts::get_shortcuts,

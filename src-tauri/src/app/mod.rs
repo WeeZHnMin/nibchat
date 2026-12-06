@@ -1,5 +1,6 @@
 pub mod bootstrap;
 pub mod clipboard;
+pub mod memory;
 pub mod open;
 pub mod paths;
 pub mod quick_translate;

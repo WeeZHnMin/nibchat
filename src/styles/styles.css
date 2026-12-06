@@ -375,6 +375,117 @@ button {
   background: currentColor;
 }
 
+/* ---- 内存占用卡片 ---- */
+
+.memory-card {
+  margin-top: 10px;
+  padding: 14px;
+  border: 1px solid #ececec;
+  border-radius: 12px;
+  background: #fcfcfc;
+}
+
+.memory-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.memory-total {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 4px;
+  border: 0;
+  background: transparent;
+  color: #3b3b3b;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  border-radius: 6px;
+}
+
+.memory-total:hover {
+  color: #1f1f1f;
+}
+
+.memory-total svg {
+  width: 12px;
+  height: 12px;
+  color: #b0b0b0;
+}
+
+.memory-total:hover svg {
+  color: #6a6a6a;
+}
+
+.memory-total.is-loading svg {
+  animation: memory-spin 0.8s linear infinite;
+}
+
+@keyframes memory-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.memory-bar {
+  display: flex;
+  height: 6px;
+  margin-top: 12px;
+  border-radius: 4px;
+  background: #f0f0f0;
+  overflow: hidden;
+}
+
+.memory-bar span {
+  display: block;
+  height: 100%;
+  transition: width 0.5s ease;
+}
+
+.memory-bar-main {
+  background: #9db7a6;
+}
+
+.memory-bar-webview {
+  background: #a8b6d4;
+}
+
+.memory-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 4px;
+  margin-top: 9px;
+  color: #9a9a9a;
+  font-size: 10px;
+}
+
+.memory-legend em {
+  color: #6a6a6a;
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+}
+
+.memory-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+
+.memory-dot--main {
+  background: #9db7a6;
+}
+
+.memory-dot--webview {
+  background: #a8b6d4;
+  margin-left: 10px;
+}
+
 .shortcut-key {
   min-width: 112px;
   padding: 6px 9px;
@@ -1586,6 +1697,17 @@ button {
   .settings-section h2 { color: #e4e4e4; }
   .settings-section-head p { color: #7d7d7d; }
   .settings-card { border-color: #2a2b2b; background: #121313; }
+  .memory-card { border-color: #2a2b2b; background: #121313; }
+  .memory-total { color: #dcdcdc; }
+  .memory-total:hover { color: #fff; }
+  .memory-total svg { color: #5a5a5a; }
+  .memory-bar { background: #1e1f1f; }
+  .memory-bar-main { background: #5f7d6b; }
+  .memory-bar-webview { background: #68789a; }
+  .memory-legend { color: #7d7d7d; }
+  .memory-legend em { color: #b0b0b0; }
+  .memory-dot--main { background: #5f7d6b; }
+  .memory-dot--webview { background: #68789a; }
   .settings-card > .setting-row { border-bottom-color: #222323; }
   .setting-copy strong { color: #e2e2e2; }
   .setting-copy span, .setting-status { color: #7d7d7d; }
