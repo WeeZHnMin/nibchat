@@ -11,7 +11,7 @@
 [官网介绍](https://weezhnmin.github.io/nibchat/) ·
 [常见问题](https://weezhnmin.github.io/nibchat/#faq)
 
-> 安装包 8 MB。没有 Electron，没有打包浏览器内核，没有前端框架——界面是原生 JavaScript，后端是 Rust。
+> 安装包 ~10 MB。没有 Electron，没有打包浏览器内核，没有前端框架——界面是原生 JavaScript，后端是 Rust。
 
 ## 两个核心能力
 

@@ -61,7 +61,8 @@ type Client = RunningService<rmcp::service::RoleClient, ()>;
 pub struct McpManager {
     workspace: Mutex<std::path::PathBuf>,
     configs: Mutex<Vec<McpServerConfig>>,
-    clients: AsyncMutex<HashMap<String, Client>>,
+    // 存 Arc：调用时只在锁内 clone 一份句柄，锁外再 await，避免一个慢 MCP 卡住全部。
+    clients: AsyncMutex<HashMap<String, std::sync::Arc<Client>>>,
     tools: AsyncMutex<HashMap<String, Vec<McpToolInfo>>>,
     errors: Mutex<HashMap<String, String>>,
 }
@@ -235,7 +236,7 @@ impl McpManager {
         self.clients
             .lock()
             .await
-            .insert(config.name.clone(), client);
+            .insert(config.name.clone(), std::sync::Arc::new(client));
         self.tools
             .lock()
             .await
@@ -244,8 +245,13 @@ impl McpManager {
     }
 
     pub async fn refresh(&self) -> Vec<McpToolInfo> {
-        for client in self.clients.lock().await.drain() {
-            let _ = client.1.cancel().await;
+        // 先取出所有句柄，再逐个关闭。还有调用在跑时 try_unwrap 会失败，
+        // 那就直接 drop——RunningService 的 DropGuard 会取消服务。
+        let drained: Vec<_> = self.clients.lock().await.drain().map(|(_, c)| c).collect();
+        for client in drained {
+            if let Ok(service) = std::sync::Arc::try_unwrap(client) {
+                let _ = service.cancel().await;
+            }
         }
         self.tools.lock().await.clear();
         if let Ok(mut map) = self.errors.lock() { map.clear() }
@@ -293,7 +299,9 @@ impl McpManager {
 
     #[cfg(test)]
     pub fn is_builtin_tool(&self, tool: &str) -> bool {
-        builtin::tool_names().contains(&tool) || files::tool_names().contains(&tool)
+        builtin::tool_names().contains(&tool)
+            || files::tool_names().contains(&tool)
+            || crate::tools::web::tool_names().contains(&tool)
     }
 
     pub async fn call_with_media(
@@ -307,10 +315,14 @@ impl McpManager {
         if server == BUILTIN_SERVER {
             return self.call_builtin_with(app, tool, arguments, media).await;
         }
-        let clients = self.clients.lock().await;
-        let client = clients
-            .get(server)
-            .ok_or_else(|| format!("MCP 服务 {server} 未连接"))?;
+        // 只在锁内取一份句柄，锁外再 await 调用：慢 MCP 不会堵住其他服务和重连。
+        let client = {
+            let clients = self.clients.lock().await;
+            clients
+                .get(server)
+                .cloned()
+                .ok_or_else(|| format!("MCP 服务 {server} 未连接"))?
+        };
         let object = arguments
             .as_object()
             .cloned()
@@ -480,7 +492,9 @@ mod tests {
         let tools = manager.builtin_tools();
         assert_eq!(
             tools.len(),
-            builtin::tool_names().len() + files::tool_names().len()
+            builtin::tool_names().len()
+                + files::tool_names().len()
+                + crate::tools::web::tool_names().len()
         );
         manager.set_configs(vec![]);
         assert_eq!(manager.builtin_tools().len(), tools.len());
@@ -502,7 +516,9 @@ mod tests {
         assert!(builtin.connected);
         assert_eq!(
             builtin.tool_count,
-            builtin::tool_names().len() + files::tool_names().len()
+            builtin::tool_names().len()
+                + files::tool_names().len()
+                + crate::tools::web::tool_names().len()
         );
     }
 
