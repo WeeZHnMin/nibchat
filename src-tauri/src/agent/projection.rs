@@ -1,5 +1,8 @@
 use crate::agent::providers::{ChatMessage, ContentPart, ImageUrl};
 use crate::app::storage::StoredMessage as StorageMessage;
+use tauri::AppHandle;
+
+const PROMPT_FILE: &str = "system_prompt.txt";
 
 pub const SYSTEM_PROMPT: &str = "你是一个乐于助人的助手。回答简洁准确，使用 Markdown 格式。
 
@@ -25,6 +28,48 @@ delete_files 会弹窗让用户确认，用户点允许就是你获得了授权�
 用户上传的文件夹只有目录结构，没有文件内容。需要看某个文件时用 read_file 读取。";
 
 const MAX_IMAGE_BYTES: usize = 8 * 1024 * 1024;
+
+/// 系统提示词的落盘位置：配置目录下的 system_prompt.txt。
+fn prompt_path(app: &AppHandle) -> Result<std::path::PathBuf, String> {
+    crate::app::paths::config_dir(app).map(|dir| dir.join(PROMPT_FILE))
+}
+
+/// 用户自定义的提示词；没改过（文件不存在或为空）就用默认。
+pub fn system_prompt(app: &AppHandle) -> String {
+    prompt_path(app)
+        .ok()
+        .and_then(|path| std::fs::read_to_string(path).ok())
+        .map(|text| text.trim().to_string())
+        .filter(|text| !text.is_empty())
+        .unwrap_or_else(|| SYSTEM_PROMPT.to_string())
+}
+
+#[tauri::command]
+pub fn get_system_prompt(app: AppHandle) -> Result<serde_json::Value, String> {
+    Ok(serde_json::json!({
+        "prompt": system_prompt(&app),
+        "defaultPrompt": SYSTEM_PROMPT,
+    }))
+}
+
+#[tauri::command]
+pub fn set_system_prompt(app: AppHandle, prompt: String) -> Result<(), String> {
+    let path = prompt_path(&app)?;
+    let trimmed = prompt.trim();
+    if trimmed.is_empty() {
+        // 空内容视为恢复默认：删掉文件即可。
+        match std::fs::remove_file(&path) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error.to_string()),
+        }
+        return Ok(());
+    }
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|error| error.to_string())?;
+    }
+    std::fs::write(path, trimmed).map_err(|error| error.to_string())
+}
 
 fn folder_text(part: &serde_json::Value) -> String {
     let name = part
@@ -179,8 +224,14 @@ pub fn user_content(parts: &serde_json::Value) -> String {
     text
 }
 
+#[cfg(test)]
 pub fn build_messages(stored: Vec<StorageMessage>) -> Vec<ChatMessage> {
-    let mut messages = vec![ChatMessage::text("system", SYSTEM_PROMPT)];
+    build_messages_with(stored, SYSTEM_PROMPT)
+}
+
+/// 用指定系统提示词投影历史。chat 链路传用户自定义的提示词。
+pub fn build_messages_with(stored: Vec<StorageMessage>, system: &str) -> Vec<ChatMessage> {
+    let mut messages = vec![ChatMessage::text("system", system)];
     for item in stored {
         let text = if item.role == "user" {
             user_content(&item.parts)

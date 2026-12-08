@@ -618,6 +618,30 @@ button {
   cursor: pointer;
 }
 
+.system-prompt-input {
+  width: 100%;
+  min-height: 160px;
+  padding: 8px 10px;
+  border: 1px solid #ddd;
+  border-radius: 8px;
+  outline: none;
+  color: #222;
+  background: #fafafa;
+  font: inherit;
+  font-size: 11px;
+  line-height: 1.7;
+  resize: vertical;
+}
+
+.system-prompt-input:hover {
+  border-color: #c8c8c8;
+}
+
+.system-prompt-input:focus {
+  border-color: #b6b6b6;
+  background: #fff;
+}
+
 .setting-field input:hover,
 .setting-field select:hover {
   border-color: #c8c8c8;
@@ -1751,6 +1775,9 @@ button {
   .setting-field input:focus,
   .setting-field select:focus { border-color: #666; background: #242525; }
   .setting-field > label { color: #aaa; }
+  .system-prompt-input { border-color: #3b3c3c; color: #eee; background: #1f2020; }
+  .system-prompt-input:hover { border-color: #555; }
+  .system-prompt-input:focus { border-color: #666; background: #242525; }
   .preset-trigger[aria-expanded="true"] { border-color: #777; color: #eee; background: #303131; }
   .plain-button { border-color: #3b3c3c; color: #ccc; background: #242525; }
   .plain-button:hover { border-color: #777; background: #303131; }

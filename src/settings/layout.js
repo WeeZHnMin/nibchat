@@ -156,6 +156,24 @@ export function settingsViewHtml() {
 
       <section class="settings-section">
         <div class="settings-section-head">
+          <h2>系统提示词</h2>
+          <p>每次对话都会把它放在最前面发给模型。改了只影响 OpenAI 兼容协议；豆包协议把上下文存在服务端，改这里不生效。</p>
+        </div>
+        <div class="settings-card settings-card--padded">
+          <div class="setting-field">
+            <textarea id="system-prompt" class="system-prompt-input" spellcheck="false" rows="10"></textarea>
+            <span class="field-hint" id="system-prompt-hint">与默认一致</span>
+          </div>
+          <div class="settings-actions">
+            <button class="plain-button" id="system-prompt-reset" type="button">恢复默认</button>
+            <button class="primary-button" id="system-prompt-save" type="button">保存</button>
+            <span class="settings-error" id="system-prompt-error" role="status" hidden></span>
+          </div>
+        </div>
+      </section>
+
+      <section class="settings-section">
+        <div class="settings-section-head">
           <h2>文件工具</h2>
           <p>内置的文件读写工具只能访问这个目录及其子目录。上传的附件也会存在这里的 uploads/ 下。</p>
         </div>

@@ -2,6 +2,8 @@ use serde_json::{json, Value};
 
 pub const SERVER: &str = "shell";
 
+/// 提示词里列出的工具。仅用于生成清单文字与测试，权限判断以运行时工具表为准。
+#[cfg(test)]
 pub const EXPOSED: [&str; 19] = [
     "read_file",
     "list_dir",

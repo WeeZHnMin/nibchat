@@ -3,7 +3,7 @@ use crate::agent::models;
 use crate::agent::providers::{self, ChatMessage, ContentPart, ProviderConfig, StreamEvent, ToolCall};
 use crate::app::storage::Storage;
 use super::media::{QueuedImages, StreamMedia};
-use super::projection::build_messages;
+use super::projection::build_messages_with;
 use super::document::text::truncate;
 use serde::Serialize;
 use std::sync::Mutex;
@@ -147,7 +147,7 @@ pub async fn send_chat(
     if stored.is_empty() {
         return Err("会话里没有消息".into());
     }
-    let messages = build_messages(stored);
+    let messages = build_messages_with(stored, &super::projection::system_prompt(&app));
     let stream_id = uuid::Uuid::new_v4().to_string();
     {
         let state = app.state::<ActiveStreams>();

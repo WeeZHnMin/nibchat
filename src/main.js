@@ -18,6 +18,7 @@ import { createConversationRunner } from "./chat/conversation";
 import { initHistory } from "./chat/history";
 import { initMcpSettings } from "./settings/mcp-settings";
 import { initWorkspaceSettings } from "./settings/workspace-settings";
+import { initPromptSettings } from "./settings/prompt-settings";
 import { initModelSettings } from "./settings/model-settings";
 import { initDoubaoSettings } from "./settings/doubao-settings";
 import { initSettings } from "./settings/settings";
@@ -152,6 +153,7 @@ modelSettings = initModelSettings({
 initDoubaoSettings();
 initMcpSettings();
 initWorkspaceSettings();
+initPromptSettings();
 initApprovalDialog();
 initRiskBanner();
 initPermissionToggle();

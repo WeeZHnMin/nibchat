@@ -87,6 +87,8 @@ fn main() {
             app::storage::set_conversation_provider,
             app::storage::append_message,
             app::storage::load_messages,
+            agent::projection::get_system_prompt,
+            agent::projection::set_system_prompt,
             agent::models::get_model_config,
             agent::models::save_model_config,
             agent::models::clear_model_api_key,
