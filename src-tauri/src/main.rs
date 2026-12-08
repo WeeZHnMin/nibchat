@@ -40,6 +40,11 @@ fn build_main_window(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Err
 
 fn main() {
     tauri::Builder::default()
+        // 必须最先注册：重复启动时新进程直接退出，并把已有窗口唤到前台。
+        // 否则两个进程会抢全局热键、并发写 history.db / 配置文件、各挂一个托盘。
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            app::window::raise_main_window(app);
+        }))
         .manage(app::shortcuts::ShortcutSettings::default())
         .plugin(tauri_plugin_autostart::init(
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
