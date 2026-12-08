@@ -203,6 +203,7 @@ impl McpManager {
     pub fn builtin_tools(&self) -> Vec<McpToolInfo> {
         let mut all = parse_local_tools(builtin::tools());
         all.extend(parse_local_tools(files::tools()));
+        all.extend(parse_local_tools(crate::tools::web::tools()));
         all
     }
 
@@ -385,6 +386,9 @@ impl McpManager {
             })
             .await
             .map_err(|error| format!("工具执行异常：{error}"))?;
+        }
+        if crate::tools::web::tool_names().contains(&tool) {
+            return crate::tools::web::call(tool, &arguments).await;
         }
         builtin::call(tool, &arguments, &self.workspace()).await
     }

@@ -28,7 +28,7 @@
 
 ![检查豆包登录](docs/screenshots/豆包登录功能.png)
 
-### ② 任意 OpenAI 兼容接口 + 17 个本地工具
+### ② 任意 OpenAI 兼容接口 + 19 个内置工具
 
 DeepSeek、Ollama、自建网关都行，密钥只存在本机。只读工具（读文件、搜代码、解析 PDF）直接执行；写文件、删除、执行命令每次都要你确认。
 
@@ -38,6 +38,7 @@ DeepSeek、Ollama、自建网关都行，密钥只存在本机。只读工具（
 
 - **任意 OpenAI 兼容接口**：DeepSeek、Ollama、本地网关都行，密钥只存在本机
 - **工具调用**：内置 `shell` 服务，可执行 PowerShell、读写文件、搜索内容
+- **联网搜索**：内置 `web_search` / `web_fetch`，多引擎聚合、无需 API Key，也能抓网页正文
 - **MCP 协议**：可接入任意 stdio MCP 服务，也能让模型自己添加
 - **附件解析**：拖入 PDF / Excel / Word / 文本，模型按需读取
 - **翻译页**：中英双向自动判断（外文→中文、中文→英文），支持贴图、领域，独立模型配置，历史落库
@@ -136,6 +137,15 @@ pnpm tauri build    # 打包
 
 `run_command` 执行 PowerShell，`run_shell` 执行 cmd。未指定 `cwd` 时在工作目录下运行，结果末尾会回显实际执行位置。
 
+### 联网工具
+
+| 工具 | 用途 |
+| --- | --- |
+| `web_search` | 多引擎聚合搜索（Bing / DuckDuckGo / Yandex / 维基百科），无需 API Key，返回标题、链接和摘要 |
+| `web_fetch` | 抓取一个公网 URL 的正文并转成纯文本，不能访问本机或内网地址 |
+
+搜索由 [Ratatoskr](https://github.com/haszerobyte/Ratatoskr) 库完成，直接编译进程序：结果按多引擎投票合并去重，带缓存和限速，不会对单个搜索引擎狂发请求。抓取带 SSRF 防护，只放行公网地址。
+
 ### 附件处理
 
 拖入或选择文件后：
@@ -233,7 +243,8 @@ src-tauri/src/             后端
 │   └── document/          文档读取（PDF / Word / Excel / 纯文本）
 ├── feature/               独立功能：会话标题、翻译、翻译配置
 ├── app/                   Tauri 应用层：窗口、托盘、快捷键、存储、剪贴板、语音
-└── tools/mcp/             文件工具、命令工具、MCP 客户端、附件落盘
+├── tools/mcp/             文件工具、命令工具、MCP 客户端、附件落盘
+└── tools/web.rs           联网搜索与网页抓取（ratatoskr）
 ```
 
 分层是单向的：`feature` → `agent` → `app`（基础设施）→ `tools`。`app/paths.rs` 是所有路径和系统查找的唯一入口，`ui/format.js` 是所有格式化函数的唯一入口。

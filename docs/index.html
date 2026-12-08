@@ -69,6 +69,7 @@
         "featureList": [
           "接入网页版豆包，无需 API Key",
           "作为电脑上的本地 AI 智能体：读文件、搜代码、改代码、执行命令",
+          "内置联网搜索与网页抓取，无需 API Key",
           "支持任意 OpenAI 兼容接口与 MCP 工具",
           "PDF / Word / Excel 解析",
           "8 MB 轻量安装包，无内置浏览器内核",
@@ -1282,6 +1283,17 @@
             <article class="card reveal">
               <h3>
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                  <circle cx="11" cy="11" r="7" />
+                  <path d="m20 20-3.5-3.5" />
+                </svg>
+                联网搜索
+              </h3>
+              <p>内置 <code>web_search</code> 与 <code>web_fetch</code>，多引擎聚合、无需 API Key；抓网页时只放行公网地址，碰不到你的内网。</p>
+            </article>
+
+            <article class="card reveal">
+              <h3>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                   <circle cx="12" cy="12" r="3" />
                   <path d="M12 2v4M12 18v4M2 12h4M18 12h4M5 5l3 3M16 16l3 3M19 5l-3 3M8 16l-3 3" />
                 </svg>
@@ -1560,7 +1572,7 @@
 
           <div class="tool-grid">
             <div class="tool-card reveal">
-              <h4>读取工具 · 用来了解你的项目</h4>
+              <h4>读取工具 · 了解你的项目与外部信息</h4>
               <p class="hint">默认也要过你这一关；切到「全部允许」才直接执行</p>
               <ul>
                 <li><code>read_file</code><span>按行读取文本，带行号</span></li>
@@ -1573,6 +1585,8 @@
                 <li><code>render_pdf_pages</code><span>把指定页渲染成图片，扫描件也能看</span></li>
                 <li><code>read_media_files</code><span>一次读最多 8 张图片</span></li>
                 <li><code>list_tools</code><span>它自己能看到哪些工具</span></li>
+                <li><code>web_search</code><span>联网搜索，多引擎聚合，无需 API Key</span></li>
+                <li><code>web_fetch</code><span>抓网页正文，只放行公网地址</span></li>
               </ul>
             </div>
 
