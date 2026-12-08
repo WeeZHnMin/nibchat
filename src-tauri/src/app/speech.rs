@@ -1,16 +1,70 @@
-//! 用系统语音包朗读文本。
+//! 朗读文本。
 //!
-//! 不能用 WebView2 的 `speechSynthesis`（这台机器上 `getVoices()` 是空数组），
-//! 也不用 `tts` crate（它只枚举到三个中文语音，看不见 Zira）。两者都不是
-//! 「系统语音包」，只有 PowerShell 的 `System.Speech` 能看到全部。
+//! 优先用 Edge 在线神经语音（音质好），合成出 mp3 交给前端播放；联网失败或
+//! 协议失效时回退到系统 SAPI 语音（音质差但离线可用）。
 //!
-//! 用户文本走环境变量传，不拼进命令行，免得引号把脚本截断。
+//! 不用 WebView2 的 `speechSynthesis`（getVoices() 常为空），也不用 `tts` crate
+//! （枚举不到完整语音包）。
 
+use serde::Serialize;
 use tauri::AppHandle;
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SpeakResult {
+    /// "edge"：已合成音频，前端按 path 播放；"sapi"：已由系统直接朗读完。
+    pub engine: String,
+    pub path: Option<String>,
+}
+
+#[tauri::command]
+pub async fn speak_text(_app: AppHandle, text: String, lang: String) -> Result<SpeakResult, String> {
+    let content = text.trim().to_string();
+    if content.is_empty() {
+        return Ok(SpeakResult {
+            engine: "edge".into(),
+            path: None,
+        });
+    }
+
+    // 先试 Edge 在线合成。
+    let target = std::env::temp_dir().join(format!(
+        "nibchat-tts-{}.mp3",
+        uuid::Uuid::new_v4().simple()
+    ));
+    match super::edge_tts::synthesize(&content, &lang, &target).await {
+        Ok(()) => {
+            return Ok(SpeakResult {
+                engine: "edge".into(),
+                path: Some(target.to_string_lossy().to_string()),
+            });
+        }
+        Err(reason) => {
+            eprintln!("[speech] Edge 合成失败，回退系统语音：{reason}");
+            let _ = std::fs::remove_file(&target);
+        }
+    }
+
+    // 回退：系统 SAPI 语音。
+    #[cfg(windows)]
+    {
+        tauri::async_runtime::spawn_blocking(move || say_sapi(&content, &lang))
+            .await
+            .map_err(|error| error.to_string())??;
+        Ok(SpeakResult {
+            engine: "sapi".into(),
+            path: None,
+        })
+    }
+
+    #[cfg(not(windows))]
+    {
+        Err("朗读失败：在线语音不可用，当前平台也没有系统语音".into())
+    }
+}
+
 #[cfg(windows)]
-fn say(text: &str, lang: &str) -> Result<(), String> {
-    // 按语言前缀挑语音；挑不到就让系统用默认的。
+fn say_sapi(text: &str, lang: &str) -> Result<(), String> {
     let prefix = lang
         .split(['-', '_'])
         .next()
@@ -32,7 +86,6 @@ fn say(text: &str, lang: &str) -> Result<(), String> {
         .args(["-NoProfile", "-NonInteractive", "-Command", &script])
         .env("NIBCHAT_SPEAK_TEXT", text);
 
-    #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -44,27 +97,5 @@ fn say(text: &str, lang: &str) -> Result<(), String> {
         Ok(())
     } else {
         Err(format!("朗读进程返回 {status}"))
-    }
-}
-
-#[tauri::command]
-pub async fn speak_text(_app: AppHandle, text: String, lang: String) -> Result<(), String> {
-    let content = text.trim().to_string();
-    if content.is_empty() {
-        return Ok(());
-    }
-
-    #[cfg(windows)]
-    {
-        // PowerShell 启动 + 朗读都是阻塞的，放后台线程，别卡住 UI。
-        tauri::async_runtime::spawn_blocking(move || say(&content, &lang))
-            .await
-            .map_err(|error| error.to_string())?
-    }
-
-    #[cfg(not(windows))]
-    {
-        let _ = lang;
-        Err("当前平台还没有接系统语音".into())
     }
 }

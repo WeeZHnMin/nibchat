@@ -17,6 +17,8 @@ tauri-plugin-opener = "2"
 tauri-plugin-single-instance = "2"
 # 联网搜索/抓网页。底层 wreq 用 BoringSSL 做 TLS 指纹，编译需要 cmake/nasm/libclang。
 ratatoskr-web = "0.4"
+# Edge 在线语音合成的 WebSocket 客户端（rustls，不引入 OpenSSL）。
+tokio-tungstenite = { version = "0.24", features = ["rustls-tls-webpki-roots"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 rusqlite = { version = "0.32", features = ["bundled"] }

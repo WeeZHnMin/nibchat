@@ -1,5 +1,5 @@
 import "./translate.css";
-import { invoke } from "@tauri-apps/api/core";
+import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { PanelView } from "../app/views";
 import { copyText } from "../ui/clipboard";
 import { showContextMenu } from "../ui/context-menu";
@@ -14,6 +14,8 @@ export class TranslateView extends PanelView {
   /// 待翻译的图片，存 data URL。一次最多 4 张，再多模型也吃不下。
   #images = [];
   #engineConfig = null;
+  /// 朗读用的播放器，同一时间只留一个。
+  #audio = null;
   /// 由 main.js 接上：打开独立的翻译历史页。
   onOpenHistory = null;
 
@@ -72,6 +74,14 @@ export class TranslateView extends PanelView {
     await this.#addImages([file]);
     this.#refresh();
     await this.#translate();
+  }
+
+  /// 播放 Rust 合成好的本地 mp3（Edge 语音）。同一时间只保留一个播放器。
+  #playAudio(path) {
+    this.#audio?.pause();
+    const audio = new Audio(convertFileSrc(path));
+    this.#audio = audio;
+    audio.play().catch((error) => console.error("播放失败:", error));
   }
 
   /// 每次进来都问一次：用户可能在设置里换了协议或模型。
@@ -503,14 +513,19 @@ export class TranslateView extends PanelView {
       void copyText(dom.output.innerText),
     );
 
-    // WebView2 的 speechSynthesis 在这台机器上 getVoices() 是空的，
-    // 所以朗读走 Rust 侧的 SAPI（用系统语音包）。
-    this.element.querySelector("#speak").addEventListener("click", () => {
+    // 优先用 Edge 在线神经语音：Rust 合成出 mp3，这里用 <audio> 播放；
+    // 联网失败时 Rust 已回退系统语音并直接朗读，返回的 path 为空。
+    this.element.querySelector("#speak").addEventListener("click", async () => {
       const text = dom.output.innerText.trim();
       if (!text) return;
-      void invoke("speak_text", { text, lang: this.#state.target }).catch((error) =>
-        console.error("朗读失败:", error),
-      );
+      try {
+        const result = await invoke("speak_text", { text, lang: this.#state.target });
+        if (result?.path) {
+          this.#playAudio(result.path);
+        }
+      } catch (error) {
+        console.error("朗读失败:", error);
+      }
     });
 
     this.element.querySelector("#redo").addEventListener("click", () => void this.#translate());
