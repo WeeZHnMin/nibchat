@@ -2,7 +2,7 @@ use serde_json::{json, Value};
 
 pub const SERVER: &str = "shell";
 
-pub const EXPOSED: [&str; 17] = [
+pub const EXPOSED: [&str; 19] = [
     "read_file",
     "list_dir",
     "search",
@@ -22,6 +22,8 @@ pub const EXPOSED: [&str; 17] = [
     "render_pdf_pages",
     "add_mcp_server",
     "remove_mcp_server",
+    "web_search",
+    "web_fetch",
 ];
 
 pub const MAX_TOTAL_RESULT_CHARS: usize = 60_000;
@@ -65,6 +67,8 @@ pub fn manifest() -> String {
 - run_shell(command, cwd?)          @@RUN_SHELL@@，30 秒超时
 - add_mcp_server(name, command, args?, env?)  添加一个外部 MCP 工具服务
 - remove_mcp_server(name)           移除一个外部 MCP 工具服务
+- web_search(query, limit?)         联网搜索网页，多引擎聚合，无需 API Key
+- web_fetch(url)                    抓取一个公网网页的正文（不能访问本机/内网）
 
 关于确认弹窗：问不问由用户的权限设置决定，你不需要事先判断哪个工具"安全"。
 「全部允许」下所有工具都直接执行；其他模式下，每个工具第一次调用会先让用户确认一次。
