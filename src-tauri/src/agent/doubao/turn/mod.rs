@@ -843,22 +843,23 @@ where
             }
         };
 
-        // 内置工具（shell）按白名单放行；外部 MCP 工具以「当前实际提供的工具」为准，
-        // 这样豆包和 OpenAI 链路能用同一批工具。
-        let allowed = (intent.server == tools::SERVER
-            && tools::EXPOSED.contains(&intent.name.as_str()))
-            || available
-                .iter()
-                .any(|(server, name)| server == &intent.server && name == &intent.name);
+        // 以「当前实际提供的工具」为准，和 OpenAI 链路同源，不再维护第二份白名单。
+        let allowed = available
+            .iter()
+            .any(|(server, name)| server == &intent.server && name == &intent.name);
 
         if !allowed {
             outcome.failed += 1;
+            let names: Vec<String> = available
+                .iter()
+                .map(|(server, name)| format!("{server}__{name}"))
+                .collect();
             outcome.results.push((
                 format!("{}__{}", intent.server, intent.name),
                 format!(
-                    "这个工具在当前链路不可用：{}。内置可用的是 {}；外部 MCP 工具以 list_tools 的结果为准。",
+                    "这个工具在当前链路不可用：{}。当前可用的是 {}。",
                     intent.name,
-                    tools::EXPOSED.join(" / ")
+                    names.join(" / ")
                 ),
             ));
             continue;
@@ -1373,6 +1374,14 @@ mod tests {
         )
     }
 
+    /// 内置工具在运行时的可用清单：shell 服务下的全部内置工具。
+    fn builtin_available() -> Vec<(String, String)> {
+        tools::EXPOSED
+            .iter()
+            .map(|name| (tools::SERVER.to_string(), name.to_string()))
+            .collect()
+    }
+
     /// 用户点了停止之后，已经收到但还没开跑的工具一个都不许执行。
     #[test]
     fn cancellation_before_execution_runs_nothing() {
@@ -1404,7 +1413,7 @@ mod tests {
 
         let outcome = tauri::async_runtime::block_on(run_blocks(
             &blocks,
-            &[],
+            &builtin_available(),
             &|| started.load(std::sync::atomic::Ordering::SeqCst) == 0,
             |_id, intent| {
                 started.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
@@ -1425,7 +1434,7 @@ mod tests {
 
         let outcome = tauri::async_runtime::block_on(run_blocks(
             &blocks,
-            &[],
+            &builtin_available(),
             &|| true,
             |_id, intent| {
                 let name = intent.name.clone();
@@ -1458,7 +1467,7 @@ mod tests {
 
         let outcome = tauri::async_runtime::block_on(run_blocks(
             &blocks,
-            &[],
+            &builtin_available(),
             &|| true,
             |_id, _intent| {
                 ran += 1;
@@ -1484,7 +1493,7 @@ mod tests {
 
         let outcome = tauri::async_runtime::block_on(run_blocks(
             &blocks,
-            &[],
+            &builtin_available(),
             &|| true,
             |_id, intent| {
                 ran.push(intent.name.clone());
