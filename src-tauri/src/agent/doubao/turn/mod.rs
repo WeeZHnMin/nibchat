@@ -733,7 +733,7 @@ async fn execute_tool(app: &AppHandle, stream_id: &str, intent: &Intent) -> (Str
                     &intent.server,
                     &intent.name,
                     intent.args.clone(),
-                    Some(&media),
+                    Some(std::sync::Arc::new(media)),
                 )
                 .await;
             match result {

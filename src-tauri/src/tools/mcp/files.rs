@@ -1,5 +1,6 @@
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use crate::app::paths::resolve;
 
@@ -694,6 +695,8 @@ pub trait MediaSink: Send + Sync {
     fn attach_image(&self, path: &str) -> Result<(), String>;
 }
 
+type MediaHandle = Arc<dyn MediaSink>;
+
 #[cfg(test)]
 pub fn call(root: &Path, tool: &str, args: &Value) -> Result<String, String> {
     call_with(root, tool, args, None)
@@ -703,7 +706,7 @@ pub fn call_with(
     root: &Path,
     tool: &str,
     args: &Value,
-    media: Option<&(dyn MediaSink + 'static)>,
+    media: Option<Arc<dyn MediaSink>>,
 ) -> Result<String, String> {
     match tool {
         "read_file" => read_file(root, args),
@@ -756,7 +759,7 @@ fn extract_pdf_images(root: &Path, args: &Value) -> Result<String, String> {
 fn render_pdf_pages(
     root: &Path,
     args: &Value,
-    media: Option<&(dyn MediaSink + 'static)>,
+    media: Option<MediaHandle>,
 ) -> Result<String, String> {
     let Some(sink) = media else {
         return Err("当前环境不支持把图片加载到对话".into());
@@ -823,7 +826,7 @@ const MAX_MEDIA_PER_CALL: usize = 8;
 fn read_media_files(
     root: &Path,
     args: &Value,
-    media: Option<&(dyn MediaSink + 'static)>,
+    media: Option<MediaHandle>,
 ) -> Result<String, String> {
     let paths: Vec<String> = args
         .get("paths")
@@ -853,7 +856,7 @@ fn read_media_files(
     let mut loaded: Vec<String> = Vec::new();
     let mut failed: Vec<String> = Vec::new();
     for path in &paths {
-        match load_one_image(root, path, sink) {
+        match load_one_image(root, path, &*sink) {
             Ok((width, height)) => loaded.push(format!("- {path}（{width}x{height}）")),
             Err(error) => failed.push(format!("- {path}：{error}")),
         }
@@ -1073,12 +1076,12 @@ mod tests {
             .save(root.join("a.png"))
             .unwrap();
 
-        let sink = RecordingSink(Default::default());
+        let sink = std::sync::Arc::new(RecordingSink(Default::default()));
         let out = call_with(
             &root,
             "read_media_files",
             &json!({ "paths": ["a.png"] }),
-            Some(&sink),
+            Some(sink.clone()),
         );
         assert!(out.is_ok(), "{out:?}");
         assert_eq!(sink.0.lock().unwrap().as_slice(), ["a.png"]);
@@ -1095,12 +1098,12 @@ mod tests {
                 .unwrap();
         }
 
-        let sink = RecordingSink(Default::default());
+        let sink = std::sync::Arc::new(RecordingSink(Default::default()));
         let out = call_with(
             &root,
             "read_media_files",
             &json!({ "paths": ["a.png", "b.png", "c.png"] }),
-            Some(&sink),
+            Some(sink.clone()),
         )
         .unwrap();
 
@@ -1119,12 +1122,12 @@ mod tests {
             .unwrap();
         std::fs::write(root.join("bad.txt"), b"x").unwrap();
 
-        let sink = RecordingSink(Default::default());
+        let sink = std::sync::Arc::new(RecordingSink(Default::default()));
         let out = call_with(
             &root,
             "read_media_files",
             &json!({ "paths": ["ok.png", "bad.txt", "missing.png"] }),
-            Some(&sink),
+            Some(sink.clone()),
         )
         .unwrap();
 
@@ -1139,9 +1142,10 @@ mod tests {
     #[test]
     fn read_media_files_refuses_empty_paths() {
         let root = temp_root("media-empty");
-        let sink = RecordingSink(Default::default());
+        let sink = std::sync::Arc::new(RecordingSink(Default::default()));
         let error =
-            call_with(&root, "read_media_files", &json!({ "paths": [] }), Some(&sink)).unwrap_err();
+            call_with(&root, "read_media_files", &json!({ "paths": [] }), Some(sink.clone()))
+                .unwrap_err();
         assert!(error.contains("paths"), "{error}");
         let _ = std::fs::remove_dir_all(&root);
     }

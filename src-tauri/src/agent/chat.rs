@@ -296,7 +296,13 @@ async fn run_turn(
                 Ok(()) => {
                     let media = StreamMedia::new(app.clone(), stream_id.clone());
                     app.state::<McpManager>()
-                        .call_with_media(&app, server, tool, arguments, Some(&media))
+                        .call_with_media(
+                            &app,
+                            server,
+                            tool,
+                            arguments,
+                            Some(std::sync::Arc::new(media)),
+                        )
                         .await
                 }
                 Err(message) => Err(message),

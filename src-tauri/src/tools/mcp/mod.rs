@@ -301,7 +301,7 @@ impl McpManager {
         server: &str,
         tool: &str,
         arguments: Value,
-        media: Option<&(dyn files::MediaSink + 'static)>,
+        media: Option<std::sync::Arc<dyn files::MediaSink>>,
     ) -> Result<String, String> {
         if server == BUILTIN_SERVER {
             return self.call_builtin_with(app, tool, arguments, media).await;
@@ -329,7 +329,7 @@ impl McpManager {
         app: &tauri::AppHandle,
         tool: &str,
         arguments: Value,
-        media: Option<&(dyn files::MediaSink + 'static)>,
+        media: Option<std::sync::Arc<dyn files::MediaSink>>,
     ) -> Result<String, String> {
         if tool == builtin::list_tools_tool() {
             let tools = self.tools().await;
@@ -376,8 +376,15 @@ impl McpManager {
             return commands::uninstall_server(app, name).await;
         }
         if files::tool_names().contains(&tool) {
+            // 这些工具是同步阻塞的（读盘、解析 PDF/Excel），放 spawn_blocking 里跑，
+            // 否则会卡住 tokio worker 线程，连累其它会话和事件处理。
             let root = self.workspace();
-            return files::call_with(&root, tool, &arguments, media);
+            let tool = tool.to_string();
+            return tokio::task::spawn_blocking(move || {
+                files::call_with(&root, &tool, &arguments, media)
+            })
+            .await
+            .map_err(|error| format!("工具执行异常：{error}"))?;
         }
         builtin::call(tool, &arguments, &self.workspace()).await
     }
