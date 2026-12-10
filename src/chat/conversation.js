@@ -302,7 +302,6 @@ export function createConversationRunner({
   }
 
   async function queueDuringStream(message, rendered) {
-    if (history.providerOf().protocol === "doubao") return false;
     const entry = current();
     if (!entry || !isTauri()) return false;
     const text = (message.parts ?? [])
@@ -316,6 +315,8 @@ export function createConversationRunner({
 
       entry.stream?.split?.();
       entry.interleaved.push({ message, rendered });
+      // 消息已经进了后端队列，等哪一轮开头被取走；先把"待送达"去掉一半的歧义。
+      rendered?.markQueued?.();
       return true;
     } catch (error) {
       console.error("Unable to queue message:", error);

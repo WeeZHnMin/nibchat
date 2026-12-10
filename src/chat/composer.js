@@ -318,16 +318,19 @@ export function initComposer({
     input.focus();
   }
 
-  /// 截图时是否把 NibChat 自己排除出画面。存后端配置，勾选状态也跟着它走。
+  /// 截图只实现了 Windows。不支持时把入口藏起来，而不是让人点了报错。
+  let captureSupported = null;
   let captureExcludeMain = null;
-  async function loadCaptureExcludeMain() {
-    if (captureExcludeMain !== null) return captureExcludeMain;
+  async function loadCaptureConfig() {
+    if (captureSupported !== null) return;
     try {
-      captureExcludeMain = Boolean((await invoke("get_capture_config"))?.excludeMain);
+      const config = await invoke("get_capture_config");
+      captureSupported = Boolean(config?.supported);
+      captureExcludeMain = Boolean(config?.excludeMain);
     } catch {
+      captureSupported = false;
       captureExcludeMain = true;
     }
-    return captureExcludeMain;
   }
 
   async function setCaptureExcludeMain(value) {
@@ -350,8 +353,8 @@ export function initComposer({
   async function openMenu() {
     const rect = attachButton.getBoundingClientRect();
     attachButton.setAttribute("aria-expanded", "true");
-    const excludeMain = await loadCaptureExcludeMain();
-    showContextMenu(rect.left, rect.top - 8, [
+    await loadCaptureConfig();
+    const items = [
       {
         label: "上传文件或图片",
         action: () => {
@@ -366,19 +369,24 @@ export function initComposer({
           void pickFolder();
         },
       },
-      { separator: true },
-      {
-        label: "截图",
-        action: () => {
-          attachButton.setAttribute("aria-expanded", "false");
-          void takeScreenshot();
+    ];
+    if (captureSupported) {
+      items.push(
+        { separator: true },
+        {
+          label: "截图",
+          action: () => {
+            attachButton.setAttribute("aria-expanded", "false");
+            void takeScreenshot();
+          },
+          checkbox: true,
+          checked: captureExcludeMain,
+          checkboxLabel: "截图时排除 NibChat 窗口",
+          onCheck: (next) => setCaptureExcludeMain(next),
         },
-        checkbox: true,
-        checked: excludeMain,
-        checkboxLabel: "截图时排除 NibChat 窗口",
-        onCheck: (next) => setCaptureExcludeMain(next),
-      },
-    ], { placement: "above" });
+      );
+    }
+    showContextMenu(rect.left, rect.top - 8, items, { placement: "above" });
     window.addEventListener(
       "pointerdown",
       () => attachButton.setAttribute("aria-expanded", "false"),

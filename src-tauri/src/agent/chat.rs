@@ -405,7 +405,7 @@ fn attach_queued_images(
     Ok(())
 }
 
-fn drain_queued_input(
+pub(crate) fn drain_queued_input(
     app: &AppHandle,
     stream_id: &str,
     messages: &mut Vec<ChatMessage>,
@@ -425,6 +425,31 @@ fn drain_queued_input(
         messages.push(ChatMessage::text("user", text));
     }
     true
+}
+
+/// 豆包链路用：取出排队消息，通知前端已送达，返回拼好的文本。
+pub(crate) fn take_queued_text(app: &AppHandle, stream_id: &str) -> Option<String> {
+    let queued = app.state::<QueuedInput>().take(stream_id);
+    if queued.is_empty() {
+        return None;
+    }
+    let mut joined = String::new();
+    for text in queued {
+        let _ = app.emit(
+            "chat://input-accepted",
+            InputAcceptedPayload {
+                stream_id: stream_id.to_string(),
+                text: text.clone(),
+            },
+        );
+        if !joined.is_empty() {
+            joined.push_str("
+
+");
+        }
+        joined.push_str(&text);
+    }
+    Some(joined)
 }
 
 async fn answer_late_input(

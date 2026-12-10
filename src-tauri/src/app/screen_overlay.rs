@@ -29,9 +29,27 @@ static EXCLUDED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::
 #[serde(rename_all = "camelCase", default)]
 pub struct CaptureConfig {
     pub exclude_main: bool,
+    /// 当前平台是否支持截图。前端据此隐藏入口，而不是让人点了报错。
+    pub supported: bool,
 }
 
 impl Default for CaptureConfig {
+    fn default() -> Self {
+        Self {
+            exclude_main: true,
+            supported: cfg!(windows),
+        }
+    }
+}
+
+/// 写盘只落 exclude_main，supported 是运行期算出来的。
+#[derive(serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "camelCase", default)]
+struct StoredCaptureConfig {
+    exclude_main: bool,
+}
+
+impl Default for StoredCaptureConfig {
     fn default() -> Self {
         Self { exclude_main: true }
     }
@@ -42,10 +60,14 @@ fn config_path(app: &AppHandle) -> Result<PathBuf, String> {
 }
 
 fn load(app: &AppHandle) -> CaptureConfig {
-    config_path(app)
+    let stored = config_path(app)
         .ok()
-        .and_then(|path| crate::app::paths::read_json(&path))
-        .unwrap_or_default()
+        .and_then(|path| crate::app::paths::read_json::<StoredCaptureConfig>(&path))
+        .unwrap_or_default();
+    CaptureConfig {
+        exclude_main: stored.exclude_main,
+        supported: cfg!(windows),
+    }
 }
 
 #[tauri::command]
@@ -59,7 +81,10 @@ pub fn set_capture_config(app: AppHandle, config: CaptureConfig) -> Result<(), S
     if let Some(directory) = path.parent() {
         std::fs::create_dir_all(directory).map_err(|error| error.to_string())?;
     }
-    let bytes = serde_json::to_vec_pretty(&config).map_err(|error| error.to_string())?;
+    let stored = StoredCaptureConfig {
+        exclude_main: config.exclude_main,
+    };
+    let bytes = serde_json::to_vec_pretty(&stored).map_err(|error| error.to_string())?;
     std::fs::write(path, bytes).map_err(|error| error.to_string())
 }
 

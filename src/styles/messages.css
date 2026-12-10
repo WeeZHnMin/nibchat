@@ -568,6 +568,15 @@
   font-size: 10px;
 }
 
+/* 已进队列，等模型下一轮开头取走。和"还没送到"要区分开。 */
+.message--queued .message-content::after {
+  content: "已排队，模型下一步会看到";
+  display: block;
+  margin-top: 6px;
+  color: #8b8b8b;
+  font-size: 10px;
+}
+
 .message--undelivered .message-content::after {
   content: "未送达，点击感叹号重新发送";
   display: block;

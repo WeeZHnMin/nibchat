@@ -103,6 +103,12 @@ fn entries(config: &ShortcutConfig) -> [(&'static str, &String); 5] {
     ]
 }
 
+/// 当前平台是否支持这个动作。截图只在 Windows 上实现，
+/// 其它平台跳过注册，免得用户按下才看到报错。
+fn supports(action: &str) -> bool {
+    action != "screenshot" || cfg!(windows)
+}
+
 fn register_all(
     app: &AppHandle,
     config: &ShortcutConfig,
@@ -111,7 +117,7 @@ fn register_all(
     let mut registered = Vec::new();
     let mut failures = Vec::new();
     for (action, accelerator) in entries(config) {
-        if is_local(action) {
+        if is_local(action) || !supports(action) {
             continue;
         }
         // 空串 = 用户按 ESC 清空了这一项，不该当成「注册失败」。
@@ -219,7 +225,7 @@ pub fn set_shortcuts_suspended(
     let shortcuts = app.global_shortcut();
     let config = state.config.lock().map_err(|error| error.to_string())?.clone();
     for (action, accelerator) in entries(&config) {
-        if is_local(action) {
+        if is_local(action) || !supports(action) {
             continue;
         }
         let Ok(shortcut) = accelerator.parse::<Shortcut>() else {
@@ -289,7 +295,7 @@ pub fn update_shortcut(
     let actions = ["toggle", "newChat", "history", "translate", "screenshot"];
     for (action, shortcut) in actions.iter().zip(previous_shortcuts.iter()) {
         if let Some(shortcut) = shortcut {
-            if is_local(action) {
+            if is_local(action) || !supports(action) {
                 continue;
             }
             shortcuts
@@ -299,7 +305,7 @@ pub fn update_shortcut(
     }
     let rollback = || {
         for (action, shortcut) in actions.iter().zip(next_shortcuts.iter()) {
-            if is_local(action) {
+            if is_local(action) || !supports(action) {
                 continue;
             }
             if let Some(shortcut) = shortcut {
@@ -307,7 +313,7 @@ pub fn update_shortcut(
             }
         }
         for (action, shortcut) in actions.iter().zip(previous_shortcuts.iter()) {
-            if is_local(action) {
+            if is_local(action) || !supports(action) {
                 continue;
             }
             if let Some(shortcut) = shortcut {
@@ -316,7 +322,7 @@ pub fn update_shortcut(
         }
     };
     for (action, shortcut) in actions.iter().zip(next_shortcuts.iter()) {
-        if is_local(action) {
+        if is_local(action) || !supports(action) {
             continue;
         }
         if let Some(shortcut) = shortcut {

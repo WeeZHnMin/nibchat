@@ -114,7 +114,12 @@ export function appendMessage(message, { onResend, pending = false, detached = f
     content,
 
     markAccepted() {
-      element.classList.remove("message--pending");
+      element.classList.remove("message--pending", "message--queued");
+    },
+
+    /// 已进入后端队列，等模型下一轮读取。
+    markQueued() {
+      element.classList.add("message--queued");
     },
 
     markUndelivered(onResend) {

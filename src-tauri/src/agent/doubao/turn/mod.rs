@@ -296,6 +296,18 @@ async fn run(request: TurnRequest) -> Result<(), String> {
             return Ok(());
         }
 
+        // 用户在模型干活期间又说了话：下一轮开头把它拼进 prompt。
+        // 豆包没有 OpenAI 那样的 messages 数组，只能走追加式指令。
+        if let Some(extra) = crate::agent::chat::take_queued_text(&app, &stream_id) {
+            prompt = format!(
+                "{prompt}
+
+【用户在等待期间又补充了一句】
+{extra}
+                 （请把它和上面的任务合在一起处理，不要当成新会话。）"
+            );
+        }
+
         // 轮次多了只做软提醒，不强制停。
         if matches!(round, 30 | 60 | 120 | 200) {
             emit_delta(

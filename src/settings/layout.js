@@ -5,11 +5,11 @@ const shortcutRows = [
   ["newChat", "新建对话", "仅在 NibChat 窗口聚焦时生效", "未设置"],
   ["history", "查看历史会话", "仅在 NibChat 窗口聚焦时生效", "未设置"],
   ["translate", "打开翻译", "弹出窗口并切到翻译界面", "未设置"],
-  ["screenshot", "截图翻译", "调系统截图，截到的图直接送进翻译页", "未设置"],
+  ["screenshot", "截图翻译", "截屏后直接送进翻译页（仅 Windows）", "未设置"],
 ]
   .map(
     ([action, title, hint, accelerator]) => `
-      <div class="setting-row">
+      <div class="setting-row" data-action="${action}">
         <div class="setting-copy">
           <strong>${title}</strong>
           <span>${hint}</span>

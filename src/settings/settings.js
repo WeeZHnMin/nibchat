@@ -27,6 +27,16 @@ export class SettingsView extends PanelView {
     });
     this.toggleButton.addEventListener("click", () => this.manager.toggle(this));
     document.querySelector("#settings-back").addEventListener("click", () => this.manager.close(this));
+    // 截图只在 Windows 上实现：其它平台把这一行藏起来。
+    void invoke("get_capture_config")
+      .then((config) => {
+        if (config?.supported) return;
+        document
+          .querySelectorAll('.setting-row[data-action="screenshot"]')
+          .forEach((row) => row.remove());
+      })
+      .catch(() => {});
+
     void invoke("get_shortcuts")
       .then((saved) => this.#group.apply(saved))
       .catch((error) => {
