@@ -13,36 +13,6 @@ fn encode_base64(bytes: &[u8]) -> String {
     base64::engine::general_purpose::STANDARD.encode(bytes)
 }
 
-#[cfg(windows)]
-fn launch_snipping_tool() -> Result<(), String> {
-    use windows_sys::Win32::UI::Shell::ShellExecuteW;
-    use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
-
-    // 直接用 ShellExecute 打开 ms-screenclip:，不经 cmd。
-    // 走 `cmd /C start` 会在 release（无控制台）里闪一个黑窗，还偶尔把 cmd 卡住。
-    let operation: Vec<u16> = "open\0".encode_utf16().collect();
-    let target: Vec<u16> = "ms-screenclip:\0".encode_utf16().collect();
-    let result = unsafe {
-        ShellExecuteW(
-            std::ptr::null_mut(),
-            operation.as_ptr(),
-            target.as_ptr(),
-            std::ptr::null(),
-            std::ptr::null(),
-            SW_SHOWNORMAL as i32,
-        )
-    };
-    // ShellExecuteW 返回值 > 32 表示成功。
-    if (result as isize) <= 32 {
-        return Err("无法打开系统截图工具".into());
-    }
-    Ok(())
-}
-
-#[cfg(not(windows))]
-fn launch_snipping_tool() -> Result<(), String> {
-    Err("当前平台还不支持截图，请把图片拖进窗口或粘贴".into())
-}
 
 /// 读剪贴板里的纯文本。没有文本就返回空串。
 ///
@@ -246,100 +216,9 @@ fn write_clipboard(image: &image::RgbaImage) -> Result<(), String> {
     Ok(())
 }
 
-#[tauri::command]
-pub async fn capture_with_snipping_tool() -> Result<ClipboardImage, String> {
-    let baseline = clipboard_sequence();
-    launch_snipping_tool()?;
-
-    let mut seen_overlay = false;
-    let mut gone_checks = 0;
-
-    for tick in 0..900 {
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-
-        if clipboard_sequence() != baseline {
-            let image = read_clipboard()?;
-            return Ok(ClipboardImage {
-                width: image.width(),
-                height: image.height(),
-                pixels: encode_base64(image.as_raw()),
-            });
-        }
-
-        if tick % 10 != 0 {
-            continue;
-        }
-
-        if overlay_present() {
-            seen_overlay = true;
-            gone_checks = 0;
-            continue;
-        }
-
-        if !seen_overlay {
-            gone_checks += 1;
-            if gone_checks >= 12 {
-                return Err("截图工具未能启动，请重试".into());
-            }
-            continue;
-        }
-
-        gone_checks += 1;
-        if gone_checks >= 2 {
-            return Err("已取消截图".into());
-        }
-    }
-    Err("截图超时（45 秒）".into())
-}
-
 #[cfg(not(windows))]
 fn write_clipboard(_image: &image::RgbaImage) -> Result<(), String> {
     Err("当前平台还不支持把图片写入剪贴板".into())
-}
-
-#[cfg(windows)]
-fn overlay_present() -> bool {    use windows_sys::core::BOOL;
-    use windows_sys::Win32::Foundation::{HWND, LPARAM, TRUE};
-    use windows_sys::Win32::UI::WindowsAndMessaging::{
-        EnumWindows, GetWindowTextLengthW, GetWindowTextW, IsWindowVisible,
-    };
-
-    struct Search {
-        found: bool,
-    }
-
-    unsafe extern "system" fn callback(hwnd: HWND, lparam: LPARAM) -> BOOL {
-        let search = &mut *(lparam as *mut Search);
-        if IsWindowVisible(hwnd) == 0 {
-            return TRUE;
-        }
-        let length = GetWindowTextLengthW(hwnd);
-        if length <= 0 {
-            return TRUE;
-        }
-        let mut buffer = vec![0u16; (length + 1) as usize];
-        let written = GetWindowTextW(hwnd, buffer.as_mut_ptr(), buffer.len() as i32);
-        if written <= 0 {
-            return TRUE;
-        }
-        let title = String::from_utf16_lossy(&buffer[..written as usize]);
-        if title.contains("Snipping Tool") || title.contains("截图") {
-            search.found = true;
-            return 0;
-        }
-        TRUE
-    }
-
-    let mut search = Search { found: false };
-    unsafe {
-        EnumWindows(Some(callback), &mut search as *mut _ as LPARAM);
-    }
-    search.found
-}
-
-#[cfg(not(windows))]
-fn overlay_present() -> bool {
-    false
 }
 
 #[cfg(windows)]

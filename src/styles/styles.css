@@ -1341,6 +1341,39 @@ button {
   flex: 1;
 }
 
+.context-menu-row:has(> .context-menu-check) > .context-menu-item {
+  padding-right: 8px;
+}
+
+.context-menu-check {
+  display: flex;
+  width: 22px;
+  height: 22px;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  margin-right: 4px;
+  padding: 0;
+  border: 1px solid #d8dade;
+  border-radius: 5px;
+  color: transparent;
+  background: transparent;
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+  transition: color 120ms ease, border-color 120ms ease, background-color 120ms ease;
+}
+
+.context-menu-check:hover {
+  border-color: #b9bcc2;
+}
+
+.context-menu-check.is-checked {
+  border-color: #2b7de9;
+  color: #2b7de9;
+  background: rgba(43, 125, 233, 0.08);
+}
+
 .context-menu-remove {
   display: flex;
   width: 22px;
@@ -1760,6 +1793,9 @@ button {
   .context-menu-item:hover { background: #2a2b2b; }
   .context-menu-item:active { background: #343535; }
   .context-menu-item.is-checked::before { color: #6aa8f5; }
+  .context-menu-check { border-color: #3b3c3c; }
+  .context-menu-check:hover { border-color: #4d4e4e; }
+  .context-menu-check.is-checked { border-color: #6aa8f5; color: #6aa8f5; background: rgba(106, 168, 245, 0.12); }
   .context-menu-item.is-danger { color: #e08585; }
   .context-menu-item.is-danger:hover { background: #2d1c1c; }
   .context-menu-item:disabled { color: #777; }

@@ -24,7 +24,7 @@ import { initDoubaoSettings } from "./settings/doubao-settings";
 import { initSettings } from "./settings/settings";
 import { initTranslate } from "./translate/view";
 import { initTranslateHistory } from "./translate/history-view";
-import { captureWithSnippingTool } from "./chat/clipboard-image";
+import { captureScreenshot } from "./chat/clipboard-image";
 import { renderShell } from "./app/shell";
 import { ChatView, ViewManager } from "./app/views";
 import { initWindowControls } from "./app/window-controls";
@@ -256,17 +256,12 @@ if (window.__TAURI_INTERNALS__) {
     await translate.quickTranslateText(text);
   });
 
-  // 截图翻译：先截图（不弹窗，免得挡住要截的内容），截完才弹窗并翻译；Esc 取消则作罢。
+  // 截图翻译：快捷键进来时 NibChat 本来就在后台，不用把它排除出画面。
   void listen("shortcut:screenshot", async () => {
+    const file = await captureScreenshot(false);
+    if (!file) return;
     manager.open(translate);
-    try {
-      const file = await captureWithSnippingTool();
-      await invoke("show_window").catch(() => {});
-      await translate.quickTranslateImage(file);
-    } catch (error) {
-      const message = String(error);
-      if (!message.includes("取消")) console.warn("截图翻译失败:", message);
-    }
+    await translate.quickTranslateImage(file);
   });
 }
 

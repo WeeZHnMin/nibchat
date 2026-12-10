@@ -61,7 +61,8 @@ export function showContextMenu(x, y, items, { placement = "auto", searchable = 
       button.className = "context-menu-item";
       button.setAttribute("role", "menuitem");
       button.textContent = item.label;
-      if (item.checked) {
+      // 带勾选框的那行不画行内勾选标记，勾选状态由右边的方框表达。
+      if (item.checked && !item.checkbox) {
         button.classList.add("is-checked");
         button.setAttribute("aria-checked", "true");
       }
@@ -73,6 +74,30 @@ export function showContextMenu(x, y, items, { placement = "auto", searchable = 
         void item.action?.();
       });
 
+      if (item.checkbox) {
+        const row = document.createElement("div");
+        row.className = "context-menu-row";
+        const toggle = document.createElement("button");
+        toggle.type = "button";
+        toggle.className = "context-menu-check";
+        toggle.setAttribute("role", "menuitemcheckbox");
+        toggle.setAttribute("aria-checked", String(Boolean(item.checked)));
+        toggle.setAttribute("aria-label", item.checkboxLabel ?? item.label);
+        toggle.title = item.checkboxLabel ?? item.label;
+        toggle.textContent = item.checked ? "✓" : "";
+        if (item.checked) toggle.classList.add("is-checked");
+        toggle.addEventListener("click", async (event) => {
+          event.stopPropagation();
+          const next = !toggle.classList.contains("is-checked");
+          toggle.classList.toggle("is-checked", next);
+          toggle.textContent = next ? "✓" : "";
+          toggle.setAttribute("aria-checked", String(next));
+          await item.onCheck?.(next);
+        });
+        row.append(button, toggle);
+        element.append(row);
+        continue;
+      }
       if (item.onRemove) {
         const row = document.createElement("div");
         row.className = "context-menu-row";

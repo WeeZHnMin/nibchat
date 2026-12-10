@@ -67,6 +67,9 @@ fn main() {
             if let Err(reason) = app::quick_translate::install(app.handle()) {
                 eprintln!("[quick-translate] {reason}");
             }
+            if let Err(reason) = app::screen_overlay::install(app.handle()) {
+                eprintln!("[screenshot] {reason}");
+            }
             app::tray::setup(app)?;
             if let Some(window) = app::window::main_window(app.handle()) {
                 app::window::install_close_to_tray(&window);
@@ -126,7 +129,10 @@ fn main() {
             app::clipboard::read_clipboard_image,
             app::clipboard::read_clipboard_text,
             app::clipboard::copy_text_to_clipboard,
-            app::clipboard::capture_with_snipping_tool,
+            app::screen_overlay::begin_screen_capture,
+            app::screen_overlay::discard_screenshot,
+            app::screen_overlay::get_capture_config,
+            app::screen_overlay::set_capture_config,
             app::clipboard::copy_image_to_clipboard,
             app::open::open_external,
             agent::doubao::doubao_login,

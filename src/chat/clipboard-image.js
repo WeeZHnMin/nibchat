@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { startScreenCapture } from "./screen-capture";
 
 export function pixelsToFile({ pixels, width, height }, name) {
   const binary = atob(pixels);
@@ -20,7 +20,8 @@ export function pixelsToFile({ pixels, width, height }, name) {
   });
 }
 
-export async function captureWithSnippingTool() {
-  const shot = await invoke("capture_with_snipping_tool");
-  return pixelsToFile(shot, `screenshot-${Date.now()}.png`);
+/// 截图（原生覆盖层框选）。Esc/右键取消时返回 null。
+/// excludeMain 省略时用后端保存的勾选状态。
+export function captureScreenshot(excludeMain) {
+  return startScreenCapture(excludeMain);
 }

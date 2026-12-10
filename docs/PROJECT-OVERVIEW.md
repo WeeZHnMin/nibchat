@@ -82,7 +82,8 @@
 | `app/paths.rs` | 447 | 配置目录、工作目录、历史、危险路径黑名单、旧数据迁移 | 约 60% 是测试 |
 | `app/storage.rs` | 205 | SQLite schema + 4 个命令 | **无迁移机制** |
 | `app/shortcuts.rs` | 267 | 全局热键注册/更新/回滚 | 注册失败只 `eprintln!` |
-| `app/clipboard.rs` | 307 | Win32 剪贴板读写、截图工具协作 | 原始 RGBA base64 过 IPC |
+| `app/clipboard.rs` | 319 | Win32 剪贴板读写 | 原始 RGBA base64 过 IPC |
+| `app/screen_overlay.rs` | 921 | 常驻全屏 Win32 窗口：抓屏、框选、裁剪、存 PNG | `SetWindowDisplayAffinity` 把主窗口排除出截屏 |
 | `app/tray.rs` / `window.rs` / `bootstrap.rs` | 46/45/17 | 托盘、窗口、启动装配 | 都很薄 |
 
 ### 3.2 前端 `src`（28 文件 / 6 443 行）
@@ -91,7 +92,7 @@
 |---|---|---|
 | 入口 | `main.js`(171) | 接线板：把 12 个模块的句柄互相注入 |
 | `app/` | `shell.js`(42) `views.js`(136) `window-controls.js`(30) `icons.js`(19) `demo.js`(68) | 骨架、视图状态机、标题栏、图标、演示数据 |
-| `chat/` | `composer.js`(618) `chat.js`(525) `conversation.js`(331) `history.js`(213) `workspace-toggle.js`(190) `approval-dialog.js`(157) `scroll-memory.js`(112) `permission-toggle.js`(72) `clipboard-image.js`(26) | 输入、渲染时间线、回合编排、历史、工作目录、审批、滚动记忆 |
+| `chat/` | `composer.js`(618) `chat.js`(525) `conversation.js`(331) `history.js`(213) `workspace-toggle.js`(190) `approval-dialog.js`(157) `scroll-memory.js`(112) `permission-toggle.js`(72) `clipboard-image.js`(26) `screen-capture.js`(56) | 输入、渲染时间线、回合编排、历史、工作目录、审批、滚动记忆、截图 |
 | `render/` | `markdown.js`(123) `media.js`(267) | 三层净化管线、媒体卡片、灯箱 |
 | `settings/` | `layout.js`(276) `model-settings.js`(398) `mcp-settings.js`(273) `workspace-settings.js`(183) `doubao-settings.js`(122) `settings.js`(76) | 静态 HTML + 5 个分区模块 |
 | `ui/` | `context-menu.js`(148) `shortcut-recorder.js`(165) `clipboard.js`(14) | 右键菜单、快捷键录制、复制 |
@@ -174,7 +175,8 @@
 | 对话 | `send_chat` `cancel_stream` `queue_user_input` |
 | MCP/工作目录/附件 | `get_mcp_servers` `save_mcp_servers` `refresh_mcp` `get_workspace` `set_workspace` `get_workspace_history` `forget_workspace` `save_attachment` `save_folder` `import_folder` `open_workspace_file` |
 | 权限 | `respond_approval` `get_permission_state` `set_approval_mode` |
-| 剪贴板 | `clipboard_has_image` `read_clipboard_image` `capture_with_snipping_tool` `copy_image_to_clipboard` |
+| 剪贴板 | `clipboard_has_image` `read_clipboard_image` `copy_image_to_clipboard` |
+| 截图 | `begin_screen_capture` `discard_screenshot` `get_capture_config` `set_capture_config` |
 | 豆包 | `doubao_login` `doubao_login_state` `doubao_account` |
 
 无用命令：`save_folder`（浏览器端文件夹上传）在前端已无调用者，是 `import_folder` 取代后的残留。

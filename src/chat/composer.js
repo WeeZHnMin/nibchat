@@ -3,7 +3,7 @@ import { closeContextMenu, showContextMenu } from "../ui/context-menu";
 import { REASONING_LEVELS, reasoningLabel } from "../settings/model-settings";
 import { showImagePreview } from "../render/media";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
-import { captureWithSnippingTool, pixelsToFile } from "./clipboard-image";
+import { captureScreenshot, pixelsToFile } from "./clipboard-image";
 import { copyText } from "../ui/clipboard";
 import { formatFileSize } from "../ui/format";
 
@@ -318,17 +318,39 @@ export function initComposer({
     input.focus();
   }
 
+  /// 截图时是否把 NibChat 自己排除出画面。存后端配置，勾选状态也跟着它走。
+  let captureExcludeMain = null;
+  async function loadCaptureExcludeMain() {
+    if (captureExcludeMain !== null) return captureExcludeMain;
+    try {
+      captureExcludeMain = Boolean((await invoke("get_capture_config"))?.excludeMain);
+    } catch {
+      captureExcludeMain = true;
+    }
+    return captureExcludeMain;
+  }
+
+  async function setCaptureExcludeMain(value) {
+    captureExcludeMain = value;
+    try {
+      await invoke("set_capture_config", { config: { excludeMain: value } });
+    } catch (error) {
+      console.error("[截图] 保存设置失败:", error);
+    }
+  }
+
   async function takeScreenshot() {
     try {
-      const file = await captureWithSnippingTool();
+      const file = await captureScreenshot();
       if (file) addFiles([file]);
     } catch {
     }
   }
 
-  function openMenu() {
+  async function openMenu() {
     const rect = attachButton.getBoundingClientRect();
     attachButton.setAttribute("aria-expanded", "true");
+    const excludeMain = await loadCaptureExcludeMain();
     showContextMenu(rect.left, rect.top - 8, [
       {
         label: "上传文件或图片",
@@ -351,6 +373,10 @@ export function initComposer({
           attachButton.setAttribute("aria-expanded", "false");
           void takeScreenshot();
         },
+        checkbox: true,
+        checked: excludeMain,
+        checkboxLabel: "截图时排除 NibChat 窗口",
+        onCheck: (next) => setCaptureExcludeMain(next),
       },
     ], { placement: "above" });
     window.addEventListener(
@@ -366,7 +392,7 @@ export function initComposer({
       closeContextMenu();
       return;
     }
-    openMenu();
+    void openMenu();
   });
   picker.addEventListener("change", () => {
     addFiles(picker.files);
