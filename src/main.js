@@ -289,6 +289,8 @@ if (window.__TAURI_INTERNALS__) {
   void listen("shortcut:screenshot", async () => {
     const file = await captureScreenshot(false);
     if (!file) return;
+    // 截图开始时窗口可能在托盘或任务栏后面：先把它提到前台，再切到翻译页。
+    await invoke("show_window").catch(() => {});
     manager.open(translate);
     await translate.quickTranslateImage(file);
   });
