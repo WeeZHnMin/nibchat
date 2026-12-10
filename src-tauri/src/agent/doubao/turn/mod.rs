@@ -371,6 +371,10 @@ async fn run(request: TurnRequest) -> Result<(), String> {
                     None,
                 );
                 let (output, error) = execute_tool(&app, &stream_id, &intent).await;
+                if !is_active(&app, &stream_id) {
+                    // 已停止：不要再推下一轮，也不要把结果喂回去。
+                    return String::new();
+                }
                 emit_tool(
                     &app,
                     &stream_id,
@@ -728,12 +732,16 @@ async fn execute_tool(app: &AppHandle, stream_id: &str, intent: &Intent) -> (Str
             let media = crate::agent::media::StreamMedia::new(app.clone(), stream_id.to_string());
             let result = app
                 .state::<McpManager>()
-                .call_with_media(
+                .call_with_media_cancellable(
                     app,
                     &intent.server,
                     &intent.name,
                     intent.args.clone(),
                     Some(std::sync::Arc::new(media)),
+                    Some(crate::agent::chat::cancel_flag(
+                        app.clone(),
+                        stream_id.to_string(),
+                    )),
                 )
                 .await;
             match result {
@@ -805,6 +813,8 @@ fn is_failure(output: &str) -> bool {
     output.starts_with("工具执行失败")
         || output.starts_with("这个工具在当前链路不可用")
         || output.contains("与之前完全相同")
+        || output.contains("命令已被用户停止")
+        || output.contains("命令超时")
 }
 
 /// 把这一轮收到的工具块按顺序执行。

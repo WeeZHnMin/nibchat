@@ -304,16 +304,20 @@ impl McpManager {
             || crate::tools::web::tool_names().contains(&tool)
     }
 
-    pub async fn call_with_media(
+    /// 带取消句柄：流被停止时，跑着的命令能被杀掉。
+    pub async fn call_with_media_cancellable(
         &self,
         app: &tauri::AppHandle,
         server: &str,
         tool: &str,
         arguments: Value,
         media: Option<std::sync::Arc<dyn files::MediaSink>>,
+        cancel: Option<builtin::CancelFlag>,
     ) -> Result<String, String> {
         if server == BUILTIN_SERVER {
-            return self.call_builtin_with(app, tool, arguments, media).await;
+            return self
+                .call_builtin_with(app, tool, arguments, media, cancel)
+                .await;
         }
         // 只在锁内取一份句柄，锁外再 await 调用：慢 MCP 不会堵住其他服务和重连。
         let client = {
@@ -343,6 +347,7 @@ impl McpManager {
         tool: &str,
         arguments: Value,
         media: Option<std::sync::Arc<dyn files::MediaSink>>,
+        cancel: Option<builtin::CancelFlag>,
     ) -> Result<String, String> {
         if tool == builtin::list_tools_tool() {
             let tools = self.tools().await;
@@ -402,7 +407,7 @@ impl McpManager {
         if crate::tools::web::tool_names().contains(&tool) {
             return crate::tools::web::call(tool, &arguments).await;
         }
-        builtin::call(tool, &arguments, &self.workspace()).await
+        builtin::call(tool, &arguments, &self.workspace(), cancel).await
     }
 
     pub async fn statuses(&self) -> Vec<McpServerStatus> {

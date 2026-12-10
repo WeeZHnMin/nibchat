@@ -154,7 +154,16 @@ fn truncate_body(text: String, limit: usize) -> String {
     format!("{kept}\n…（输出过长，已截断；需要完整内容请传 output_limit: 0）")
 }
 
-async fn run(program: &str, args: &[&str], cwd: Option<&str>, limit: usize) -> Result<String, String> {
+/// 命令取消句柄：`cancel` 变为 true 时杀掉整个进程树。
+pub type CancelFlag = std::sync::Arc<std::sync::atomic::AtomicBool>;
+
+async fn run(
+    program: &str,
+    args: &[&str],
+    cwd: Option<&str>,
+    limit: usize,
+    cancel: Option<CancelFlag>,
+) -> Result<String, String> {
     let mut command = Command::new(program);
     command
         .args(args)
@@ -177,35 +186,55 @@ async fn run(program: &str, args: &[&str], cwd: Option<&str>, limit: usize) -> R
     let mut child = command
         .spawn()
         .map_err(|error| format!("启动失败: {error}"))?;
+    let pid = child.id();
     let stdout = child.stdout.take().ok_or("无法读取 stdout")?;
     let stderr = child.stderr.take().ok_or("无法读取 stderr")?;
-    let out_task = tokio::spawn(async move {
-        let mut lines = BufReader::new(stdout).lines();
-        let mut collected = String::new();
-        while let Ok(Some(line)) = lines.next_line().await {
-            collected.push_str(&line);
-            collected.push('\n');
+    let out_sink = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+    let err_sink = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+    let out_task = tokio::spawn(collect_stream(stdout, out_sink.clone()));
+    let err_task = tokio::spawn(collect_stream(stderr, err_sink.clone()));
+
+    // 同时等三件事：进程退出、超时、用户点停止。
+    let mut cancelled = false;
+    let status = {
+        let wait = tokio::time::timeout(
+            std::time::Duration::from_secs(TIMEOUT_SECS),
+            child.wait(),
+        );
+        tokio::pin!(wait);
+        loop {
+            tokio::select! {
+                result = &mut wait => {
+                    break Some(
+                        result
+                            .map_err(|_| format!("命令超时（{TIMEOUT_SECS} 秒）"))?
+                            .map_err(|error| format!("等待进程失败: {error}"))?,
+                    );
+                }
+                _ = tokio::time::sleep(std::time::Duration::from_millis(120)) => {
+                    if cancel.as_ref().is_some_and(|flag| flag.load(std::sync::atomic::Ordering::SeqCst)) {
+                        cancelled = true;
+                        break None;
+                    }
+                }
+            }
         }
-        collected
-    });
-    let err_task = tokio::spawn(async move {
-        let mut lines = BufReader::new(stderr).lines();
-        let mut collected = String::new();
-        while let Ok(Some(line)) = lines.next_line().await {
-            collected.push_str(&line);
-            collected.push('\n');
-        }
-        collected
-    });
-    let status = tokio::time::timeout(
-        std::time::Duration::from_secs(TIMEOUT_SECS),
-        child.wait(),
-    )
-    .await
-    .map_err(|_| format!("命令超时（{TIMEOUT_SECS} 秒）"))?
-    .map_err(|error| format!("等待进程失败: {error}"))?;
-    let stdout = out_task.await.unwrap_or_default();
-    let stderr = err_task.await.unwrap_or_default();
+    };
+
+    if cancelled {
+        kill_tree(pid, &mut child);
+        out_task.abort();
+        err_task.abort();
+        return Err("命令已被用户停止".into());
+    }
+
+    // 子进程退出不等于管道 EOF：它拉起的后台程序（python、node 之类）
+    // 会继承并继续占着 stdout/stderr。这里只等一小段宽限期，
+    // 拿不到就断开读取，绝不无限阻塞。
+    let stdout = finish_stream(out_task, out_sink).await;
+    let stderr = finish_stream(err_task, err_sink).await;
+
+    let status = status.unwrap_or_else(|| unreachable!("非取消分支必得状态"));
     let stderr = strip_clixml(&stderr);
     let code = status.code().unwrap_or(-1);
     let mut output = String::new();
@@ -214,20 +243,64 @@ async fn run(program: &str, args: &[&str], cwd: Option<&str>, limit: usize) -> R
     }
     if !stderr.trim().is_empty() {
         if !output.is_empty() {
-            output.push_str("\n[stderr]\n");
+            output.push_str("
+[stderr]
+");
         }
         output.push_str(&stderr);
     }
     if output.trim().is_empty() {
         output = format!("（无输出，退出码 {code}）");
     } else if code != 0 {
-        output.push_str(&format!("\n[退出码 {code}]"));
+        output.push_str(&format!("
+[退出码 {code}]"));
     }
 
     if let Some(directory) = cwd.filter(|value| !value.trim().is_empty()) {
-        output.push_str(&format!("\n[工作目录] {directory}"));
+        output.push_str(&format!("
+[工作目录] {directory}"));
     }
     Ok(truncate_body(output, limit))
+}
+
+/// 边读边追加到共享缓冲，这样超时时也能拿到已经读到的部分。
+async fn collect_stream(
+    stream: impl tokio::io::AsyncRead + Unpin,
+    sink: std::sync::Arc<std::sync::Mutex<String>>,
+) {
+    let mut lines = BufReader::new(stream).lines();
+    while let Ok(Some(line)) = lines.next_line().await {
+        if let Ok(mut text) = sink.lock() {
+            text.push_str(&line);
+            text.push('\n');
+        }
+    }
+}
+
+/// 等读取任务收尾。超时后任务还挂在后台进程的管道上，但已读到的内容
+/// 必须留下——前台明明打印过东西却返回空，比截断更难排查。
+async fn finish_stream(
+    task: tokio::task::JoinHandle<()>,
+    sink: std::sync::Arc<std::sync::Mutex<String>>,
+) -> String {
+    let _ = tokio::time::timeout(std::time::Duration::from_millis(600), task).await;
+    sink.lock().map(|text| text.clone()).unwrap_or_default()
+}
+
+
+/// 杀掉整棵进程树。子进程可能又拉起了别的程序，只杀直接子进程不够。
+fn kill_tree(pid: Option<u32>, child: &mut tokio::process::Child) {
+    #[cfg(windows)]
+    if let Some(pid) = pid {
+        // /T 连子孙进程一起杀，/F 强制。
+        let args = ["/PID", &pid.to_string(), "/T", "/F"];
+        let _ = std::process::Command::new("taskkill")
+            .args(args)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    }
+    let _ = child.start_kill();
 }
 
 pub fn list_tools_tool() -> &'static str {
@@ -261,6 +334,7 @@ pub async fn call(
     tool: &str,
     arguments: &Value,
     workspace: &std::path::Path,
+    cancel: Option<CancelFlag>,
 ) -> Result<String, String> {
     if tool == list_tools_tool() {
         return Ok(String::new());
@@ -286,14 +360,14 @@ pub async fn call(
         .map(|value| value as usize)
         .unwrap_or(DEFAULT_OUTPUT_LIMIT);
     match tool {
-        "run_command" => run_command(command, cwd, limit).await,
-        "run_shell" => run_shell(command, cwd, limit).await,
+        "run_command" => run_command(command, cwd, limit, cancel).await,
+        "run_shell" => run_shell(command, cwd, limit, cancel).await,
         other => Err(format!("未知工具: {other}")),
     }
 }
 
 #[cfg(windows)]
-async fn run_command(command: &str, cwd: &str, limit: usize) -> Result<String, String> {
+async fn run_command(command: &str, cwd: &str, limit: usize, cancel: Option<CancelFlag>) -> Result<String, String> {
     let script = format!(
         "$ProgressPreference = 'SilentlyContinue'\n\
          [Console]::OutputEncoding = [System.Text.Encoding]::UTF8\n\
@@ -306,24 +380,25 @@ async fn run_command(command: &str, cwd: &str, limit: usize) -> Result<String, S
         &["-NoProfile", "-NonInteractive", "-EncodedCommand", &encoded],
         Some(cwd),
         limit,
+        cancel,
     )
     .await
 }
 
 #[cfg(not(windows))]
-async fn run_command(command: &str, cwd: &str, limit: usize) -> Result<String, String> {
+async fn run_command(command: &str, cwd: &str, limit: usize, cancel: Option<CancelFlag>) -> Result<String, String> {
     // -l 让 shell 读登录配置，模型才能用上用户 PATH 里的工具
-    run("/bin/sh", &["-lc", command], Some(cwd), limit).await
+    run("/bin/sh", &["-lc", command], Some(cwd), limit, cancel).await
 }
 
 #[cfg(windows)]
-async fn run_shell(command: &str, cwd: &str, limit: usize) -> Result<String, String> {
-    run("cmd", &["/C", command], Some(cwd), limit).await
+async fn run_shell(command: &str, cwd: &str, limit: usize, cancel: Option<CancelFlag>) -> Result<String, String> {
+    run("cmd", &["/C", command], Some(cwd), limit, cancel).await
 }
 
 #[cfg(not(windows))]
-async fn run_shell(command: &str, cwd: &str, limit: usize) -> Result<String, String> {
-    run("/bin/sh", &["-c", command], Some(cwd), limit).await
+async fn run_shell(command: &str, cwd: &str, limit: usize, cancel: Option<CancelFlag>) -> Result<String, String> {
+    run("/bin/sh", &["-c", command], Some(cwd), limit, cancel).await
 }
 
 pub fn describe_tools(tools: &[crate::tools::mcp::McpToolInfo]) -> String {
@@ -476,14 +551,14 @@ mod tests {
     #[test]
     fn rejects_missing_command() {
         let runtime = runtime();
-        let result = runtime.block_on(call("run_command", &json!({}), &workspace()));
+        let result = runtime.block_on(call("run_command", &json!({}), &workspace(), None));
         assert!(result.is_err());
     }
 
     #[test]
     fn rejects_empty_command() {
         let runtime = runtime();
-        let result = runtime.block_on(call("run_shell", &json!({ "command": "  " }), &workspace()));
+        let result = runtime.block_on(call("run_shell", &json!({ "command": "  " }), &workspace(), None));
         assert!(result.is_err());
     }
 
@@ -506,6 +581,7 @@ mod tests {
                 "run_command",
                 &json!({ "command": "Write-Output \"PWD=$((Get-Location).Path)\"" }),
                 &root,
+                None,
             ))
             .expect("命令应能执行");
         let line = output
@@ -530,6 +606,7 @@ mod tests {
                     "cwd": elsewhere.display().to_string()
                 }),
                 std::path::Path::new("C:\\"),
+                None,
             ))
             .expect("命令应能执行");
         let line = output
@@ -540,4 +617,57 @@ mod tests {
         let expected = normalize(&elsewhere.display().to_string());
         assert_eq!(actual, expected, "显式 cwd 应优先：{output}");
     }
+
+    /// 子进程拉起的后台程序会继承并占着 stdout，主进程退出后管道也不会 EOF。
+    /// 这里确认命令仍能在合理时间内返回，而不是永久挂住。
+    #[cfg(windows)]
+    #[test]
+    fn background_child_holding_pipe_does_not_hang() {
+        let runtime = runtime();
+        let started = std::time::Instant::now();
+        let output = runtime
+            .block_on(call(
+                "run_command",
+                &json!({
+                    "command": "Start-Process -FilePath powershell -ArgumentList '-NoProfile','-Command','Start-Sleep 20' -NoNewWindow; Write-Output 'foreground-done'"
+                }),
+                &std::env::temp_dir(),
+                None,
+            ))
+            .expect("命令应能返回");
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(15),
+            "后台进程占着管道时也不该挂住，实际耗时 {:?}",
+            started.elapsed()
+        );
+        assert!(output.contains("foreground-done"), "输出：{output}");
+    }
+
+    /// 点停止时应该杀掉整棵进程树，尽快返回。
+    #[cfg(windows)]
+    #[test]
+    fn cancel_stops_a_long_command() {
+        let runtime = runtime();
+        let flag: CancelFlag = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let trip = flag.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(400));
+            trip.store(true, std::sync::atomic::Ordering::SeqCst);
+        });
+
+        let started = std::time::Instant::now();
+        let result = runtime.block_on(call(
+            "run_command",
+            &json!({ "command": "Start-Sleep 30" }),
+            &std::env::temp_dir(),
+            Some(flag),
+        ));
+        assert!(result.is_err(), "被取消的命令应返回错误");
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(10),
+            "取消应立即生效，实际耗时 {:?}",
+            started.elapsed()
+        );
+    }
+
 }

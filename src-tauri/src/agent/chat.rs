@@ -296,17 +296,22 @@ async fn run_turn(
                 Ok(()) => {
                     let media = StreamMedia::new(app.clone(), stream_id.clone());
                     app.state::<McpManager>()
-                        .call_with_media(
+                        .call_with_media_cancellable(
                             &app,
                             server,
                             tool,
                             arguments,
                             Some(std::sync::Arc::new(media)),
+                            Some(cancel_flag(app.clone(), stream_id.clone())),
                         )
                         .await
                 }
                 Err(message) => Err(message),
             };
+            // 用户点了停止：直接收尾，不把"已停止"当成一次正常工具结果再喂给模型。
+            if !is_active(&app, &stream_id) {
+                return Ok(());
+            }
             let (output, error) = match outcome {
                 Ok(text) => (text, None),
                 Err(message) => (format!("工具执行失败：{message}"), Some(message)),
@@ -512,6 +517,23 @@ async fn stream_once(
         .map(|guard| guard.clone())
         .unwrap_or_default();
     Ok(calls)
+}
+
+/// 把「流是否还活着」包装成取消句柄，供长跑的工具轮询。
+pub(crate) fn cancel_flag(app: AppHandle, stream_id: String) -> crate::tools::mcp::builtin::CancelFlag {
+    let flag = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let watch = flag.clone();
+    std::thread::spawn(move || loop {
+        if watch.load(std::sync::atomic::Ordering::SeqCst) {
+            return;
+        }
+        if !is_active(&app, &stream_id) {
+            watch.store(true, std::sync::atomic::Ordering::SeqCst);
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(150));
+    });
+    flag
 }
 
 fn is_active(app: &AppHandle, stream_id: &str) -> bool {
