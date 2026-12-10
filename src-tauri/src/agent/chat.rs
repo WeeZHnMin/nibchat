@@ -4,7 +4,7 @@ use crate::agent::providers::{self, ChatMessage, ContentPart, ProviderConfig, St
 use crate::app::storage::Storage;
 use super::media::{QueuedImages, StreamMedia};
 use super::projection::build_messages_with;
-use super::document::text::truncate;
+use super::document::text::truncate_keep_ends;
 use serde::Serialize;
 use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager};
@@ -320,11 +320,16 @@ async fn run_turn(
                     server: server.clone(),
                     arguments: call.function.arguments.clone(),
                     phase: "done".into(),
-                    result: Some(truncate(&output, 4000)),
+                    // 只是界面上的卡片预览，截断无所谓。
+                    result: Some(truncate_keep_ends(&output, 4000)),
                     error,
                 },
             );
-            messages.push(ChatMessage::tool_result(call.id.clone(), truncate(&output, 20000)));
+            // 模型要看到的就是工具返回的原文，这里只兜底防止单条撑爆上下文。
+            messages.push(ChatMessage::tool_result(
+                call.id.clone(),
+                truncate_keep_ends(&output, 200_000),
+            ));
         }
     }
     wrap_up(&app, &provider, &messages, &stream_id).await

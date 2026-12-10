@@ -1,9 +1,20 @@
-pub fn truncate(text: &str, limit: usize) -> String {
-    if text.chars().count() <= limit {
+/// 超长时保留头尾、砍掉中间。
+///
+/// 命令输出两头都可能有重要信息：开头是命令回显，结尾是报错或结论。
+/// 只留头会把最常看的报错丢掉。
+pub fn truncate_keep_ends(text: &str, limit: usize) -> String {
+    let total = text.chars().count();
+    if total <= limit {
         return text.to_string();
     }
-    let kept: String = text.chars().take(limit).collect();
-    format!("{kept}…（已截断）")
+    let head_len = limit / 4;
+    let tail_len = limit - head_len;
+    let head: String = text.chars().take(head_len).collect();
+    let tail: String = text.chars().skip(total - tail_len).collect();
+    format!(
+        "{head}\n…（中间省略 {} 个字符）…\n{tail}",
+        total.saturating_sub(limit)
+    )
 }
 
 #[cfg(test)]
@@ -11,28 +22,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn short_text_passes_through_unchanged() {
-        assert_eq!(truncate("hello", 10), "hello");
-        assert_eq!(truncate("", 5), "");
+    fn keep_ends_preserves_head_and_tail() {
+        let text: String = (0..1000).map(|index| char::from(b'a' + (index % 26) as u8)).collect();
+        let out = truncate_keep_ends(&text, 100);
+        let chars: Vec<char> = text.chars().collect();
+        assert!(out.starts_with(&chars[..25].iter().collect::<String>()));
+        assert!(out.ends_with(&chars[925..].iter().collect::<String>()));
+        assert!(out.contains("中间省略 900 个字符"));
     }
 
     #[test]
-    fn exactly_at_the_limit_is_not_truncated() {
-        assert_eq!(truncate("12345", 5), "12345");
-    }
-
-    #[test]
-    fn over_the_limit_keeps_the_prefix_and_marks_it() {
-        let out = truncate("1234567890", 4);
-        assert!(out.starts_with("1234"));
-        assert!(out.ends_with("（已截断）"));
-    }
-
-    #[test]
-    fn chinese_text_is_cut_by_char_not_byte() {
-        // 按字节切会把汉字劈成半个，这里确认按字符切。
-        let out = truncate("一二三四五六七八九十", 3);
-        assert!(out.starts_with("一二三"), "实际是：{out}");
-        assert!(out.ends_with("（已截断）"));
+    fn keep_ends_leaves_short_text_alone() {
+        assert_eq!(truncate_keep_ends("hello", 10), "hello");
     }
 }

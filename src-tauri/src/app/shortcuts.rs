@@ -37,6 +37,17 @@ impl Default for ShortcutSettings {
     }
 }
 
+/// 只在 NibChat 窗口聚焦时生效、不注册为全局热键的动作。
+///
+/// Ctrl+N / Ctrl+M 这类单修饰键组合在系统层面已被别的程序占用（RegisterHotKey
+/// 直接报 1409），而且全局热键是独占的——注册成功就会抢掉其他程序的同名按键。
+/// 所以它们只能由前端在窗口内处理。
+pub const LOCAL_ACTIONS: [&str; 2] = ["newChat", "history"];
+
+pub fn is_local(action: &str) -> bool {
+    LOCAL_ACTIONS.contains(&action)
+}
+
 fn shortcuts_path(app: &AppHandle) -> Result<PathBuf, String> {
     crate::app::paths::config_dir(app).map(|path| path.join("shortcuts.json"))
 }
@@ -100,6 +111,9 @@ fn register_all(
     let mut registered = Vec::new();
     let mut failures = Vec::new();
     for (action, accelerator) in entries(config) {
+        if is_local(action) {
+            continue;
+        }
         // 空串 = 用户按 ESC 清空了这一项，不该当成「注册失败」。
         let Ok(Some(parsed)) = parse_optional(accelerator) else {
             if parse_optional(accelerator).is_err() {
@@ -150,10 +164,6 @@ pub fn handle_shortcut(app: &AppHandle, shortcut: &Shortcut, state: ShortcutStat
     };
     let action = if config.toggle.parse::<Shortcut>().ok().as_ref() == Some(shortcut) {
         Some("toggle")
-    } else if config.new_chat.parse::<Shortcut>().ok().as_ref() == Some(shortcut) {
-        Some("newChat")
-    } else if config.history.parse::<Shortcut>().ok().as_ref() == Some(shortcut) {
-        Some("history")
     } else if config.translate.parse::<Shortcut>().ok().as_ref() == Some(shortcut) {
         Some("translate")
     } else if config.screenshot.parse::<Shortcut>().ok().as_ref() == Some(shortcut) {
@@ -175,14 +185,7 @@ pub fn handle_shortcut(app: &AppHandle, shortcut: &Shortcut, state: ShortcutStat
                 let _ = window.emit("shortcut:chat", ());
             }
         }
-        Some("newChat") => {
-            show_main_window(&window);
-            let _ = window.emit("shortcut:new-chat", ());
-        }
-        Some("history") => {
-            show_main_window(&window);
-            let _ = window.emit("shortcut:history", ());
-        }
+        // newChat / history 不注册全局热键（见 LOCAL_ACTIONS），由前端在窗口内处理。
         Some("translate") => {
             // 顺手把显示前的可见性广播出去：前端据此判断这次该切过去还是收起。
             let was_visible = window.is_visible().unwrap_or(false);
@@ -215,7 +218,10 @@ pub fn set_shortcuts_suspended(
     *state.suspended.lock().map_err(|error| error.to_string())? = suspended;
     let shortcuts = app.global_shortcut();
     let config = state.config.lock().map_err(|error| error.to_string())?.clone();
-    for (_, accelerator) in entries(&config) {
+    for (action, accelerator) in entries(&config) {
+        if is_local(action) {
+            continue;
+        }
         let Ok(shortcut) = accelerator.parse::<Shortcut>() else {
             continue;
         };
@@ -280,23 +286,44 @@ pub fn update_shortcut(
         parse_optional(&config.screenshot)?,
     ];
     let shortcuts = app.global_shortcut();
-    for shortcut in previous_shortcuts.iter().flatten() {
-        shortcuts
-            .unregister(*shortcut)
-            .map_err(|error| error.to_string())?;
+    let actions = ["toggle", "newChat", "history", "translate", "screenshot"];
+    for (action, shortcut) in actions.iter().zip(previous_shortcuts.iter()) {
+        if let Some(shortcut) = shortcut {
+            if is_local(action) {
+                continue;
+            }
+            shortcuts
+                .unregister(*shortcut)
+                .map_err(|error| error.to_string())?;
+        }
     }
     let rollback = || {
-        for shortcut in next_shortcuts.iter().flatten() {
-            let _ = shortcuts.unregister(*shortcut);
+        for (action, shortcut) in actions.iter().zip(next_shortcuts.iter()) {
+            if is_local(action) {
+                continue;
+            }
+            if let Some(shortcut) = shortcut {
+                let _ = shortcuts.unregister(*shortcut);
+            }
         }
-        for shortcut in previous_shortcuts.iter().flatten() {
-            let _ = shortcuts.register(*shortcut);
+        for (action, shortcut) in actions.iter().zip(previous_shortcuts.iter()) {
+            if is_local(action) {
+                continue;
+            }
+            if let Some(shortcut) = shortcut {
+                let _ = shortcuts.register(*shortcut);
+            }
         }
     };
-    for shortcut in next_shortcuts.iter().flatten() {
-        if let Err(error) = shortcuts.register(*shortcut) {
-            rollback();
-            return Err(error.to_string());
+    for (action, shortcut) in actions.iter().zip(next_shortcuts.iter()) {
+        if is_local(action) {
+            continue;
+        }
+        if let Some(shortcut) = shortcut {
+            if let Err(error) = shortcuts.register(*shortcut) {
+                rollback();
+                return Err(error.to_string());
+            }
         }
     }
     if let Err(error) = save_shortcuts(&app, &next) {
@@ -310,6 +337,17 @@ pub fn update_shortcut(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn local_actions_are_not_registered_globally() {
+        // Ctrl+N / Ctrl+M 在系统层面被占用，全局注册必然失败；
+        // 这两个动作必须留在窗口内处理。
+        assert!(is_local("newChat"));
+        assert!(is_local("history"));
+        assert!(!is_local("toggle"));
+        assert!(!is_local("translate"));
+        assert!(!is_local("screenshot"));
+    }
 
     #[test]
     fn empty_string_means_unbound() {

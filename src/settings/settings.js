@@ -140,7 +140,10 @@ export class SettingsView extends PanelView {
   async #applyShortcuts(next) {
     this.#errorLabel.hidden = true;
     try {
-      return await invoke("update_shortcut", next);
+      const saved = await invoke("update_shortcut", next);
+      // 窗口内快捷键（新建对话 / 查看历史）不走全局热键，这里要把新值同步过去。
+      window.dispatchEvent(new CustomEvent("nibchat:local-shortcuts", { detail: saved }));
+      return saved;
     } catch (error) {
       this.#errorLabel.textContent = String(error);
       this.#errorLabel.hidden = false;

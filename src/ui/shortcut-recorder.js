@@ -103,6 +103,32 @@ export class ShortcutField {
   }
 }
 
+/// 把 accelerator（如 "CmdOrControl+N"）转成浏览器 KeyboardEvent 的匹配条件。
+///
+/// 只在窗口聚焦时使用：这类组合（Ctrl+N / Ctrl+M）注册不成全局热键，
+/// 系统层面早被别的程序占了，全局注册会直接失败。
+export function matchesAccelerator(event, accelerator) {
+  if (!accelerator) return false;
+  const parts = accelerator.split("+");
+  const key = parts[parts.length - 1];
+  const needCtrl = parts.includes("CmdOrControl");
+  const needShift = parts.includes("Shift");
+  const needAlt = parts.includes("Alt");
+  const needMeta = parts.includes("Super");
+
+  if (event.ctrlKey !== needCtrl) return false;
+  if (event.shiftKey !== needShift) return false;
+  if (event.altKey !== needAlt) return false;
+  if (event.metaKey !== needMeta) return false;
+
+  let pressed = "";
+  if (/^Key[A-Z]$/.test(event.code)) pressed = event.code.slice(3);
+  else if (/^Digit[0-9]$/.test(event.code)) pressed = event.code.slice(5);
+  else if (/^F(?:[1-9]|1[0-9]|2[0-4])$/.test(event.code)) pressed = event.code;
+  else if (event.code === "Space") pressed = "Space";
+  return pressed === key;
+}
+
 export class ShortcutGroup {
   constructor({ elements, config, onApply, onRecordingChange }) {
     this.values = {};

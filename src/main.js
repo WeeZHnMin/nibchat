@@ -28,6 +28,7 @@ import { captureScreenshot } from "./chat/clipboard-image";
 import { renderShell } from "./app/shell";
 import { ChatView, ViewManager } from "./app/views";
 import { initWindowControls } from "./app/window-controls";
+import { matchesAccelerator } from "./ui/shortcut-recorder";
 
 renderShell();
 
@@ -161,6 +162,34 @@ initSkillToggle();
 initWorkspaceToggle();
 
 document.addEventListener("keydown", (event) => manager.handleKeyDown(event), true);
+
+// 新建对话 / 查看历史只在窗口聚焦时生效：Ctrl+N、Ctrl+M 这类组合
+// 注册不成全局热键（系统层面已被别的程序占用），所以走窗口内的键盘事件。
+let localShortcuts = { newChat: "", history: "" };
+if (window.__TAURI_INTERNALS__) {
+  void invoke("get_shortcuts")
+    .then((saved) => {
+      localShortcuts = { newChat: saved?.newChat ?? "", history: saved?.history ?? "" };
+    })
+    .catch(() => {});
+  window.addEventListener("nibchat:local-shortcuts", (event) => {
+    const saved = event.detail ?? {};
+    localShortcuts = { newChat: saved.newChat ?? "", history: saved.history ?? "" };
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.isComposing || event.defaultPrevented) return;
+    if (document.querySelector(".image-lightbox")) return;
+    if (matchesAccelerator(event, localShortcuts.newChat)) {
+      event.preventDefault();
+      startNewChat();
+      return;
+    }
+    if (matchesAccelerator(event, localShortcuts.history)) {
+      event.preventDefault();
+      manager.open(history);
+    }
+  });
+}
 
 function resetChat() {
   runner.leave();

@@ -30,7 +30,9 @@ pub const EXPOSED: [&str; 19] = [
 
 pub const MAX_TOTAL_RESULT_CHARS: usize = 60_000;
 
-const MAX_RESULT_CHARS: usize = 12_000;
+/// 单条结果不再单独截断：工具层已经按 output_limit 处理过。
+/// 这里只留一个总预算，防止一轮里堆满十几个大输出把上下文撑爆。
+pub const MAX_RESULT_CHARS: usize = 60_000;
 
 pub fn manifest() -> String {
     r#"【NibChat 工具约定】
@@ -65,8 +67,8 @@ pub fn manifest() -> String {
 - write_file(path, content)         覆盖写入整个文件（不超过 2MB）
 - edit_file(path, old_text, new_text) 精确替换一段原文，old_text 必须唯一匹配
 - delete_files(paths[], recursive?)  删除文件或目录，不可恢复
-- run_command(command, cwd?)        @@RUN_COMMAND@@，30 秒超时
-- run_shell(command, cwd?)          @@RUN_SHELL@@，30 秒超时
+- run_command(command, cwd?, output_limit?)  @@RUN_COMMAND@@，30 秒超时
+- run_shell(command, cwd?, output_limit?)    @@RUN_SHELL@@，30 秒超时
 - add_mcp_server(name, command, args?, env?)  添加一个外部 MCP 工具服务
 - remove_mcp_server(name)           移除一个外部 MCP 工具服务
 - web_search(query, limit?)         联网搜索网页，多引擎聚合，无需 API Key
@@ -185,7 +187,7 @@ pub fn format_results(results: &[(String, String)], round: usize, failures: usiz
             index + 1,
             total,
             name,
-            truncate(output, MAX_RESULT_CHARS)
+            truncate_keep_ends(output, MAX_RESULT_CHARS)
         ));
     }
     out.push('\n');
@@ -204,6 +206,25 @@ pub fn truncate(text: &str, limit: usize) -> String {
     }
     let kept: String = text.chars().take(limit).collect();
     format!("{kept}\n…（已截断）")
+}
+
+/// 超长时保留头尾、砍掉中间。
+///
+/// 命令输出两头都可能有重要信息：开头是命令回显，结尾是报错或结论。
+/// 只留头会把最常看的报错丢掉。
+pub fn truncate_keep_ends(text: &str, limit: usize) -> String {
+    let total = text.chars().count();
+    if total <= limit {
+        return text.to_string();
+    }
+    let head_len = limit / 4;
+    let tail_len = limit - head_len;
+    let head: String = text.chars().take(head_len).collect();
+    let tail: String = text.chars().skip(total - tail_len).collect();
+    format!(
+        "{head}\n…（中间省略 {} 个字符）…\n{tail}",
+        total.saturating_sub(limit)
+    )
 }
 
 #[cfg(test)]
@@ -314,12 +335,11 @@ mod tests {
     }
 
     #[test]
-    fn long_results_are_truncated_by_chars() {
+    fn long_results_keep_both_ends() {
         let long = "中".repeat(MAX_RESULT_CHARS + 2_000);
-        let text = truncate(&long, MAX_RESULT_CHARS);
-        assert!(text.starts_with("中中"));
-        assert!(text.ends_with("（已截断）"));
-        let short = truncate("abc", 10);
-        assert_eq!(short, "abc");
+        let text = format_results(&[("run_command".into(), long)], 1, 0);
+        assert!(text.contains("中中"), "开头要留着");
+        assert!(text.contains("中间省略"), "要标出省略了多少");
+        assert!(text.contains("中中中"), "结尾也要留着");
     }
 }

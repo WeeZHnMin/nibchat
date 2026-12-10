@@ -4,7 +4,8 @@ use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::Command;
 
 const TIMEOUT_SECS: u64 = 30;
-const MAX_OUTPUT: usize = 20_000;
+/// 不给 output_limit 时的默认截断长度。
+const DEFAULT_OUTPUT_LIMIT: usize = 20_000;
 
 const TOOLS: &str = r#"[
   {
@@ -14,7 +15,8 @@ const TOOLS: &str = r#"[
       "type": "object",
       "properties": {
         "command": { "type": "string", "description": "要执行的 PowerShell 命令" },
-        "cwd": { "type": "string", "description": "工作目录，省略则使用默认目录" }
+        "cwd": { "type": "string", "description": "工作目录，省略则使用默认目录" },
+        "output_limit": { "type": "integer", "minimum": 0, "description": "输出最多保留多少个字符，省略时 20000。传 0 表示不截断、返回全部输出。只有在确实需要读完整结果（比如要逐行分析日志）时才传 0，默认请先用小值，不够再加大。" }
       },
       "required": ["command"]
     }
@@ -25,7 +27,8 @@ const TOOLS: &str = r#"[
     "inputSchema": {
       "type": "object",
       "properties": {
-        "command": { "type": "string", "description": "要执行的 cmd 命令" }
+        "command": { "type": "string", "description": "要执行的 cmd 命令" },
+        "output_limit": { "type": "integer", "minimum": 0, "description": "输出最多保留多少个字符，省略时 20000。传 0 表示不截断、返回全部输出。" }
       },
       "required": ["command"]
     }
@@ -136,15 +139,22 @@ fn strip_clixml(text: &str) -> String {
     kept.join("\n")
 }
 
-fn truncate(text: String) -> String {
-    if text.chars().count() <= MAX_OUTPUT {
+/// 截断正文。limit 为 0 表示不截断。
+///
+/// 工具说明里明确告诉模型可以传 output_limit: 0 去读全部输出，
+/// 这里就不能再有一个隐藏的硬上限。
+fn truncate_body(text: String, limit: usize) -> String {
+    if limit == 0 {
         return text;
     }
-    let kept: String = text.chars().take(MAX_OUTPUT).collect();
-    format!("{kept}\n…（输出过长，已截断）")
+    if text.chars().count() <= limit {
+        return text;
+    }
+    let kept: String = text.chars().take(limit).collect();
+    format!("{kept}\n…（输出过长，已截断；需要完整内容请传 output_limit: 0）")
 }
 
-async fn run(program: &str, args: &[&str], cwd: Option<&str>) -> Result<String, String> {
+async fn run(program: &str, args: &[&str], cwd: Option<&str>, limit: usize) -> Result<String, String> {
     let mut command = Command::new(program);
     command
         .args(args)
@@ -217,7 +227,7 @@ async fn run(program: &str, args: &[&str], cwd: Option<&str>) -> Result<String, 
     if let Some(directory) = cwd.filter(|value| !value.trim().is_empty()) {
         output.push_str(&format!("\n[工作目录] {directory}"));
     }
-    Ok(truncate(output))
+    Ok(truncate_body(output, limit))
 }
 
 pub fn list_tools_tool() -> &'static str {
@@ -270,15 +280,20 @@ pub async fn call(
         .map(str::trim)
         .filter(|value| !value.is_empty());
     let cwd = requested_cwd.unwrap_or(&default_cwd);
+    let limit = arguments
+        .get("output_limit")
+        .and_then(Value::as_u64)
+        .map(|value| value as usize)
+        .unwrap_or(DEFAULT_OUTPUT_LIMIT);
     match tool {
-        "run_command" => run_command(command, cwd).await,
-        "run_shell" => run_shell(command, cwd).await,
+        "run_command" => run_command(command, cwd, limit).await,
+        "run_shell" => run_shell(command, cwd, limit).await,
         other => Err(format!("未知工具: {other}")),
     }
 }
 
 #[cfg(windows)]
-async fn run_command(command: &str, cwd: &str) -> Result<String, String> {
+async fn run_command(command: &str, cwd: &str, limit: usize) -> Result<String, String> {
     let script = format!(
         "$ProgressPreference = 'SilentlyContinue'\n\
          [Console]::OutputEncoding = [System.Text.Encoding]::UTF8\n\
@@ -290,24 +305,25 @@ async fn run_command(command: &str, cwd: &str) -> Result<String, String> {
         "powershell",
         &["-NoProfile", "-NonInteractive", "-EncodedCommand", &encoded],
         Some(cwd),
+        limit,
     )
     .await
 }
 
 #[cfg(not(windows))]
-async fn run_command(command: &str, cwd: &str) -> Result<String, String> {
+async fn run_command(command: &str, cwd: &str, limit: usize) -> Result<String, String> {
     // -l 让 shell 读登录配置，模型才能用上用户 PATH 里的工具
-    run("/bin/sh", &["-lc", command], Some(cwd)).await
+    run("/bin/sh", &["-lc", command], Some(cwd), limit).await
 }
 
 #[cfg(windows)]
-async fn run_shell(command: &str, cwd: &str) -> Result<String, String> {
-    run("cmd", &["/C", command], Some(cwd)).await
+async fn run_shell(command: &str, cwd: &str, limit: usize) -> Result<String, String> {
+    run("cmd", &["/C", command], Some(cwd), limit).await
 }
 
 #[cfg(not(windows))]
-async fn run_shell(command: &str, cwd: &str) -> Result<String, String> {
-    run("/bin/sh", &["-c", command], Some(cwd)).await
+async fn run_shell(command: &str, cwd: &str, limit: usize) -> Result<String, String> {
+    run("/bin/sh", &["-c", command], Some(cwd), limit).await
 }
 
 pub fn describe_tools(tools: &[crate::tools::mcp::McpToolInfo]) -> String {
