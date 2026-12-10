@@ -4,7 +4,6 @@
 //! 截图时先抓屏、把成品画进窗口，然后才显示——用户看到的第一帧
 //! 就已经是加了遮罩的截图，没有窗口放大或变黑的中间态。
 
-#[cfg(windows)]
 use std::path::PathBuf;
 use tauri::AppHandle;
 #[cfg(windows)]

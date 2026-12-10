@@ -290,9 +290,9 @@ async fn finish_stream(
 
 /// 杀掉整棵进程树。子进程可能又拉起了别的程序，只杀直接子进程不够。
 fn kill_tree(pid: Option<u32>, child: &mut tokio::process::Child) {
+    // /T 连子孙进程一起杀，/F 强制——只杀直接子进程会留下 python 之类的孙子进程。
     #[cfg(windows)]
     if let Some(pid) = pid {
-        // /T 连子孙进程一起杀，/F 强制。
         let args = ["/PID", &pid.to_string(), "/T", "/F"];
         let _ = std::process::Command::new("taskkill")
             .args(args)
@@ -300,6 +300,8 @@ fn kill_tree(pid: Option<u32>, child: &mut tokio::process::Child) {
             .stderr(Stdio::null())
             .status();
     }
+    #[cfg(not(windows))]
+    let _ = pid;
     let _ = child.start_kill();
 }
 
