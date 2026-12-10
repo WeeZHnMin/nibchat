@@ -130,7 +130,7 @@ fn main() {
             app::clipboard::read_clipboard_text,
             app::clipboard::copy_text_to_clipboard,
             app::screen_overlay::begin_screen_capture,
-            app::screen_overlay::discard_screenshot,
+            app::screen_overlay::take_screenshot,
             app::screen_overlay::get_capture_config,
             app::screen_overlay::set_capture_config,
             app::clipboard::copy_image_to_clipboard,

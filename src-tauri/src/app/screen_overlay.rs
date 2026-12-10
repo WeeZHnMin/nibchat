@@ -4,9 +4,13 @@
 //! 截图时先抓屏、把成品画进窗口，然后才显示——用户看到的第一帧
 //! 就已经是加了遮罩的截图，没有窗口放大或变黑的中间态。
 
+#[cfg(windows)]
 use std::path::PathBuf;
-use tauri::{AppHandle, Manager};
+use tauri::AppHandle;
+#[cfg(windows)]
+use tauri::Manager;
 
+#[cfg(windows)]
 static OVERLAY_HWND: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
 
 #[cfg(windows)]
@@ -15,14 +19,17 @@ pub(crate) const WM_APP_BEGIN: u32 = 0x8000 + 1;
 pub(crate) const WM_APP_CANCEL: u32 = 0x8000 + 2;
 
 /// 一次待处理的截图请求。
+#[cfg(windows)]
 struct Pending {
     purpose: String,
     exclude_main: bool,
 }
 
+#[cfg(windows)]
 static PENDING: std::sync::Mutex<Option<Pending>> = std::sync::Mutex::new(None);
 
 /// 主窗口是否正被排除在截屏之外。
+#[cfg(windows)]
 static EXCLUDED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 #[derive(Clone, serde::Deserialize, serde::Serialize)]
@@ -155,16 +162,22 @@ pub async fn begin_screen_capture(
     }
 }
 
-/// 前端读走图片后删临时文件，避免截图多了在临时目录里堆积。
+/// 读回截图字节并删掉临时文件。
+///
+/// 不走 asset 协议：打包后 CSP 会拦 `fetch(asset://…)`，而开发时没有这道 CSP，
+/// 于是只有发行版拿不到图。IPC 本身不受 CSP 约束，直接用字节传。
 #[tauri::command]
-pub fn discard_screenshot(path: String) -> Result<(), String> {
-    std::fs::remove_file(&path).map_err(|error| error.to_string())
+pub fn take_screenshot(path: String) -> Result<Vec<u8>, String> {
+    let bytes = std::fs::read(&path).map_err(|error| error.to_string())?;
+    let _ = std::fs::remove_file(&path);
+    Ok(bytes)
 }
 
 /// 把主窗口从截屏里排除。
 ///
 /// 不能改成隐藏再显示：transparent 窗口的 WebView2 这时会丢掉不透明背景，
 /// 整个窗口变成半透明。系统的排除接口不动窗口状态，只是不让它进截屏。
+#[cfg(windows)]
 async fn exclude_main_window(app: &AppHandle) -> bool {
     use std::sync::atomic::Ordering;
     let Some(window) = app.get_webview_window("main") else {
@@ -198,6 +211,7 @@ async fn exclude_main_window(app: &AppHandle) -> bool {
     applied
 }
 
+#[cfg(windows)]
 fn restore_main_window(app: &AppHandle) {
     use std::sync::atomic::Ordering;
     if !EXCLUDED.swap(false, Ordering::SeqCst) {
@@ -220,10 +234,12 @@ fn restore_main_window(app: &AppHandle) {
     });
 }
 
+#[cfg(windows)]
 fn take_pending() -> Option<Pending> {
     PENDING.lock().ok().and_then(|mut guard| guard.take())
 }
 
+#[cfg(windows)]
 #[derive(serde::Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
 struct ShotResult {
@@ -233,6 +249,7 @@ struct ShotResult {
     height: u32,
 }
 
+#[cfg(windows)]
 #[derive(serde::Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
 struct ShotCancel {
