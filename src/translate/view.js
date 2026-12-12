@@ -60,10 +60,13 @@ export class TranslateView extends PanelView {
   async quickTranslateText(text) {
     const trimmed = String(text ?? "").trim();
     if (!trimmed) return;
+    // 内容一样就是同一个词被重复选中，不需要再翻一次；不一样才翻。
+    const same = this.#dom.source.value.trim() === trimmed && this.#images.length === 0;
     this.#dom.source.value = trimmed;
     this.#images = [];
     this.#renderAttachments();
     this.#refresh();
+    if (same) return;
     await this.#translate();
   }
 

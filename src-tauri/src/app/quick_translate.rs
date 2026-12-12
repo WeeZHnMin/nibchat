@@ -30,6 +30,9 @@ mod windows {
     };
 
     const DOUBLE_TAP_WINDOW_MS: u64 = 400;
+    /// 自己模拟按键的标记。钩子是全局的，会把我们发出去的 Ctrl+C 也收进来，
+    /// 不排除就会污染双击判断的状态。
+    const SYNTHETIC: usize = 0x4E49_4243;
     const CAPTURE_POLL_TIMES: u32 = 30;
     const CAPTURE_POLL_INTERVAL_MS: u64 = 50;
 
@@ -41,20 +44,6 @@ mod windows {
     static CTRL_HELD: AtomicBool = AtomicBool::new(false);
     static DIRTY: AtomicBool = AtomicBool::new(false);
     static BUSY: AtomicBool = AtomicBool::new(false);
-    static LAST_TEXT: OnceLock<Mutex<String>> = OnceLock::new();
-
-    fn is_repeat(text: &str) -> bool {
-        let cache = LAST_TEXT.get_or_init(|| Mutex::new(String::new()));
-        let Ok(mut guard) = cache.lock() else {
-            return false;
-        };
-        if guard.as_str() == text {
-            return true;
-        }
-        guard.clear();
-        guard.push_str(text);
-        false
-    }
 
     fn now_ms() -> u64 {
         static START: OnceLock<Instant> = OnceLock::new();
@@ -87,32 +76,15 @@ mod windows {
                     return;
                 }
                 store_hook(hook as isize);
-                // 系统会在回调超时等情况下静默卸载钩子，而消息循环照常运行，
-                // 所以从外部看不出失效。这里定期重装一次：钩子本身很便宜，
-                // 宁可多装也不能让双击 Ctrl 毫无提示地永久失灵。
-                std::thread::Builder::new()
-                    .name("ctrl-hook-watchdog".into())
-                    .spawn(|| loop {
-                        std::thread::sleep(std::time::Duration::from_secs(30));
-                        let current = load_hook();
-                        if current != 0 {
-                            UnhookWindowsHookEx(current as _);
-                        }
-                        let fresh = SetWindowsHookExW(
-                            WH_KEYBOARD_LL,
-                            Some(hook_proc),
-                            std::ptr::null_mut(),
-                            0,
-                        );
-                        store_hook(if fresh.is_null() { 0 } else { fresh as isize });
-                    })
-                    .ok();
 
+                // 低级键盘钩子只属于安装它的线程，且必须由该线程的消息循环派发。
+                // 从别的线程重装会让回调失去派发者，双击 Ctrl 直接失效。
                 let mut msg: MSG = std::mem::zeroed();
                 while GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) > 0 {
                     TranslateMessage(&msg);
                     DispatchMessageW(&msg);
                 }
+                UnhookWindowsHookEx(load_hook() as _);
             })
             .map_err(|error| format!("无法启动键盘监听线程：{error}"))?;
         Ok(())
@@ -123,6 +95,9 @@ mod windows {
     unsafe extern "system" fn hook_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
         if code >= 0 {
             let info = &*(lparam as *const KBDLLHOOKSTRUCT);
+            if info.dwExtraInfo == SYNTHETIC {
+                return CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam);
+            }
             let vk = info.vkCode as u16;
             let is_ctrl = vk == VK_LCONTROL || vk == VK_RCONTROL;
             match wparam as u32 {
@@ -186,9 +161,6 @@ mod windows {
             BUSY.store(false, Ordering::SeqCst);
             match result {
                 Ok(text) => {
-                    if is_repeat(&text) {
-                        return;
-                    }
                     crate::app::window::raise_main_window(&app);
                     let _ = app.emit("translate://quick-text", text);
                 }
@@ -217,9 +189,10 @@ mod windows {
         for _ in 0..CAPTURE_POLL_TIMES {
             std::thread::sleep(Duration::from_millis(CAPTURE_POLL_INTERVAL_MS));
             if clipboard_sequence() != baseline {
+                // 只看有没有拿到非空文本。选中的内容恰好等于剪贴板旧值也算选中，
+                // 那种情况交给前端判断要不要重新翻译。
                 let after = read_clipboard_text().ok().unwrap_or_default();
-                // 内容必须真的变了且非空，否则多半只是按了两下没选中。
-                if !after.trim().is_empty() && after != before {
+                if !after.trim().is_empty() {
                     captured = Some(after);
                 }
                 break;
@@ -251,7 +224,7 @@ mod windows {
                 wScan: 0,
                 dwFlags: if up { KEYEVENTF_KEYUP } else { 0 },
                 time: 0,
-                dwExtraInfo: 0,
+                dwExtraInfo: SYNTHETIC,
             };
         }
         let sent = unsafe {
