@@ -165,6 +165,10 @@ pub fn handle_shortcut(app: &AppHandle, shortcut: &Shortcut, state: ShortcutStat
     if settings.suspended.lock().map(|value| *value).unwrap_or(false) {
         return;
     }
+    // 截图期间按键会一起到达，这里直接按实际请求拦掉，不再依赖标志是否恢复。
+    if crate::app::screen_overlay::is_capturing() {
+        return;
+    }
     let Ok(config) = settings.config.lock() else {
         return;
     };
@@ -215,10 +219,21 @@ pub fn get_shortcuts(state: tauri::State<ShortcutSettings>) -> Result<ShortcutCo
         .map_err(|error| error.to_string())
 }
 
-/// 挂起/恢复全局快捷键。截图覆盖层显示期间要用它，避免热键穿透。
+/// 挂起/恢复全局快捷键：只翻标志，不动系统注册。
+///
+/// 之前这里会 unregister 再 register，一旦恢复时注册失败（被别的程序抢走、
+/// 或覆盖层线程提前结束没走到恢复），全部快捷键就永久失效了。
+/// 热键继续保持注册，由 handle_shortcut 读标志决定是否响应。
 pub fn suspend(app: &AppHandle, suspended: bool) -> Result<(), String> {
     let state = app.state::<ShortcutSettings>();
     *state.suspended.lock().map_err(|error| error.to_string())? = suspended;
+    Ok(())
+}
+
+/// 设置页录制快捷键时用：必须真的摘掉系统注册，否则录制中的按键会被热键吃掉。
+pub fn set_suspended_for_recording(app: &AppHandle, suspended: bool) -> Result<(), String> {
+    suspend(app, suspended)?;
+    let state = app.state::<ShortcutSettings>();
     let shortcuts = app.global_shortcut();
     let config = state.config.lock().map_err(|error| error.to_string())?.clone();
     for (action, accelerator) in entries(&config) {
@@ -239,7 +254,7 @@ pub fn suspend(app: &AppHandle, suspended: bool) -> Result<(), String> {
 
 #[tauri::command]
 pub fn set_shortcuts_suspended(app: AppHandle, suspended: bool) -> Result<(), String> {
-    suspend(&app, suspended)
+    set_suspended_for_recording(&app, suspended)
 }
 
 /// 空串表示「不绑定快捷键」——用户在录制时按 ESC 就是这样。
@@ -376,5 +391,15 @@ mod tests {
     fn garbage_reports_an_error_instead_of_silently_resetting() {
         let parsed = parse_optional("这不是快捷键");
         assert!(parsed.is_err(), "无法解析的内容要明确报错");
+    }
+}
+
+#[cfg(all(test, windows))]
+mod capture_guard_tests {
+    use crate::app::screen_overlay;
+
+    #[test]
+    fn capturing_is_false_when_nothing_pending() {
+        assert!(!screen_overlay::is_capturing());
     }
 }

@@ -22,7 +22,15 @@ pub(crate) const WM_APP_CANCEL: u32 = 0x8000 + 2;
 struct Pending {
     purpose: String,
     exclude_main: bool,
+    started: std::time::Instant,
 }
+
+/// 超过这个时长的请求一律视为残留。
+///
+/// 覆盖层线程异常结束、或命令中途 panic 时 PENDING 不会被清掉，
+/// 不清就会让 is_capturing 永远为真，所有快捷键跟着失效。
+#[cfg(windows)]
+const STALE_AFTER: std::time::Duration = std::time::Duration::from_secs(600);
 
 #[cfg(windows)]
 static PENDING: std::sync::Mutex<Option<Pending>> = std::sync::Mutex::new(None);
@@ -140,7 +148,11 @@ pub async fn begin_screen_capture(
             if guard.is_some() {
                 return Err("正在截图".into());
             }
-            *guard = Some(Pending { purpose, exclude_main });
+            *guard = Some(Pending {
+                purpose,
+                exclude_main,
+                started: std::time::Instant::now(),
+            });
         }
         if exclude_main {
             exclude_main_window(&app).await;
@@ -235,6 +247,29 @@ fn restore_main_window(app: &AppHandle) {
         }
         let _ = handle.set_focus();
     });
+}
+
+/// 是否有截图正在进行。热键回调用它拦截穿透，比单看挂起标志可靠：
+/// 覆盖层异常退出时标志可能没来得及恢复，这里以实际请求为准。
+pub fn is_capturing() -> bool {
+    #[cfg(windows)]
+    {
+        let Ok(mut guard) = PENDING.lock() else {
+            return false;
+        };
+        let Some(pending) = guard.as_ref() else {
+            return false;
+        };
+        if pending.started.elapsed() > STALE_AFTER {
+            *guard = None;
+            return false;
+        }
+        true
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
 }
 
 #[cfg(windows)]
