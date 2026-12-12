@@ -14,30 +14,20 @@ use tauri::{AppHandle, Emitter, Manager};
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RiskDecision {
-    /// 决策侧的业务码，真机上是 "10000"（注意不是 error_code）。
     pub code: String,
-    /// 决策来源，真机上是 "shark_admin"（字节风控后台）。
     pub from: String,
-    /// `type`：目前只见过 "verify"。
     pub kind: String,
-    /// `subtype`：目前只见过 "semantic_reasoning"。
     pub subtype: String,
-    /// `verify_scene`：真机上是 "doubao_message_web"。
     pub scene: String,
-    /// 报障用。
     pub log_id: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RiskKind {
-    /// 要求用户完成身份验证（`type: verify`）。
     Verify,
-    /// 限流 / 触发验证（`710022004`）。
     RateLimited,
-    /// 登录态失效（HTTP 401/403）。
     LoginExpired,
-    /// 认不出来的错误帧。
     Unknown,
 }
 
@@ -47,7 +37,6 @@ pub struct RiskEvent {
     pub kind: RiskKind,
     pub error_code: Option<i64>,
     pub error_msg: String,
-    /// 给用户看的一句话。
     pub message: String,
     /// 现在立刻重发有没有意义。`Verify` 必须先去验证；`RateLimited` 冷却后可以。
     pub retryable: bool,
@@ -112,7 +101,6 @@ pub fn classify(
     RiskKind::Unknown
 }
 
-/// 真机抓到的限流码。
 pub const RATE_LIMITED_CODE: i64 = 710_022_004;
 
 /// 从 `STREAM_ERROR` 的 data 构造一个风险事件。

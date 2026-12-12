@@ -3,7 +3,7 @@ import { closeContextMenu, showContextMenu } from "../ui/context-menu";
 import { REASONING_LEVELS, reasoningLabel } from "../settings/model-settings";
 import { showImagePreview } from "../render/media";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
-import { captureScreenshot, pixelsToFile } from "./clipboard-image";
+import { captureScreenshot, pixelsToFile } from "./screenshot";
 import { copyText } from "../ui/clipboard";
 import { formatFileSize } from "../ui/format";
 

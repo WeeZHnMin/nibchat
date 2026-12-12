@@ -66,8 +66,7 @@ function choose(type) {
     if (type == null) localStorage.removeItem(STORAGE_KEY);
     else localStorage.setItem(STORAGE_KEY, String(type));
   } catch {
-    // localStorage 不可用时只影响「记住上次选择」，不影响本次会话。
-  }
+      }
   renderButton();
 }
 
@@ -76,7 +75,6 @@ export function currentSkill() {
   return current;
 }
 
-/// 当前选中的生图模型。只有技能是图片时才用得上。
 export function currentImageModel() {
   return current === 3 ? imageModel : null;
 }
@@ -113,7 +111,6 @@ export function initSkillToggle() {
         try {
           localStorage.setItem(MODEL_KEY, item.value);
         } catch {
-          // 存不住就只在本次会话生效。
         }
         buttonEl.setAttribute("aria-expanded", "false");
       },
@@ -159,6 +156,5 @@ export function initSkillToggle() {
   });
 
   renderButton();
-  // 协议还没确定时先按 OpenAI 藏起来；拿到配置后 syncSkillVisibility 会纠正。
-  if (knownProtocol == null) syncSkillVisibility("openai");
+    if (knownProtocol == null) syncSkillVisibility("openai");
 }

@@ -1,13 +1,43 @@
-// 截图：Rust 侧常驻的全屏原生窗口负责框选，这里只发起请求、接结果。
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
-let counter = 0;
+export function pixelsToFile({ pixels, width, height }, name) {
+  const binary = atob(pixels);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
 
-/// 发起一次截图。用户在覆盖层里框选完成后返回 PNG 的 File；Esc/右键取消返回 null。
-///
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const context = canvas.getContext("2d");
+  const image = context.createImageData(width, height);
+  image.data.set(bytes);
+  context.putImageData(image, 0, 0);
+
+  return new Promise((resolve) => {
+    canvas.toBlob((blob) => {
+      resolve(blob ? new File([blob], name, { type: "image/png" }) : null);
+    }, "image/png");
+  });
+}
+
+// 截图走 Rust 侧常驻的全屏原生窗口：这里只发起请求、接结果、把像素转成 File。
+
+let counter = 0;
+/// 正在进行的截图。同一时间只允许一次：否则重复触发会留下永远等不到结果的监听器。
+let inFlight = null;
+
+/// 框选完成后返回 PNG 的 File；Esc/右键取消返回 null。
 /// excludeMain 省略时走后端保存的勾选状态。
-export async function startScreenCapture(excludeMain) {
+export function captureScreenshot(excludeMain) {
+  if (inFlight) return inFlight;
+  inFlight = captureOnce(excludeMain).finally(() => {
+    inFlight = null;
+  });
+  return inFlight;
+}
+
+async function captureOnce(excludeMain) {
   counter += 1;
   const purpose = `shot-${Date.now()}-${counter}`;
 
@@ -54,3 +84,4 @@ export async function startScreenCapture(excludeMain) {
   for (const stop of stops) stop();
   return file;
 }
+

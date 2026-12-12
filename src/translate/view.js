@@ -4,7 +4,7 @@ import { PanelView } from "../app/views";
 import { copyText } from "../ui/clipboard";
 import { showContextMenu } from "../ui/context-menu";
 // 剪贴板图片是原始 RGBA，得用它转成 PNG。
-import { pixelsToFile } from "../chat/clipboard-image";
+import { pixelsToFile } from "../chat/screenshot";
 import { formatTime } from "../ui/format";
 import { DOMAINS, LANGUAGES, detectScript, labelOf, resolveDirection } from "./languages";
 
@@ -18,7 +18,6 @@ export class TranslateView extends PanelView {
   #audio = null;
   /// 上一次翻译实际用的目标语言，朗读判不出语种时兜底。
   #lastTarget = "";
-  /// 由 main.js 接上：打开独立的翻译历史页。
   onOpenHistory = null;
 
   constructor(options) {
@@ -130,7 +129,6 @@ export class TranslateView extends PanelView {
     }
   }
 
-  /// 读成 data URL 挂到队列上。
   async #addImages(files) {
     for (const file of files) {
       if (this.#images.length >= 4) break;
@@ -475,8 +473,7 @@ export class TranslateView extends PanelView {
     });
 
     this.element.querySelector("#paste").addEventListener("click", async () => {
-      // 剪贴板里是图就贴图，是文字就贴文字。
-      // read_clipboard_image 给的是**原始 RGBA 像素**，不是 PNG，
+        // read_clipboard_image 给的是**原始 RGBA 像素**，不是 PNG，
       // 直接当 data URL 用会花屏——必须过一遍 pixelsToFile 编码。
       try {
         if (await invoke("clipboard_has_image")) {
@@ -566,7 +563,6 @@ export class TranslateView extends PanelView {
     return !this.element.hidden;
   }
 
-  /// 下拉菜单。`disabledOf` 用来把纯提示项变灰。
   #menu(button, list, current, onPick, disabledOf = (item) => item.code.startsWith("__")) {
     const rect = button.getBoundingClientRect();
     showContextMenu(

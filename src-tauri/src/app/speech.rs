@@ -1,8 +1,6 @@
 //! 朗读文本。
 //!
-//! 优先用 Edge 在线神经语音（音质好），合成出 mp3 交给前端播放；联网失败或
-//! 协议失效时回退到系统 SAPI 语音（音质差但离线可用）。
-//!
+//! 优先 Edge 在线神经语音，合成 mp3 交给前端播放；失败时回退系统 SAPI。
 //! 不用 WebView2 的 `speechSynthesis`（getVoices() 常为空），也不用 `tts` crate
 //! （枚举不到完整语音包）。
 
@@ -27,7 +25,6 @@ pub async fn speak_text(_app: AppHandle, text: String, lang: String) -> Result<S
         });
     }
 
-    // 先试 Edge 在线合成。
     let target = std::env::temp_dir().join(format!(
         "nibchat-tts-{}.mp3",
         uuid::Uuid::new_v4().simple()
@@ -45,7 +42,6 @@ pub async fn speak_text(_app: AppHandle, text: String, lang: String) -> Result<S
         }
     }
 
-    // 回退：系统 SAPI 语音。
     #[cfg(windows)]
     {
         tauri::async_runtime::spawn_blocking(move || say_sapi(&content, &lang))

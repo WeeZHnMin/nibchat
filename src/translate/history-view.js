@@ -9,6 +9,8 @@ export class TranslateHistoryView extends PanelView {
   #search;
   #count;
   #onPick = null;
+  /// 从哪一页进来的：返回时回到它，而不是直接落回对话页。
+  #returnTo = null;
 
   /// 全量记录缓存。搜索在前端过滤——上限 200 条，逐条比对原文和译文
   /// 比来回打一次 IPC 快，输入时也不会有延迟。
@@ -21,9 +23,11 @@ export class TranslateHistoryView extends PanelView {
     this.#search = this.element.querySelector("#translate-history-search");
     this.#count = this.element.querySelector("#translate-history-count");
 
-    this.element
-      .querySelector("#translate-history-back")
-      .addEventListener("click", () => this.manager.close(this));
+    this.element.querySelector("#translate-history-back").addEventListener("click", () => {
+      const back = this.#returnTo;
+      if (back) this.manager.open(back);
+      else this.manager.close(this);
+    });
 
     this.#search.addEventListener("input", () => this.#render());
     // Esc 先清空搜索，再按一次才关页面。
@@ -40,6 +44,11 @@ export class TranslateHistoryView extends PanelView {
   /// 由翻译页提供：点一条记录后把内容填回去。
   onPick(handler) {
     this.#onPick = handler;
+  }
+
+  /// 由 main.js 指定返回目标，让「返回」回到翻译页而不是对话页。
+  returnTo(view) {
+    this.#returnTo = view;
   }
 
   activate() {

@@ -145,9 +145,13 @@ pub async fn begin_screen_capture(
         if exclude_main {
             exclude_main_window(&app).await;
         }
+        // 覆盖层显示期间挂起全局快捷键：否则再按一次截图会并发进入，
+        // 留下一个永远等不到结果的监听，之后截图快捷键就整个失效了。
+        let _ = crate::app::shortcuts::suspend(&app, true);
         if windows::notify(handle) {
             return Ok(());
         }
+        let _ = crate::app::shortcuts::suspend(&app, false);
         if let Ok(mut guard) = PENDING.lock() {
             guard.take();
         }
@@ -954,6 +958,8 @@ mod windows {
             state.hook = std::ptr::null_mut();
         }
         ShowWindow(state.hwnd, SW_HIDE);
+        // 覆盖层结束时一定要恢复全局快捷键，否则截图之后再按都没反应。
+        let _ = crate::app::shortcuts::suspend(&state.app, false);
         if state.restore_main {
             state.restore_main = false;
             super::restore_main_window(&state.app);

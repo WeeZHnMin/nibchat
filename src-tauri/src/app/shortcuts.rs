@@ -215,12 +215,9 @@ pub fn get_shortcuts(state: tauri::State<ShortcutSettings>) -> Result<ShortcutCo
         .map_err(|error| error.to_string())
 }
 
-#[tauri::command]
-pub fn set_shortcuts_suspended(
-    app: AppHandle,
-    suspended: bool,
-    state: tauri::State<ShortcutSettings>,
-) -> Result<(), String> {
+/// 挂起/恢复全局快捷键。截图覆盖层显示期间要用它，避免热键穿透。
+pub fn suspend(app: &AppHandle, suspended: bool) -> Result<(), String> {
+    let state = app.state::<ShortcutSettings>();
     *state.suspended.lock().map_err(|error| error.to_string())? = suspended;
     let shortcuts = app.global_shortcut();
     let config = state.config.lock().map_err(|error| error.to_string())?.clone();
@@ -238,6 +235,11 @@ pub fn set_shortcuts_suspended(
         }
     }
     Ok(())
+}
+
+#[tauri::command]
+pub fn set_shortcuts_suspended(app: AppHandle, suspended: bool) -> Result<(), String> {
+    suspend(&app, suspended)
 }
 
 /// 空串表示「不绑定快捷键」——用户在录制时按 ESC 就是这样。

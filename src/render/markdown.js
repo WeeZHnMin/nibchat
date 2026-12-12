@@ -163,11 +163,8 @@ function promoteMultilineMath(text) {
   );
 }
 
-/// KaTeX 渲染后同时输出 `<annotation encoding="application/x-tex">`（原始 LaTeX）
-/// 和可见的 HTML。浏览器复制走 HTML 那份，粘出来是一串乱码。
-///
-/// 这里接管 copy：把选区里每个公式换回 LaTeX 源码，再取整体文本。
-/// 这样「只选一个公式」和「选中整段带公式的回复」都能拿到原生 LaTeX。
+/// KaTeX 同时输出 `<annotation>`（原始 LaTeX）和可见 HTML，浏览器复制走后者，
+/// 粘出来是乱码。这里接管 copy，把选区里的公式换回 LaTeX 源码。
 let mathCopyInstalled = false;
 
 function installMathCopy() {
@@ -198,10 +195,8 @@ function installMathCopy() {
   });
 }
 
-/// 用户消息用：只把公式渲染出来，其余保持纯文本。
-///
-/// 用户输入不该按 Markdown 解释（`#`、`*` 会莫名其妙变成标题和列表），
-/// 但他手打的 LaTeX 确实希望看到效果，所以单独走一遍数学替换。
+/// 用户输入不按 Markdown 解释（`#`、`*` 会变成标题和列表），
+/// 但手打的 LaTeX 要看到效果，所以只跑一遍数学替换。
 export function renderPlainWithMath(text = "") {
   const container = document.createElement("div");
   const source = promoteMultilineMath(String(text));
