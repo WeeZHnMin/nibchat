@@ -29,25 +29,34 @@ pub struct LoginState {
     pub identity_path: String,
 }
 
+const SCRIPT: &str = "doubao-login.mjs";
+
 fn identity_path(app: &AppHandle) -> Result<std::path::PathBuf, String> {
     crate::app::paths::config_dir(app).map(|dir| dir.join(IDENTITY_FILE))
 }
 
-fn script_path() -> Result<std::path::PathBuf, String> {
+/// 登录脚本的位置。
+///
+/// 打包时 `../scripts/doubao-login.mjs` 会被 Tauri 存成 `_up_/scripts/...`
+/// （`..` 变成 `_up_`），光看 exe 同级的 `scripts/` 永远找不到。
+fn script_path(app: &AppHandle) -> Result<std::path::PathBuf, String> {
+    use tauri::Manager;
+
     let mut candidates: Vec<std::path::PathBuf> = Vec::new();
+    if let Ok(dir) = app.path().resource_dir() {
+        candidates.push(dir.join("_up_").join("scripts").join(SCRIPT));
+        candidates.push(dir.join("scripts").join(SCRIPT));
+        candidates.push(dir.join(SCRIPT));
+    }
     if let Ok(exe) = std::env::current_exe() {
         if let Some(dir) = exe.parent() {
-            candidates.push(dir.join("scripts").join("doubao-login.mjs"));
-            candidates.push(dir.join("doubao-login.mjs"));
+            candidates.push(dir.join("_up_").join("scripts").join(SCRIPT));
+            candidates.push(dir.join("scripts").join(SCRIPT));
+            candidates.push(dir.join(SCRIPT));
         }
     }
     if let Some(manifest) = option_env!("CARGO_MANIFEST_DIR") {
-        candidates.push(
-            std::path::Path::new(manifest)
-                .join("..")
-                .join("scripts")
-                .join("doubao-login.mjs"),
-        );
+        candidates.push(std::path::Path::new(manifest).join("..").join("scripts").join(SCRIPT));
     }
     candidates
         .into_iter()
@@ -185,7 +194,7 @@ pub fn doubao_login_state(app: AppHandle) -> Result<LoginState, String> {
 
 #[tauri::command]
 pub async fn doubao_login(app: AppHandle) -> Result<LoginState, String> {
-    let script = script_path()?;
+    let script = script_path(&app)?;
     let target = identity_path(&app)?;
     if let Some(directory) = target.parent() {
         std::fs::create_dir_all(directory).map_err(|error| error.to_string())?;

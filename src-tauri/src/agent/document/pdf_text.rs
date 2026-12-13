@@ -12,12 +12,14 @@ const DLL_NAME: &str = "libpdfium.so";
 
 const MAX_CHARS_PER_PAGE: usize = 20_000;
 
+/// 打包后 DLL 落在安装目录的 `libs/` 下，和 exe 同级。
 fn dll_candidates() -> Vec<PathBuf> {
     let mut candidates = Vec::new();
     if let Ok(exe) = std::env::current_exe() {
         if let Some(dir) = exe.parent() {
             candidates.push(dir.join(DLL_NAME));
-            candidates.push(dir.join("resources").join(DLL_NAME));
+            candidates.push(dir.join("libs").join(DLL_NAME));
+            candidates.push(dir.join("resources").join("libs").join(DLL_NAME));
         }
     }
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
