@@ -19,7 +19,7 @@ fn dll_candidates() -> Vec<PathBuf> {
         if let Some(dir) = exe.parent() {
             candidates.push(dir.join(DLL_NAME));
             candidates.push(dir.join("libs").join(DLL_NAME));
-            candidates.push(dir.join("resources").join("libs").join(DLL_NAME));
+            candidates.push(dir.join("resources").join(DLL_NAME));
         }
     }
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -158,6 +158,18 @@ mod tests {
         assert!(
             candidates.iter().any(|path| path.ends_with("libs/pdfium.dll")),
             "开发路径应在候选里：{candidates:?}"
+        );
+    }
+
+    /// 安装包里 DLL 在 `libs/`，和 exe 同级（实测 0.5.7 安装包）。
+    #[test]
+    fn exe_sibling_libs_dir_is_a_candidate() {
+        let candidates = dll_candidates();
+        assert!(
+            candidates
+                .iter()
+                .any(|path| path.ends_with(r"libs\pdfium.dll") || path.ends_with("libs/pdfium.dll")),
+            "安装包布局要在候选里：{candidates:?}"
         );
     }
 
