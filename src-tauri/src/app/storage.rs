@@ -757,6 +757,23 @@ pub fn load_messages(
     state.messages(&conversation_id)
 }
 
+/// 读一条消息的完整内容。编辑时用它拿回原有附件，避免只改文字把附件丢掉。
+#[tauri::command]
+pub fn load_message(
+    message_id: String,
+    state: tauri::State<Storage>,
+) -> Result<serde_json::Value, String> {
+    let connection = state.connection.lock().map_err(|error| error.to_string())?;
+    let parts: String = connection
+        .query_row(
+            "SELECT parts FROM messages WHERE id = ?1",
+            [&message_id],
+            |row| row.get(0),
+        )
+        .map_err(|error| format!("没有这条消息：{error}"))?;
+    serde_json::from_str(&parts).map_err(|error| error.to_string())
+}
+
 #[derive(Clone, Debug, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RemoteSession {

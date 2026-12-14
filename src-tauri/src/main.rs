@@ -94,6 +94,7 @@ fn main() {
             app::storage::switch_message_version,
             app::storage::get_message_versions,
             app::storage::load_messages,
+            app::storage::load_message,
             agent::projection::get_system_prompt,
             agent::projection::set_system_prompt,
             agent::models::get_model_config,

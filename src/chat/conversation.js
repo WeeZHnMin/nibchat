@@ -330,11 +330,16 @@ export function createConversationRunner({
 
   /// 编辑一条用户消息：更新内容、删掉它之后的旧回答、用新内容重新生成。
   async function editMessage({ messageId, text, conversationId }) {
-    const parts = [{ type: "text", text }];
+    // 只改文字：附件（图片、文件、文件夹）原样保留。
+    const existing = await invoke("load_message", { messageId }).catch(() => null);
+    const attachments = (existing || []).filter(
+      (part) => part.type !== "text" && part.type !== "markdown",
+    );
+    const parts = [{ type: "text", text }, ...attachments];
     // 后端自己会归档当前版本并清掉它之后的旧回答，这里只同步界面。
     await invoke("edit_user_message", { messageId, parts });
     const element = clearAfter(messageId);
-    if (element) setPlainText(element, text);
+    if (element) updateTextPart(element, text);
     await sendExisting({ role: "user", parts }, conversationId);
   }
 
@@ -360,14 +365,19 @@ export function createConversationRunner({
   }
 
   /// 用户消息按纯文本渲染，和 appendMessage 保持一致。
-  function setPlainText(element, text) {
+  /// 只改文字节点，附件缩略图/卡片保持原样。
+  function updateTextPart(element, text) {
     const content = element.querySelector(".message-content");
     if (!content) return;
-    content.replaceChildren();
-    const body = document.createElement("div");
-    body.className = "markdown-body";
-    body.textContent = text;
-    content.append(body);
+    const body = content.querySelector(".markdown-body");
+    if (body) {
+      body.textContent = text;
+      return;
+    }
+    const next = document.createElement("div");
+    next.className = "markdown-body";
+    next.textContent = text;
+    content.prepend(next);
   }
 
   /// 库里已经有这条消息，不重复落库，只发起一次生成。
