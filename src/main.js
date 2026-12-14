@@ -66,11 +66,12 @@ function renderMessage(message, options = {}) {
       ? ({ element, message: target, text }) => {
           const id = element.dataset.messageId || target.id;
           if (!id) return;
-          openInlineEditor(element, text, async (next) => {
+          openInlineEditor(element, text, async (next, extraParts) => {
             await runner.editMessage({
               messageId: id,
               text: next,
               conversationId: history.currentId,
+              extraParts,
             });
             void attachMessageVersions(element, id, switchVersion);
           });

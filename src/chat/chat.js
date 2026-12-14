@@ -1,5 +1,7 @@
 import { copyText } from "../ui/clipboard";
 import { invoke } from "@tauri-apps/api/core";
+import { buildAttachmentPart } from "./attachments";
+import { pixelsToFile } from "./screenshot";
 import { showContextMenu } from "../ui/context-menu";
 import { renderMarkdown } from "../render/markdown";
 import { renderCitationsPart, renderImagePart, renderMusicPart } from "../render/media";
@@ -162,16 +164,31 @@ export function openInlineEditor(element, initialText, onSend) {
   input.value = initialText;
   input.rows = 1;
 
+  const files = document.createElement("input");
+  files.type = "file";
+  files.multiple = true;
+  files.hidden = true;
+  files.addEventListener("change", () => {
+    const picked = [...files.files];
+    files.value = "";
+    if (picked.length) void addFiles(picked);
+  });
+
+  const chips = document.createElement("div");
+  chips.className = "message-editor-files";
+  chips.hidden = true;
+
   const footer = document.createElement("div");
   footer.className = "message-editor-footer";
 
   const attach = document.createElement("button");
   attach.type = "button";
   attach.className = "message-editor-attach";
-  attach.title = "编辑时暂不支持修改附件";
-  attach.setAttribute("aria-label", "编辑时暂不支持修改附件");
+  attach.title = "上传文件或图片";
+  attach.setAttribute("aria-label", "上传文件或图片");
   attach.innerHTML =
     '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5 12.5 20a5.5 5.5 0 0 1-7.8-7.8l8.5-8.5a3.7 3.7 0 0 1 5.2 5.2l-8.5 8.5a1.8 1.8 0 0 1-2.6-2.6l7.8-7.8" /></svg>';
+  attach.addEventListener("click", () => files.click());
 
   const cancel = document.createElement("button");
   cancel.type = "button";
@@ -182,6 +199,45 @@ export function openInlineEditor(element, initialText, onSend) {
   send.type = "button";
   send.className = "message-editor-send";
   send.textContent = "发送";
+
+  const editorFiles = [];
+
+  const renderChips = () => {
+    chips.replaceChildren();
+    chips.hidden = editorFiles.length === 0;
+    for (const [index, entry] of editorFiles.entries()) {
+      const chip = document.createElement("span");
+      chip.className = "message-editor-file";
+      const name = document.createElement("span");
+      name.className = "message-editor-file-name";
+      name.textContent = entry.part.name || "文件";
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "message-editor-file-remove";
+      remove.title = "移除";
+      remove.setAttribute("aria-label", `移除 ${entry.part.name || "文件"}`);
+      remove.textContent = "×";
+      remove.addEventListener("click", () => {
+        editorFiles.splice(index, 1);
+        renderChips();
+      });
+      chip.append(name, remove);
+      chips.append(chip);
+    }
+  };
+
+  const addFiles = async (picked) => {
+    for (const file of picked) {
+      try {
+        const part = await buildAttachmentPart(file);
+        editorFiles.push({ part });
+      } catch (error) {
+        console.error("读取附件失败:", error);
+      }
+    }
+    renderChips();
+    grow();
+  };
 
   const close = () => {
     box.remove();
@@ -197,7 +253,7 @@ export function openInlineEditor(element, initialText, onSend) {
     }
     send.disabled = true;
     try {
-      await onSend(text);
+      await onSend(text, editorFiles.map((entry) => entry.part));
       close();
     } catch (error) {
       send.disabled = false;
@@ -209,6 +265,71 @@ export function openInlineEditor(element, initialText, onSend) {
     input.style.height = "auto";
     input.style.height = `${input.scrollHeight}px`;
   };
+
+  // WebView2 不给原生右键菜单，补一套和聊天输入框一致的复制/粘贴。
+  input.addEventListener("contextmenu", (event) => {
+    event.preventDefault();
+    const selected = input.value.slice(
+      input.selectionStart ?? 0,
+      input.selectionEnd ?? 0,
+    );
+    const paste = async () => {
+      const text = await invoke("read_clipboard_text").catch(() => "");
+      if (!text) return;
+      const start = input.selectionStart ?? input.value.length;
+      const end = input.selectionEnd ?? start;
+      input.setRangeText(text, start, end, "end");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.focus();
+    };
+    const items = [];
+    if (selected) items.push({ label: "复制", action: () => void copyText(selected) });
+    items.push({ label: "粘贴", action: () => void paste() });
+    if (input.value) {
+      items.push({ label: "全选", action: () => input.select() });
+      items.push({
+        label: "清空",
+        action: () => {
+          input.value = "";
+          input.dispatchEvent(new Event("input", { bubbles: true }));
+          input.focus();
+        },
+      });
+    }
+    showContextMenu(event.clientX, event.clientY, items);
+  });
+
+  // 和输入框一致：剪贴板里有图/文件就贴成附件，没有图就正常粘文字。
+  input.addEventListener("paste", async (event) => {
+    const items = [...(event.clipboardData?.items ?? [])];
+    const pasted = items
+      .filter((item) => item.kind === "file")
+      .map((item) => item.getAsFile())
+      .filter(Boolean);
+    if (pasted.length) {
+      event.preventDefault();
+      await addFiles(
+        pasted.map((file, index) =>
+          file.name && file.name !== "image.png"
+            ? file
+            : new File([file], `pasted-${Date.now()}-${index}.png`, {
+                type: file.type || "image/png",
+              }),
+        ),
+      );
+      return;
+    }
+    if (!window.__TAURI_INTERNALS__) return;
+    const hasImage = await invoke("clipboard_has_image").catch(() => false);
+    if (!hasImage) return;
+    event.preventDefault();
+    try {
+      const shot = await invoke("read_clipboard_image");
+      const file = await pixelsToFile(shot, `pasted-${Date.now()}.png`);
+      if (file) await addFiles([file]);
+    } catch {}
+  });
+
   cancel.addEventListener("click", close);
   send.addEventListener("click", () => void commit());
   input.addEventListener("input", grow);
@@ -220,13 +341,39 @@ export function openInlineEditor(element, initialText, onSend) {
   });
 
   footer.append(attach, cancel, send);
-  box.append(input, footer);
+  box.append(input, chips, footer, files);
   element.append(box);
   requestAnimationFrame(() => {
     input.focus();
     input.setSelectionRange(input.value.length, input.value.length);
     grow();
   });
+}
+
+/// 用新的 parts 重画一条已存在消息的正文（编辑后同步界面用）。
+export function rerenderMessageParts(element, parts) {
+  const content = element.querySelector(".message-content");
+  if (!content) return;
+  content.replaceChildren();
+  let tools = null;
+  for (const part of parts) {
+    if (part.type === "tool") {
+      if (!tools) {
+        tools = document.createElement("div");
+        tools.className = "tool-group";
+        content.append(tools);
+      }
+      const block = createToolBlock();
+      block.describe(part.server || "mcp", part.name || "tool");
+      block.setArguments(part.arguments);
+      block.setResult(part.result, part.error);
+      tools.append(block.element);
+      continue;
+    }
+    tools = null;
+    const rendered = renderPart(part, "user");
+    if (rendered) content.append(rendered);
+  }
 }
 
 export function appendMessage(

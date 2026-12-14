@@ -1453,3 +1453,52 @@
   min-width: 26px;
   text-align: center;
 }
+
+.message-editor-files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.message-editor-files[hidden] {
+  display: none;
+}
+
+.message-editor-file {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 180px;
+  padding: 3px 4px 3px 9px;
+  border-radius: 999px;
+  background: #f2f4f7;
+  color: #3c4149;
+  font-size: 11.5px;
+}
+
+.message-editor-file-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.message-editor-file-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: #8b9099;
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.message-editor-file-remove:hover {
+  background: rgba(0, 0, 0, 0.08);
+  color: #3c4149;
+}
