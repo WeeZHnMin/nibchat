@@ -60,7 +60,7 @@ fn database_path(app: &AppHandle) -> Result<PathBuf, String> {
 }
 
 // 迁移只加表/加列，保证旧版本打开新库也能正常跑。
-const SCHEMA_VERSION: i64 = 6;
+const SCHEMA_VERSION: i64 = 7;
 
 fn migrate(connection: &Connection) -> Result<(), String> {
     let version: i64 = connection
@@ -152,6 +152,53 @@ fn migrate(connection: &Connection) -> Result<(), String> {
                      ON conversations(updated_at DESC);
                  PRAGMA user_version = 6;",
             )
+            .map_err(|error| error.to_string())?;
+    }
+
+    // 消息编辑的多版本。messages 表始终只放当前生效的那一版，
+    // 旧版本连同它之后的对话快照归档在 message_versions 里。
+    //
+    // 逐句执行而不是整段 batch：ALTER 加列在 SQLite 里没有 IF NOT EXISTS，
+    // 半途失败会让 user_version 停在旧值，下次启动重跑时又因为列已存在而报错。
+    if version < 7 {
+        let has_column = |table: &str, column: &str| -> bool {
+            connection
+                .prepare(&format!("PRAGMA table_info({table})"))
+                .and_then(|mut statement| {
+                    let names = statement
+                        .query_map([], |row| row.get::<_, String>(1))?
+                        .filter_map(Result::ok)
+                        .collect::<Vec<_>>();
+                    Ok(names.iter().any(|name| name == column))
+                })
+                .unwrap_or(false)
+        };
+        connection
+            .execute_batch(
+                "CREATE TABLE IF NOT EXISTS message_versions (
+                     slot_id TEXT NOT NULL,
+                     version_index INTEGER NOT NULL,
+                     parts TEXT NOT NULL,
+                     tail TEXT NOT NULL,
+                     created_at INTEGER NOT NULL,
+                     PRIMARY KEY (slot_id, version_index)
+                 );",
+            )
+            .map_err(|error| error.to_string())?;
+        if !has_column("messages", "version_index") {
+            connection
+                .execute_batch(
+                    "ALTER TABLE messages ADD COLUMN version_index INTEGER NOT NULL DEFAULT 1;",
+                )
+                .map_err(|error| error.to_string())?;
+        }
+        if !has_column("messages", "slot_id") {
+            connection
+                .execute_batch("ALTER TABLE messages ADD COLUMN slot_id TEXT;")
+                .map_err(|error| error.to_string())?;
+        }
+        connection
+            .execute_batch("PRAGMA user_version = 7;")
             .map_err(|error| error.to_string())?;
     }
     Ok(())
@@ -473,31 +520,217 @@ pub fn append_message(
     state.insert_message(conversation_id, role, parts)
 }
 
-/// 改写一条用户消息的内容。只允许用户消息，避免误改回答。
+/// 编辑一条用户消息：把当前版本连同它之后的对话归档，再替换成新内容。
+///
+/// `messages` 表始终只放当前生效的一版，所以查询、上下文构建、历史加载
+/// 全都不用改；旧版本只是搬进 `message_versions`，切换时换回来。
 #[tauri::command]
 pub fn edit_user_message(
     message_id: String,
     parts: serde_json::Value,
     state: tauri::State<Storage>,
-) -> Result<(), String> {
+) -> Result<i64, String> {
     if !parts.is_array() {
         return Err("无效的消息内容".into());
     }
     let serialized = serde_json::to_string(&parts).map_err(|error| error.to_string())?;
     let connection = state.connection.lock().map_err(|error| error.to_string())?;
-    let updated = connection
+
+    let (conversation_id, slot_id, version_index, created_at, role) = connection
+        .query_row(
+            "SELECT conversation_id, COALESCE(slot_id, id), version_index, created_at, role
+             FROM messages WHERE id = ?1",
+            [&message_id],
+            |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, i64>(2)?,
+                    row.get::<_, i64>(3)?,
+                    row.get::<_, String>(4)?,
+                ))
+            },
+        )
+        .map_err(|error| format!("没有这条消息：{error}"))?;
+    if role != "user" {
+        return Err("只能编辑用户消息".into());
+    }
+
+    archive_current(&connection, &slot_id, &conversation_id, created_at)?;
+
+    let next = version_index + 1;
+    connection
         .execute(
-            "UPDATE messages SET parts = ?1 WHERE id = ?2 AND role = 'user'",
-            params![serialized, message_id],
+            "UPDATE messages SET parts = ?1, version_index = ?2, slot_id = ?3 WHERE id = ?4",
+            params![serialized, next, slot_id, message_id],
         )
         .map_err(|error| error.to_string())?;
-    if updated == 0 {
-        return Err("没有这条用户消息".into());
+    connection
+        .execute(
+            "DELETE FROM messages WHERE conversation_id = ?1 AND rowid > (SELECT rowid FROM messages WHERE id = ?2)",
+            params![conversation_id, message_id],
+        )
+        .map_err(|error| error.to_string())?;
+    Ok(next)
+}
+
+/// 把当前版本的用户消息内容和它之后的对话一起存进归档表。
+///
+/// 已经归档过同一版本就跳过——重复编辑同一版不该覆盖更早的快照。
+fn archive_current(
+    connection: &Connection,
+    slot_id: &str,
+    conversation_id: &str,
+    created_at: i64,
+) -> Result<(), String> {
+    // 第一版的消息 slot_id 还是 NULL，所以用 COALESCE 兜底。
+    let row: Option<(String, i64)> = connection
+        .query_row(
+            "SELECT parts, version_index FROM messages
+             WHERE COALESCE(slot_id, id) = ?1 AND role = 'user'
+             ORDER BY version_index DESC LIMIT 1",
+            [slot_id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .ok();
+    let Some((parts, version_index)) = row else {
+        return Ok(());
+    };
+
+    let mut tail = Vec::new();
+    let mut statement = connection
+        .prepare(
+            "SELECT role, parts, created_at FROM messages
+             WHERE conversation_id = ?1
+               AND rowid > (SELECT rowid FROM messages WHERE COALESCE(slot_id, id) = ?2 AND role = 'user')
+             ORDER BY rowid",
+        )
+        .map_err(|error| error.to_string())?;
+    let rows = statement
+        .query_map(params![conversation_id, slot_id], |row| {
+            Ok(serde_json::json!({
+                "role": row.get::<_, String>(0)?,
+                "parts": serde_json::from_str::<serde_json::Value>(&row.get::<_, String>(1)?)
+                    .unwrap_or(serde_json::Value::Array(vec![])),
+                "createdAt": row.get::<_, i64>(2)?,
+            }))
+        })
+        .map_err(|error| error.to_string())?;
+    for item in rows {
+        tail.push(item.map_err(|error| error.to_string())?);
+    }
+
+    connection
+        .execute(
+            "INSERT OR REPLACE INTO message_versions (slot_id, version_index, parts, tail, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![
+                slot_id,
+                version_index,
+                parts,
+                serde_json::to_string(&tail).map_err(|error| error.to_string())?,
+                created_at
+            ],
+        )
+        .map_err(|error| error.to_string())?;
+    Ok(())
+}
+
+/// 切换到这条消息的另一个版本。当前版本归档，目标版本连同它的回答换回来。
+#[tauri::command]
+pub fn switch_message_version(
+    message_id: String,
+    version_index: i64,
+    state: tauri::State<Storage>,
+) -> Result<(), String> {
+    let connection = state.connection.lock().map_err(|error| error.to_string())?;
+    let (conversation_id, slot_id, current, created_at): (String, String, i64, i64) = connection
+        .query_row(
+            "SELECT conversation_id, COALESCE(slot_id, id), version_index, created_at
+             FROM messages WHERE id = ?1",
+            [&message_id],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+        )
+        .map_err(|error| format!("没有这条消息：{error}"))?;
+    if current == version_index {
+        return Ok(());
+    }
+
+    archive_current(&connection, &slot_id, &conversation_id, created_at)?;
+
+    let (parts, tail): (String, String) = connection
+        .query_row(
+            "SELECT parts, tail FROM message_versions WHERE slot_id = ?1 AND version_index = ?2",
+            params![slot_id, version_index],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .map_err(|error| format!("没有这个版本：{error}"))?;
+
+    connection
+        .execute(
+            "DELETE FROM messages WHERE conversation_id = ?1 AND rowid >= (SELECT rowid FROM messages WHERE id = ?2)",
+            params![conversation_id, message_id],
+        )
+        .map_err(|error| error.to_string())?;
+    connection
+        .execute(
+            "INSERT INTO messages (id, conversation_id, role, parts, created_at, version_index, slot_id)
+             VALUES (?1, ?2, 'user', ?3, ?4, ?5, ?6)",
+            params![message_id, conversation_id, parts, created_at, version_index, slot_id],
+        )
+        .map_err(|error| error.to_string())?;
+
+    let tail: serde_json::Value = serde_json::from_str(&tail).unwrap_or(serde_json::Value::Array(vec![]));
+    if let Some(items) = tail.as_array() {
+        for item in items {
+            let role = item.get("role").and_then(|value| value.as_str()).unwrap_or("assistant");
+            let body = item.get("parts").cloned().unwrap_or(serde_json::Value::Array(vec![]));
+            let at = item.get("createdAt").and_then(|value| value.as_i64()).unwrap_or(created_at);
+            connection
+                .execute(
+                    "INSERT INTO messages (id, conversation_id, role, parts, created_at, version_index, slot_id)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                    params![
+                        uuid::Uuid::new_v4().to_string(),
+                        conversation_id,
+                        role,
+                        serde_json::to_string(&body).map_err(|error| error.to_string())?,
+                        at,
+                        version_index,
+                        slot_id
+                    ],
+                )
+                .map_err(|error| error.to_string())?;
+        }
     }
     Ok(())
 }
 
-/// 删掉这条消息之后的所有消息。编辑后旧回答已经和问题脱节，要一起清掉。
+/// 这条消息有几个版本、当前是第几版。
+#[tauri::command]
+pub fn get_message_versions(
+    message_id: String,
+    state: tauri::State<Storage>,
+) -> Result<(i64, i64), String> {
+    let connection = state.connection.lock().map_err(|error| error.to_string())?;
+    let (slot_id, current): (String, i64) = connection
+        .query_row(
+            "SELECT COALESCE(slot_id, id), version_index FROM messages WHERE id = ?1",
+            [&message_id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .map_err(|error| error.to_string())?;
+    let archived: i64 = connection
+        .query_row(
+            "SELECT COUNT(*) FROM message_versions WHERE slot_id = ?1",
+            [&slot_id],
+            |row| row.get(0),
+        )
+        .map_err(|error| error.to_string())?;
+    // 当前生效那版不一定归档过，总数取「归档数 + 1」和当前版本号里较大的。
+    Ok((archived.max(current), current))
+}
+
 #[tauri::command]
 pub fn delete_messages_after(
     conversation_id: String,

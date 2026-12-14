@@ -331,11 +331,17 @@ export function createConversationRunner({
   /// 编辑一条用户消息：更新内容、删掉它之后的旧回答、用新内容重新生成。
   async function editMessage({ messageId, text, conversationId }) {
     const parts = [{ type: "text", text }];
+    // 后端自己会归档当前版本并清掉它之后的旧回答，这里只同步界面。
     await invoke("edit_user_message", { messageId, parts });
-    await invoke("delete_messages_after", { conversationId, messageId });
     const element = clearAfter(messageId);
     if (element) setPlainText(element, text);
     await sendExisting({ role: "user", parts }, conversationId);
+  }
+
+  /// 切到这条消息的另一个版本：换内容、换回答，不重新生成。
+  async function switchMessageVersion({ messageId, versionIndex }) {
+    await invoke("switch_message_version", { messageId, versionIndex });
+    window.dispatchEvent(new CustomEvent("nibchat:reload-conversation"));
   }
 
   /// 删掉界面里这条消息之后的元素，返回它自己。
@@ -401,6 +407,7 @@ export function createConversationRunner({
     send,
     queueDuringStream,
     editMessage,
+    switchMessageVersion,
     stop,
     leave,
     switchTo,

@@ -91,6 +91,8 @@ fn main() {
             app::storage::append_message,
             app::storage::edit_user_message,
             app::storage::delete_messages_after,
+            app::storage::switch_message_version,
+            app::storage::get_message_versions,
             app::storage::load_messages,
             agent::projection::get_system_prompt,
             agent::projection::set_system_prompt,

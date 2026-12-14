@@ -253,6 +253,24 @@ export class HistoryView extends PanelView {
     });
   }
 
+  /// 只重渲染当前会话（切换版本后调用），不切视图、不动滚动。
+  async reload() {
+    const conversationId = this.#currentId;
+    if (!conversationId) return;
+    return this.#run(async () => {
+      const messages = await invoke("load_messages", { conversationId });
+      if (this.#currentId !== conversationId) return;
+      this.#clearConversation();
+      for (const message of messages) {
+        this.#appendMessage({
+          role: message.role,
+          parts: message.parts,
+          id: message.id,
+        });
+      }
+    });
+  }
+
   newChat() {
     this.#scroll.capture();
     this.#scroll.reset();

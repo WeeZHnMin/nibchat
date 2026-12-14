@@ -1,4 +1,5 @@
 import { copyText } from "../ui/clipboard";
+import { invoke } from "@tauri-apps/api/core";
 import { showContextMenu } from "../ui/context-menu";
 import { renderMarkdown } from "../render/markdown";
 import { renderCitationsPart, renderImagePart, renderMusicPart } from "../render/media";
@@ -67,8 +68,8 @@ function attachMessageMenu(element, message, extraItems = []) {
   });
 }
 
-/// 用户消息气泡下方的操作条：复制 + 编辑。
-function createEditBar({ onCopy, onEdit }) {
+/// 用户消息气泡下方的操作条：复制 + 编辑（+ 版本导航）。
+function createEditBar({ onCopy, onEdit, onVersionStep }) {
   const bar = document.createElement("div");
   bar.className = "message-actions";
 
@@ -93,7 +94,59 @@ function createEditBar({ onCopy, onEdit }) {
   return bar;
 }
 
+/// 挂上版本导航 ‹ n/m ›。版本只有一版时不显示。
+async function attachVersionNav(element, messageId, onSwitch) {
+  let total = 1;
+  let current = 1;
+  try {
+    [total, current] = await invoke("get_message_versions", { messageId });
+  } catch {
+    return;
+  }
+  if (total <= 1) return;
+
+  const bar = element.querySelector(".message-actions");
+  if (!bar) return;
+  if (bar.querySelector(".message-versions")) return;
+
+  const nav = document.createElement("span");
+  nav.className = "message-versions";
+  const prev = document.createElement("button");
+  prev.type = "button";
+  prev.className = "message-version-step";
+  prev.textContent = "‹";
+  prev.title = "上一版";
+  const label = document.createElement("span");
+  label.className = "message-version-label";
+  label.textContent = `${current} / ${total}`;
+  const next = document.createElement("button");
+  next.type = "button";
+  next.className = "message-version-step";
+  next.textContent = "›";
+  next.title = "下一版";
+
+  const step = async (delta) => {
+    const target = Math.min(total, Math.max(1, current + delta));
+    if (target === current) return;
+    await onSwitch?.(messageId, target);
+  };
+  prev.addEventListener("click", (event) => {
+    event.stopPropagation();
+    void step(-1);
+  });
+  next.addEventListener("click", (event) => {
+    event.stopPropagation();
+    void step(1);
+  });
+  nav.append(prev, label, next);
+  bar.append(nav);
+}
+
 /// 把消息正文换成编辑框。取消原样还原，发送交给调用方。
+export function attachMessageVersions(element, messageId, onSwitch) {
+  return attachVersionNav(element, messageId, onSwitch);
+}
+
 export function openInlineEditor(element, initialText, onSend) {
   if (element.dataset.editing === "1") return;
   const content = element.querySelector(".message-content");
@@ -178,7 +231,7 @@ export function openInlineEditor(element, initialText, onSend) {
 
 export function appendMessage(
   message,
-  { onResend, onEdit, onCopy, pending = false, detached = false } = {},
+  { onResend, onEdit, onSwitchVersion, pending = false, detached = false } = {},
 ) {
   const role = message.role === "user" ? "user" : "assistant";
   const element = document.createElement("article");
@@ -225,6 +278,7 @@ export function appendMessage(
         onEdit: () => onEdit({ element, message, text }),
       }),
     );
+    if (message.id) void attachVersionNav(element, message.id, onSwitchVersion);
   }
 
   if (!detached) {

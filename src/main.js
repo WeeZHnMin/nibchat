@@ -26,7 +26,7 @@ import { initTranslate } from "./translate/view";
 import { initTranslateHistory } from "./translate/history-view";
 import { captureScreenshot } from "./chat/screenshot";
 import { renderShell } from "./app/shell";
-import { openInlineEditor } from "./chat/chat";
+import { attachMessageVersions, openInlineEditor } from "./chat/chat";
 import { ChatView, ViewManager } from "./app/views";
 import { initWindowControls } from "./app/window-controls";
 import { matchesAccelerator } from "./ui/shortcut-recorder";
@@ -39,20 +39,44 @@ const manager = new ViewManager({
   conversation: document.querySelector("#conversation"),
   composer: document.querySelector("#composer"),
 });
+/// 豆包会话走远端、本地改了远端还是旧的，所以不提供编辑入口。
+function editsEnabled() {
+  return history.providerOf(history.currentId).protocol !== "doubao";
+}
+
+function switchVersion(messageId, versionIndex) {
+  void runner
+    .switchMessageVersion({
+      messageId,
+      versionIndex,
+      conversationId: history.currentId,
+    })
+    .then(() => {
+      const element = document.querySelector(
+        `.message--user[data-message-id="${messageId}"]`,
+      );
+      if (element) void attachMessageVersions(element, messageId, switchVersion);
+    });
+}
+
 function renderMessage(message, options = {}) {
   return appendMessage(message, {
     onResend: (text) => composer.setText(text),
-    onEdit: ({ element, message: target, text }) => {
-      const id = element.dataset.messageId || target.id;
-      if (!id) return;
-      openInlineEditor(element, text, (next) =>
-        runner.editMessage({
-          messageId: id,
-          text: next,
-          conversationId: history.currentId,
-        }),
-      );
-    },
+    onEdit: editsEnabled()
+      ? ({ element, message: target, text }) => {
+          const id = element.dataset.messageId || target.id;
+          if (!id) return;
+          openInlineEditor(element, text, async (next) => {
+            await runner.editMessage({
+              messageId: id,
+              text: next,
+              conversationId: history.currentId,
+            });
+            void attachMessageVersions(element, id, switchVersion);
+          });
+        }
+      : null,
+    onSwitchVersion: switchVersion,
     ...options,
   });
 }
@@ -229,6 +253,10 @@ function focusInputWhenReady() {
     window.setTimeout(() => composer.focus(), delay);
   }
 }
+
+window.addEventListener("nibchat:reload-conversation", () => {
+  void history.reload();
+});
 
 window.addEventListener("nibchat:send", async (event) => {
   const { message, rendered } = event.detail;
