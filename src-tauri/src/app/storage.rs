@@ -571,6 +571,12 @@ pub fn edit_user_message(
             params![conversation_id, message_id],
         )
         .map_err(|error| error.to_string())?;
+    connection
+        .execute(
+            "UPDATE conversations SET updated_at = ?1 WHERE id = ?2",
+            params![timestamp(), conversation_id],
+        )
+        .map_err(|error| error.to_string())?;
     Ok(next)
 }
 
@@ -677,6 +683,13 @@ pub fn switch_message_version(
             "INSERT INTO messages (id, conversation_id, role, parts, created_at, version_index, slot_id)
              VALUES (?1, ?2, 'user', ?3, ?4, ?5, ?6)",
             params![message_id, conversation_id, parts, created_at, version_index, slot_id],
+        )
+        .map_err(|error| error.to_string())?;
+
+    connection
+        .execute(
+            "UPDATE conversations SET updated_at = ?1 WHERE id = ?2",
+            params![timestamp(), conversation_id],
         )
         .map_err(|error| error.to_string())?;
 
