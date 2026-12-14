@@ -26,6 +26,7 @@ import { initTranslate } from "./translate/view";
 import { initTranslateHistory } from "./translate/history-view";
 import { captureScreenshot } from "./chat/screenshot";
 import { renderShell } from "./app/shell";
+import { openInlineEditor } from "./chat/chat";
 import { ChatView, ViewManager } from "./app/views";
 import { initWindowControls } from "./app/window-controls";
 import { matchesAccelerator } from "./ui/shortcut-recorder";
@@ -41,6 +42,17 @@ const manager = new ViewManager({
 function renderMessage(message, options = {}) {
   return appendMessage(message, {
     onResend: (text) => composer.setText(text),
+    onEdit: ({ element, message: target, text }) => {
+      const id = element.dataset.messageId || target.id;
+      if (!id) return;
+      openInlineEditor(element, text, (next) =>
+        runner.editMessage({
+          messageId: id,
+          text: next,
+          conversationId: history.currentId,
+        }),
+      );
+    },
     ...options,
   });
 }

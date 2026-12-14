@@ -67,10 +67,114 @@ function attachMessageMenu(element, message, extraItems = []) {
   });
 }
 
-export function appendMessage(message, { onResend, pending = false, detached = false } = {}) {
+/// 用户消息下方的操作条，目前只有编辑。
+function createEditBar(onClick) {
+  const bar = document.createElement("div");
+  bar.className = "message-actions";
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "message-action";
+  button.title = "编辑";
+  button.setAttribute("aria-label", "编辑");
+  button.textContent = "✎";
+  button.addEventListener("click", (event) => {
+    event.stopPropagation();
+    onClick();
+  });
+  bar.append(button);
+  return bar;
+}
+
+/// 把消息正文换成编辑框。取消原样还原，发送交给调用方。
+export function openInlineEditor(element, initialText, onSend) {
+  if (element.dataset.editing === "1") return;
+  const content = element.querySelector(".message-content");
+  if (!content) return;
+  element.dataset.editing = "1";
+  content.style.display = "none";
+
+  const box = document.createElement("div");
+  box.className = "message-editor";
+
+  const input = document.createElement("textarea");
+  input.className = "message-editor-input";
+  input.value = initialText;
+  input.rows = 1;
+
+  const footer = document.createElement("div");
+  footer.className = "message-editor-footer";
+
+  const attach = document.createElement("button");
+  attach.type = "button";
+  attach.className = "message-editor-attach";
+  attach.textContent = "📎";
+  attach.title = "编辑时暂不支持修改附件";
+  attach.setAttribute("aria-label", "编辑时暂不支持修改附件");
+
+  const cancel = document.createElement("button");
+  cancel.type = "button";
+  cancel.className = "message-editor-cancel";
+  cancel.textContent = "取消";
+
+  const send = document.createElement("button");
+  send.type = "button";
+  send.className = "message-editor-send";
+  send.textContent = "发送";
+
+  const close = () => {
+    box.remove();
+    content.style.display = "";
+    delete element.dataset.editing;
+  };
+
+  const commit = async () => {
+    const text = input.value.trim();
+    if (!text) {
+      input.focus();
+      return;
+    }
+    send.disabled = true;
+    try {
+      await onSend(text);
+      close();
+    } catch (error) {
+      send.disabled = false;
+      console.error("编辑发送失败:", error);
+    }
+  };
+
+  const grow = () => {
+    input.style.height = "auto";
+    input.style.height = `${input.scrollHeight}px`;
+  };
+  cancel.addEventListener("click", close);
+  send.addEventListener("click", () => void commit());
+  input.addEventListener("input", grow);
+  input.addEventListener("keydown", (event) => {
+    // Enter 发送、Shift+Enter 换行；输入法选词时的回车要放过。
+    if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
+    event.preventDefault();
+    void commit();
+  });
+
+  footer.append(attach, cancel, send);
+  box.append(input, footer);
+  element.append(box);
+  requestAnimationFrame(() => {
+    input.focus();
+    input.setSelectionRange(input.value.length, input.value.length);
+    grow();
+  });
+}
+
+export function appendMessage(
+  message,
+  { onResend, onEdit, pending = false, detached = false } = {},
+) {
   const role = message.role === "user" ? "user" : "assistant";
   const element = document.createElement("article");
   element.className = `message message--${role}`;
+  if (message.id) element.dataset.messageId = message.id;
   if (pending) element.classList.add("message--pending");
   const previous = getConversation().lastElementChild;
   if (role === "user" && previous?.classList.contains("message--user")) {
@@ -104,6 +208,13 @@ export function appendMessage(message, { onResend, pending = false, detached = f
     extraItems.push({ separator: true }, { label: "重新发送", action: () => onResend(text) });
   }
   attachMessageMenu(element, message, extraItems);
+
+  if (role === "user" && onEdit && text) {
+    element.append(
+      createEditBar(() => onEdit({ element, message, text })),
+    );
+  }
+
   if (!detached) {
     getConversation().append(element);
     syncEmptyState();

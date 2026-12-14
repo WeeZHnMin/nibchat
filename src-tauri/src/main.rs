@@ -89,6 +89,8 @@ fn main() {
             app::storage::list_conversations,
             app::storage::set_conversation_provider,
             app::storage::append_message,
+            app::storage::edit_user_message,
+            app::storage::delete_messages_after,
             app::storage::load_messages,
             agent::projection::get_system_prompt,
             agent::projection::set_system_prompt,

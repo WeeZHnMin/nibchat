@@ -102,7 +102,7 @@ export function createConversationRunner({
       return;
     }
     rendered?.markAccepted?.();
-    await run(message);
+    await run(message, null, rendered);
   }
 
   // entry 必须由调用方传进来：finish/fail 会先把 running 里的条目删掉，
@@ -113,16 +113,22 @@ export function createConversationRunner({
       const next = entry.pending.shift();
       running.delete(conversationId);
       next.rendered?.markAccepted?.();
-      await run(next.message, conversationId);
+      await run(next.message, conversationId, next.rendered ?? null);
     }
   }
 
-  async function run(message, pinnedId = null) {
+  async function run(message, pinnedId = null, rendered = null, { persist = true } = {}) {
     let conversationId;
     try {
       conversationId = pinnedId ?? (await ensureConversation(message));
 
-      await history.record(message, conversationId);
+      if (persist) {
+        const stored = await history.record(message, conversationId);
+        // 落库后才有 id：回填到 DOM，编辑时靠它定位。
+        if (stored?.id && rendered?.element) {
+          rendered.element.dataset.messageId = stored.id;
+        }
+      }
     } catch (error) {
       console.error("Unable to store user message:", error);
       return;
@@ -322,6 +328,47 @@ export function createConversationRunner({
     return true;
   }
 
+  /// 编辑一条用户消息：更新内容、删掉它之后的旧回答、用新内容重新生成。
+  async function editMessage({ messageId, text, conversationId }) {
+    const parts = [{ type: "text", text }];
+    await invoke("edit_user_message", { messageId, parts });
+    await invoke("delete_messages_after", { conversationId, messageId });
+    const element = clearAfter(messageId);
+    if (element) setPlainText(element, text);
+    await sendExisting({ role: "user", parts }, conversationId);
+  }
+
+  /// 删掉界面里这条消息之后的元素，返回它自己。
+  function clearAfter(messageId) {
+    const container = getContainer?.();
+    if (!container) return null;
+    const target = container.querySelector(`[data-message-id="${messageId}"]`);
+    if (!target) return null;
+    let node = target.nextElementSibling;
+    while (node) {
+      const next = node.nextElementSibling;
+      node.remove();
+      node = next;
+    }
+    return target;
+  }
+
+  /// 用户消息按纯文本渲染，和 appendMessage 保持一致。
+  function setPlainText(element, text) {
+    const content = element.querySelector(".message-content");
+    if (!content) return;
+    content.replaceChildren();
+    const body = document.createElement("div");
+    body.className = "markdown-body";
+    body.textContent = text;
+    content.append(body);
+  }
+
+  /// 库里已经有这条消息，不重复落库，只发起一次生成。
+  async function sendExisting(message, conversationId) {
+    await run(message, conversationId, null, { persist: false });
+  }
+
   function stop() {
     current()?.stop?.();
   }
@@ -353,6 +400,7 @@ export function createConversationRunner({
   return {
     send,
     queueDuringStream,
+    editMessage,
     stop,
     leave,
     switchTo,

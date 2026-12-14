@@ -473,6 +473,49 @@ pub fn append_message(
     state.insert_message(conversation_id, role, parts)
 }
 
+/// 改写一条用户消息的内容。只允许用户消息，避免误改回答。
+#[tauri::command]
+pub fn edit_user_message(
+    message_id: String,
+    parts: serde_json::Value,
+    state: tauri::State<Storage>,
+) -> Result<(), String> {
+    if !parts.is_array() {
+        return Err("无效的消息内容".into());
+    }
+    let serialized = serde_json::to_string(&parts).map_err(|error| error.to_string())?;
+    let connection = state.connection.lock().map_err(|error| error.to_string())?;
+    let updated = connection
+        .execute(
+            "UPDATE messages SET parts = ?1 WHERE id = ?2 AND role = 'user'",
+            params![serialized, message_id],
+        )
+        .map_err(|error| error.to_string())?;
+    if updated == 0 {
+        return Err("没有这条用户消息".into());
+    }
+    Ok(())
+}
+
+/// 删掉这条消息之后的所有消息。编辑后旧回答已经和问题脱节，要一起清掉。
+#[tauri::command]
+pub fn delete_messages_after(
+    conversation_id: String,
+    message_id: String,
+    state: tauri::State<Storage>,
+) -> Result<usize, String> {
+    let connection = state.connection.lock().map_err(|error| error.to_string())?;
+    let removed = connection
+        .execute(
+            "DELETE FROM messages
+             WHERE conversation_id = ?1
+               AND rowid > (SELECT rowid FROM messages WHERE id = ?2)",
+            params![conversation_id, message_id],
+        )
+        .map_err(|error| error.to_string())?;
+    Ok(removed)
+}
+
 #[tauri::command]
 pub fn load_messages(
     conversation_id: String,
