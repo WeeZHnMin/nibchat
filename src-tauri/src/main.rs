@@ -21,7 +21,7 @@ fn build_main_window(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Err
     let mut builder =
         tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::default())
             .title("NibChat")
-            .inner_size(540.0, 666.0)
+            .inner_size(540.0, 640.0)
             .min_inner_size(320.0, 480.0)
             .center()
             .resizable(true)
