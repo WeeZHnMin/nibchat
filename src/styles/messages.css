@@ -204,7 +204,11 @@
 .code-block pre {
   margin: 0;
   padding: 12px;
-  overflow-x: auto;
+  /* 软换行：长行折行而不是横向滚动。代码量少时阅读性不受影响，
+     单行几百字符那种反而更好读。 */
+  overflow-x: visible;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .code-block code {
@@ -275,11 +279,13 @@
 }
 
 .markdown-body table {
-  display: block;
+  display: table;
   width: 100%;
-  overflow-x: auto;
+  /* auto 让列宽按内容分配；fixed 会把宽度平均切给每列，长表格挤成竖排。 */
+  table-layout: auto;
   border-collapse: collapse;
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .markdown-body th,
@@ -287,6 +293,9 @@
   padding: 6px 9px;
   border: 1px solid #e3e3e3;
   text-align: left;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .markdown-body th {
