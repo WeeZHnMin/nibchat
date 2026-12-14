@@ -67,21 +67,29 @@ function attachMessageMenu(element, message, extraItems = []) {
   });
 }
 
-/// 用户消息下方的操作条，目前只有编辑。
-function createEditBar(onClick) {
+/// 用户消息气泡下方的操作条：复制 + 编辑。
+function createEditBar({ onCopy, onEdit }) {
   const bar = document.createElement("div");
   bar.className = "message-actions";
-  const button = document.createElement("button");
-  button.type = "button";
-  button.className = "message-action";
-  button.title = "编辑";
-  button.setAttribute("aria-label", "编辑");
-  button.textContent = "✎";
-  button.addEventListener("click", (event) => {
-    event.stopPropagation();
-    onClick();
-  });
-  bar.append(button);
+
+  const add = (label, path, handler) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "message-action";
+    button.title = label;
+    button.setAttribute("aria-label", label);
+    button.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${path}</svg>`;
+    button.addEventListener("click", (event) => {
+      event.stopPropagation();
+      handler();
+    });
+    bar.append(button);
+  };
+
+  if (onCopy) {
+    add("复制", '<rect x="9" y="9" width="11" height="11" rx="2.5" /><path d="M6 15H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v1" />', onCopy);
+  }
+  add("编辑", '<path d="M4 20h4l10-10a2.5 2.5 0 0 0-3.5-3.5L4.5 16.5 4 20Z" />', onEdit);
   return bar;
 }
 
@@ -107,9 +115,10 @@ export function openInlineEditor(element, initialText, onSend) {
   const attach = document.createElement("button");
   attach.type = "button";
   attach.className = "message-editor-attach";
-  attach.textContent = "📎";
   attach.title = "编辑时暂不支持修改附件";
   attach.setAttribute("aria-label", "编辑时暂不支持修改附件");
+  attach.innerHTML =
+    '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5 12.5 20a5.5 5.5 0 0 1-7.8-7.8l8.5-8.5a3.7 3.7 0 0 1 5.2 5.2l-8.5 8.5a1.8 1.8 0 0 1-2.6-2.6l7.8-7.8" /></svg>';
 
   const cancel = document.createElement("button");
   cancel.type = "button";
@@ -169,7 +178,7 @@ export function openInlineEditor(element, initialText, onSend) {
 
 export function appendMessage(
   message,
-  { onResend, onEdit, pending = false, detached = false } = {},
+  { onResend, onEdit, onCopy, pending = false, detached = false } = {},
 ) {
   const role = message.role === "user" ? "user" : "assistant";
   const element = document.createElement("article");
@@ -211,7 +220,10 @@ export function appendMessage(
 
   if (role === "user" && onEdit && text) {
     element.append(
-      createEditBar(() => onEdit({ element, message, text })),
+      createEditBar({
+        onCopy: () => copyText(text),
+        onEdit: () => onEdit({ element, message, text }),
+      }),
     );
   }
 
