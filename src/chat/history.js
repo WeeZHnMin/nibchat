@@ -260,14 +260,17 @@ export class HistoryView extends PanelView {
     return this.#run(async () => {
       const messages = await invoke("load_messages", { conversationId });
       if (this.#currentId !== conversationId) return;
+      const container = document.querySelector("#conversation");
+      const keep = container?.scrollTop ?? 0;
       this.#clearConversation();
       for (const message of messages) {
-        this.#appendMessage({
-          role: message.role,
-          parts: message.parts,
-          id: message.id,
-        });
+        // 重建时逐条插入不能让每条都滚到底部，否则切版本会直接跳到最后。
+        this.#appendMessage(
+          { role: message.role, parts: message.parts, id: message.id },
+          { scroll: false },
+        );
       }
+      if (container) container.scrollTop = keep;
     });
   }
 

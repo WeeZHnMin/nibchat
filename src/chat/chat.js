@@ -231,7 +231,14 @@ export function openInlineEditor(element, initialText, onSend) {
 
 export function appendMessage(
   message,
-  { onResend, onEdit, onSwitchVersion, pending = false, detached = false } = {},
+  {
+    onResend,
+    onEdit,
+    onSwitchVersion,
+    pending = false,
+    detached = false,
+    scroll = true,
+  } = {},
 ) {
   const role = message.role === "user" ? "user" : "assistant";
   const element = document.createElement("article");
@@ -284,7 +291,7 @@ export function appendMessage(
   if (!detached) {
     getConversation().append(element);
     syncEmptyState();
-    scrollToBottom();
+    if (scroll) scrollToBottom();
   }
   return {
     element,
