@@ -657,14 +657,15 @@ const musicIndex = new Map();
       if (!enhance && entry !== textEntry) continue;
       entry.element.replaceChildren(renderMarkdown(entry.text, { enhance }));
     }
-    // 流式期间不跟随最新内容：只在第一次渲染时把消息顶部对齐进来，
-    // 之后视线就停在回复的第一行，往下看由用户自己滚。
-    // 这样长回复滚动时不会每隔几十毫秒被拽回底部。
     if (!anchored) {
       anchored = true;
       // 必须用 auto：smooth 会被紧随其后的内容重排打断，滚动根本不会发生。
       scrollToAnchor(element, "auto");
+      return;
     }
+    // 之后跟着最新内容走。用户主动往上翻时 shouldStickToBottom() 为假，
+    // 就不会被拽回底部，所以想往回看也不受影响。
+    if (!frame && shouldStickToBottom()) scrollToBottom("auto");
   };
 
   const cancelPending = () => {
@@ -797,8 +798,8 @@ const musicIndex = new Map();
       render(true);
       element.classList.remove("is-streaming");
       if (markInterrupted) element.classList.add("message--interrupted");
-      const firstText = timeline.find((entry) => entry.kind === "text");
-      scrollToAnchor(firstText?.element ?? content);
+      // 结束时跟到最新内容。用户正往上翻看历史时不动，免得把人拽回底部。
+      if (shouldStickToBottom()) scrollToBottom("smooth");
       return answerText();
     },
     fail(error) {
