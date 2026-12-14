@@ -19,8 +19,8 @@ function getConversation() {
 
 /// 把视口滚到某条消息的位置，留 24px 上边距。
 ///
-/// 只在「回复的第一段出现」和「回复结束」时调一次。长回复逐字吐的过程中
-/// 每帧都滚会把视线一直拽在底部，用户想往回看根本看不了。
+/// 每段回答只在第一次渲染时调一次：之后无论怎么吐字都不跟随，
+/// 用户自己往下滚才看得到后面的内容。
 function scrollToAnchor(element, behavior = "smooth") {
   requestAnimationFrame(() => {
     const conversation = getConversation();
@@ -41,11 +41,6 @@ function syncEmptyState() {
   state.hidden = Array.from(conversation.children).some(
     (element) => element !== state,
   );
-}
-
-function shouldStickToBottom() {
-  const conversation = getConversation();
-  return conversation.scrollHeight - conversation.scrollTop - conversation.clientHeight < 80;
 }
 
 function scrollToBottom(behavior = "smooth") {
@@ -629,10 +624,6 @@ const musicIndex = new Map();
     }
     reasoningEntry.text += chunk;
     reasoningEntry.block.setText(reasoningEntry.text);
-    if (!frame) {
-      const stick = shouldStickToBottom();
-      if (stick) scrollToBottom("auto");
-    }
   }
 
   function textChunk(chunk) {
@@ -854,11 +845,6 @@ const musicIndex = new Map();
     content.append(figure);
     timeline.push({ kind: "image", element: figure, part });
     imageIndex.set(key, { element: figure, part });
-
-    if (!frame) {
-      const stick = shouldStickToBottom();
-      if (stick) scrollToBottom("auto");
-    }
   }
 
   /// 豆包生成的歌曲。
@@ -940,11 +926,6 @@ const musicIndex = new Map();
     content.append(card);
     timeline.push({ kind: "music", element: card, part });
     musicIndex.set(key, { element: card, part });
-
-    if (!frame) {
-      const stick = shouldStickToBottom();
-      if (stick) scrollToBottom("auto");
-    }
   }
 
   function rememberToolCall(payload) {
@@ -956,10 +937,6 @@ const musicIndex = new Map();
         existing.setResult(payload.result, payload.error);
         showPlaceholder();
       } else if (payload.result) existing.setProgress(payload.result);
-      if (!frame) {
-        const stick = shouldStickToBottom();
-        if (stick) scrollToBottom("auto");
-      }
       return;
     }
     closeReasoning();
@@ -975,11 +952,6 @@ const musicIndex = new Map();
     content.append(block.element);
     timeline.push({ kind: "tool", element: block.element, record: block.record });
     toolIndex.set(key, block);
-
-    if (!frame) {
-      const stick = shouldStickToBottom();
-      if (stick) scrollToBottom("auto");
-    }
   }
 
   const render = (enhance) => {
@@ -988,15 +960,14 @@ const musicIndex = new Map();
       if (!enhance && entry !== textEntry) continue;
       entry.element.replaceChildren(renderMarkdown(entry.text, { enhance }));
     }
+    // 只在第一次渲染时把回答的开头对齐进视口，之后不再跟随。
+    // 长回答逐字吐的过程中每帧都滚会把视线一直拽在底部，想往回看根本看不了；
+    // 用户自己往下滚才能看到后面的内容。
     if (!anchored) {
       anchored = true;
       // 必须用 auto：smooth 会被紧随其后的内容重排打断，滚动根本不会发生。
       scrollToAnchor(element, "auto");
-      return;
     }
-    // 之后跟着最新内容走。用户主动往上翻时 shouldStickToBottom() 为假，
-    // 就不会被拽回底部，所以想往回看也不受影响。
-    if (!frame && shouldStickToBottom()) scrollToBottom("auto");
   };
 
   const cancelPending = () => {
@@ -1129,8 +1100,7 @@ const musicIndex = new Map();
       render(true);
       element.classList.remove("is-streaming");
       if (markInterrupted) element.classList.add("message--interrupted");
-      // 结束时跟到最新内容。用户正往上翻看历史时不动，免得把人拽回底部。
-      if (shouldStickToBottom()) scrollToBottom("smooth");
+      // 结束后不滚：视口停在回答开头，想往下看由用户自己滚。
       return answerText();
     },
     fail(error) {
