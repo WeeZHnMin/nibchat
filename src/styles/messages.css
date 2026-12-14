@@ -84,6 +84,9 @@
 
 .message--user {
   justify-content: flex-end;
+  /* 气泡和操作条上下排：气泡在右，操作条贴在它下面。 */
+  flex-direction: column;
+  align-items: flex-end;
 }
 
 .message--user .message-content {
@@ -1267,7 +1270,7 @@
 .message--user .message-actions {
   display: flex;
   gap: 2px;
-  justify-content: flex-start;
+  justify-content: flex-end;
   margin-top: 2px;
   opacity: 0;
   transition: opacity 120ms ease;
