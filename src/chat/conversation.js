@@ -144,7 +144,11 @@ export function createConversationRunner({
     });
 
     const interleaved = [];
-    const entry = { stream, streamId: null, pending: [], stop: null, interleaved };
+    let resolveDone;
+    const done = new Promise((resolve) => {
+      resolveDone = resolve;
+    });
+    const entry = { stream, streamId: null, pending: [], stop: null, interleaved, done };
     running.set(conversationId, entry);
     onRunningChange?.(conversationId, true);
     let streamId = null;
@@ -178,13 +182,15 @@ export function createConversationRunner({
       updateBusy(conversationId);
 
       onPendingSettled?.(interleaved.filter((entry) => !entry.accepted));
-      if (parts.length) {
-        void persistSplit(stream, parts, interleaved, conversationId)
-          .then(() => maybeGenerateTitle(conversationId))
-          .finally(() => drainQueue(conversationId, entry));
-      } else {
-        void drainQueue(conversationId, entry);
-      }
+      const persist = parts.length
+        ? persistSplit(stream, parts, interleaved, conversationId).then(() =>
+            maybeGenerateTitle(conversationId),
+          )
+        : Promise.resolve();
+      void persist.finally(() => {
+        resolveDone();
+        drainQueue(conversationId, entry);
+      });
     };
 
     const fail = (message) => {
@@ -201,13 +207,15 @@ export function createConversationRunner({
       if (!stream.isMounted) stream.dispose?.();
       updateBusy(conversationId);
       onPendingSettled?.(interleaved.filter((item) => !item.accepted));
-      if (parts.length) {
-        void persistSplit(stream, parts, interleaved, conversationId)
-          .catch((error) => console.error("保存失败消息时出错:", error))
-          .finally(() => drainQueue(conversationId, entry));
-      } else {
-        void drainQueue(conversationId, entry);
-      }
+      const persist = parts.length
+        ? persistSplit(stream, parts, interleaved, conversationId).catch((error) =>
+            console.error("保存失败消息时出错:", error),
+          )
+        : Promise.resolve();
+      void persist.finally(() => {
+        resolveDone();
+        drainQueue(conversationId, entry);
+      });
     };
 
     unlisten.push(
@@ -328,8 +336,22 @@ export function createConversationRunner({
     return true;
   }
 
+  /// 停掉正在生成的回合，等它把回答落库。
+  ///
+  /// 切版本/编辑都要先走这一步：否则生成中的回答会在切换之后才写进数据库，
+  /// 挂到错误的版本下面。
+  async function waitIdle(conversationId) {
+    const entry = conversationId
+      ? running.get(conversationId)
+      : current();
+    if (!entry) return;
+    entry.stop?.();
+    await entry.done;
+  }
+
   /// 编辑一条用户消息：更新内容、删掉它之后的旧回答、用新内容重新生成。
   async function editMessage({ messageId, text, conversationId, extraParts = [] }) {
+    await waitIdle(conversationId);
     // 原有附件原样保留，编辑时新加的接在后面。
     const existing = await invoke("load_message", { messageId }).catch(() => null);
     const attachments = (existing || []).filter(
@@ -344,7 +366,8 @@ export function createConversationRunner({
   }
 
   /// 切到这条消息的另一个版本：换内容、换回答，不重新生成。
-  async function switchMessageVersion({ messageId, versionIndex }) {
+  async function switchMessageVersion({ messageId, versionIndex, conversationId }) {
+    await waitIdle(conversationId);
     await invoke("switch_message_version", { messageId, versionIndex });
     window.dispatchEvent(new CustomEvent("nibchat:reload-conversation"));
   }
