@@ -301,6 +301,10 @@ export function createConversationRunner({
     updateBusy(conversationId);
   }
 
+  /// 模型干活期间用户发话：打断当前回合，等它收尾后立刻发这条。
+  ///
+  /// 不走后端 QueuedInput——回合结束时 drop_stream 会连它一起清掉，消息就丢了。
+  /// 放进 entry.pending，finish() 里的 drainQueue 会接手。
   async function queueDuringStream(message, rendered) {
     const entry = current();
     if (!entry || !isTauri()) return false;
@@ -310,18 +314,12 @@ export function createConversationRunner({
       .join("\n\n")
       .trim();
     if (!text) return false;
-    try {
-      await invoke("queue_user_input", { streamId: entry.streamId, text });
 
-      entry.stream?.split?.();
-      entry.interleaved.push({ message, rendered });
-      // 消息已经进了后端队列，等哪一轮开头被取走；先把"待送达"去掉一半的歧义。
-      rendered?.markQueued?.();
-      return true;
-    } catch (error) {
-      console.error("Unable to queue message:", error);
-      return false;
-    }
+    entry.pending.push({ message, rendered });
+    rendered?.markQueued?.();
+    // 工具循环在每个调用前检查 is_active，这里停下来就不用等工具跑完。
+    entry.stop?.();
+    return true;
   }
 
   function stop() {

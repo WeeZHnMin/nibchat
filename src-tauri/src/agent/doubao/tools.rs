@@ -4,7 +4,7 @@ pub const SERVER: &str = "shell";
 
 /// 提示词里列出的工具。仅用于生成清单文字与测试，权限判断以运行时工具表为准。
 #[cfg(test)]
-pub const EXPOSED: [&str; 19] = [
+pub const EXPOSED: [&str; 21] = [
     "read_file",
     "list_dir",
     "search",
@@ -18,6 +18,8 @@ pub const EXPOSED: [&str; 19] = [
     "delete_files",
     "run_command",
     "run_shell",
+    "task_status",
+    "stop_task",
     // 与 OpenAI 链路一视同仁：图片类工具靠 MediaSink 把图交给下一轮，
     // 豆包没有 image_url 通道，但会在下一轮把它们上传成 attachment。
     "read_media_files",
@@ -67,8 +69,10 @@ pub fn manifest() -> String {
 - write_file(path, content)         覆盖写入整个文件（不超过 2MB）
 - edit_file(path, old_text, new_text) 精确替换一段原文，old_text 必须唯一匹配
 - delete_files(paths[], recursive?)  删除文件或目录，不可恢复
-- run_command(command, cwd?, output_limit?)  @@RUN_COMMAND@@，30 秒超时
-- run_shell(command, cwd?, output_limit?)    @@RUN_SHELL@@，30 秒超时
+- run_command(command, cwd?, output_limit?, background?)  @@RUN_COMMAND@@，30 秒超时
+- run_shell(command, cwd?, output_limit?, background?)    @@RUN_SHELL@@，30 秒超时
+- task_status(task_id)              查后台任务的状态和已有输出
+- stop_task(task_id)                停止后台任务（连带杀掉子进程）
 - add_mcp_server(name, command, args?, env?)  添加一个外部 MCP 工具服务
 - remove_mcp_server(name)           移除一个外部 MCP 工具服务
 - web_search(query, limit?)         联网搜索网页，多引擎聚合，无需 API Key

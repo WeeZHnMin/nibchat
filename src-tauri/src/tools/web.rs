@@ -10,6 +10,10 @@ use ratatoskr::{Ratatoskr, Sources};
 
 const MAX_FETCH_CHARS: usize = 30_000;
 
+/// 一次搜索最多等这么久。库内部是多引擎聚合，单个引擎慢就会拖住整体，
+/// 这里兜一层硬超时，宁可少几个引擎的结果也别让用户干等。
+const SEARCH_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(8);
+
 /// 每次启动复用一份，缓存和熔断状态才有意义。
 fn engine() -> &'static Ratatoskr {
     static ENGINE: OnceLock<Ratatoskr> = OnceLock::new();
@@ -69,9 +73,9 @@ async fn search(arguments: &Value) -> Result<String, String> {
         .unwrap_or(5)
         .clamp(1, 10) as usize;
 
-    let outcome = engine()
-        .search(query, limit)
+    let outcome = tokio::time::timeout(SEARCH_TIMEOUT, engine().search(query, limit))
         .await
+        .map_err(|_| format!("搜索超时（{} 秒），换个关键词再试", SEARCH_TIMEOUT.as_secs()))?
         .map_err(|failure| format!("搜索失败：{failure}"))?;
 
     if outcome.hits.is_empty() {

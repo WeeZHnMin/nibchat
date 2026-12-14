@@ -296,6 +296,13 @@ async fn run(request: TurnRequest) -> Result<(), String> {
             return Ok(());
         }
 
+        // 有后台任务在跑就提醒模型，它可以随时用 task_status 查或 stop_task 停。
+        if let Some(note) = crate::tools::background::pending_note() {
+            prompt = format!("{prompt}
+
+{note}");
+        }
+
         // 用户在模型干活期间又说了话：下一轮开头把它拼进 prompt。
         // 豆包没有 OpenAI 那样的 messages 数组，只能走追加式指令。
         if let Some(extra) = crate::agent::chat::take_queued_text(&app, &stream_id) {

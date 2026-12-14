@@ -147,7 +147,15 @@ pub async fn send_chat(
     if stored.is_empty() {
         return Err("会话里没有消息".into());
     }
-    let messages = build_messages_with(stored, &super::projection::system_prompt(&app));
+    let mut system = super::projection::system_prompt(&app);
+    // 有后台任务在跑：告诉模型去查，否则它不知道还有东西没结束。
+    if let Some(note) = crate::tools::background::pending_note() {
+        system.push_str("
+
+");
+        system.push_str(&note);
+    }
+    let messages = build_messages_with(stored, &system);
     let stream_id = uuid::Uuid::new_v4().to_string();
     {
         let state = app.state::<ActiveStreams>();
@@ -262,7 +270,18 @@ async fn run_turn(
             tool_calls: Some(calls.clone()),
             tool_call_id: None,
         });
-        for call in calls {
+        for (index, call) in calls.iter().enumerate() {
+            // 用户打断或点了停止：剩下的调用不执行，但每个 tool_call 都必须补一条结果，
+            // 否则下一轮请求会因为「tool_calls 没有对应的 tool 消息」被拒。
+            if !is_active(&app, &stream_id) {
+                for pending in &calls[index..] {
+                    messages.push(ChatMessage::tool_result(
+                        pending.id.clone(),
+                        "用户中断了本轮执行，这个工具没有运行。".to_string(),
+                    ));
+                }
+                return Ok(());
+            }
             let Some((server, tool)) = registry.get(&call.function.name) else {
                 messages.push(ChatMessage::tool_result(
                     call.id.clone(),

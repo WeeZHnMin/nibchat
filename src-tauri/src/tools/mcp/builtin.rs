@@ -16,7 +16,8 @@ const TOOLS: &str = r#"[
       "properties": {
         "command": { "type": "string", "description": "要执行的 PowerShell 命令" },
         "cwd": { "type": "string", "description": "工作目录，省略则使用默认目录" },
-        "output_limit": { "type": "integer", "minimum": 0, "description": "输出最多保留多少个字符，省略时 20000。传 0 表示不截断、返回全部输出。只有在确实需要读完整结果（比如要逐行分析日志）时才传 0，默认请先用小值，不够再加大。" }
+        "output_limit": { "type": "integer", "minimum": 0, "description": "输出最多保留多少个字符，省略时 20000。传 0 表示不截断、返回全部输出。只有在确实需要读完整结果（比如要逐行分析日志）时才传 0，默认请先用小值，不够再加大。" },
+        "background": { "type": "boolean", "description": "true 表示后台运行：立刻返回任务 id 而不等命令结束，之后用 task_status 查进度、stop_task 停掉。长任务（编译、下载、训练）或用户可能中途叫停的任务用它。" }
       },
       "required": ["command"]
     }
@@ -31,6 +32,28 @@ const TOOLS: &str = r#"[
         "output_limit": { "type": "integer", "minimum": 0, "description": "输出最多保留多少个字符，省略时 20000。传 0 表示不截断、返回全部输出。" }
       },
       "required": ["command"]
+    }
+  },
+  {
+    "name": "task_status",
+    "description": "查后台任务的运行状态和到目前为止的输出。配合 run_command 的 background 参数使用。任务结束后输出会保留，可以再查一次拿完整结果。",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "task_id": { "type": "string", "description": "run_command 返回的任务 id，形如 task-3" }
+      },
+      "required": ["task_id"]
+    }
+  },
+  {
+    "name": "stop_task",
+    "description": "停止一个后台任务，连带杀掉它拉起的子进程。用户要求中止正在跑的命令时用它。停止前已有的输出会一并返回。",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "task_id": { "type": "string", "description": "要停止的任务 id" }
+      },
+      "required": ["task_id"]
     }
   },
   {
@@ -317,6 +340,8 @@ pub fn tool_names() -> Vec<&'static str> {
     vec![
         "run_command",
         "run_shell",
+        "task_status",
+        "stop_task",
         list_tools_tool(),
         ADD_SERVER_TOOL,
         REMOVE_SERVER_TOOL,
@@ -324,12 +349,7 @@ pub fn tool_names() -> Vec<&'static str> {
 }
 
 fn encode_powershell(script: &str) -> String {
-    use base64::Engine;
-    let bytes: Vec<u8> = script
-        .encode_utf16()
-        .flat_map(|unit| unit.to_le_bytes())
-        .collect();
-    base64::engine::general_purpose::STANDARD.encode(bytes)
+    crate::tools::background::encode_powershell(script)
 }
 
 pub async fn call(
@@ -340,6 +360,20 @@ pub async fn call(
 ) -> Result<String, String> {
     if tool == list_tools_tool() {
         return Ok(String::new());
+    }
+    if tool == "task_status" {
+        let id = arguments
+            .get("task_id")
+            .and_then(Value::as_str)
+            .ok_or("缺少 task_id 参数")?;
+        return report_status(id);
+    }
+    if tool == "stop_task" {
+        let id = arguments
+            .get("task_id")
+            .and_then(Value::as_str)
+            .ok_or("缺少 task_id 参数")?;
+        return crate::tools::background::stop(id);
     }
     let command = arguments
         .get("command")
@@ -361,11 +395,62 @@ pub async fn call(
         .and_then(Value::as_u64)
         .map(|value| value as usize)
         .unwrap_or(DEFAULT_OUTPUT_LIMIT);
+    // 后台模式：起进程就返回任务 id，之后由模型用 task_status / stop_task 控制。
+    if arguments.get("background").and_then(Value::as_bool) == Some(true) {
+        let (program, args) = if tool == "run_shell" {
+            crate::tools::background::shell_command(command)
+        } else {
+            let script = format!(
+                "$ProgressPreference = 'SilentlyContinue'
+                 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+                 $OutputEncoding = [System.Text.Encoding]::UTF8
+                 {command}"
+            );
+            crate::tools::background::powershell_command(&script)
+        };
+        let id = crate::tools::background::spawn(&program, &args, Some(cwd))?;
+        return Ok(format!(
+            "已在后台启动，任务 id：{id}。
+用 task_status(\"{id}\") 查进度和输出，用 stop_task(\"{id}\") 中止。"
+        ));
+    }
+
     match tool {
         "run_command" => run_command(command, cwd, limit, cancel).await,
         "run_shell" => run_shell(command, cwd, limit, cancel).await,
         other => Err(format!("未知工具: {other}")),
     }
+}
+
+fn report_status(id: &str) -> Result<String, String> {
+    let snapshot = crate::tools::background::status(id)?;
+    let mut out = format!(
+        "任务 {id}：{}",
+        match snapshot.state {
+            "running" => "运行中",
+            "stopped" => "已停止",
+            _ => "已结束",
+        }
+    );
+    if let Some(code) = snapshot.code {
+        out.push_str(&format!("（退出码 {code}）"));
+    }
+    if !snapshot.output.trim().is_empty() {
+        out.push_str(&format!("
+
+[输出]
+{}", truncate_body(snapshot.output, DEFAULT_OUTPUT_LIMIT)));
+    }
+    if snapshot.running {
+        out.push_str("
+
+还在跑，稍后再查一次就能看到完整输出。");
+    } else if !snapshot.running && snapshot.state == "exited" {
+        out.push_str("
+
+（任务已自行结束。）");
+    }
+    Ok(out)
 }
 
 #[cfg(windows)]
@@ -482,6 +567,8 @@ mod tests {
             vec![
                 "run_command",
                 "run_shell",
+                "task_status",
+                "stop_task",
                 "list_tools",
                 "add_mcp_server",
                 "remove_mcp_server"
@@ -672,4 +759,125 @@ mod tests {
         );
     }
 
+}
+
+#[cfg(all(test, windows))]
+mod background_tool_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn runtime() -> tokio::runtime::Runtime {
+        tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .build()
+            .expect("runtime")
+    }
+
+    fn workspace() -> std::path::PathBuf {
+        std::env::temp_dir()
+    }
+
+    fn task_id_of(text: &str) -> String {
+        text.split("task-")
+            .nth(1)
+            .and_then(|rest| {
+                let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
+                (!digits.is_empty()).then(|| format!("task-{digits}"))
+            })
+            .unwrap_or_else(|| panic!("回复里没有任务 id：{text}"))
+    }
+
+    #[test]
+    fn background_mode_returns_before_the_command_finishes() {
+        let runtime = runtime();
+        let started = std::time::Instant::now();
+        let reply = runtime
+            .block_on(call(
+                "run_command",
+                &json!({ "command": "Start-Sleep 20", "background": true }),
+                &workspace(),
+                None,
+            ))
+            .expect("后台启动应成功");
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(8),
+            "不该等命令跑完，实际 {:?}；回复：{reply}",
+            started.elapsed()
+        );
+        let id = task_id_of(&reply);
+        runtime.block_on(call("stop_task", &json!({ "task_id": id }), &workspace(), None))
+            .expect("应能停止");
+    }
+
+    #[test]
+    fn status_reports_output_of_a_finished_command() {
+        let runtime = runtime();
+        let reply = runtime
+            .block_on(call(
+                "run_command",
+                &json!({ "command": "Write-Output 'done-marker'", "background": true }),
+                &workspace(),
+                None,
+            ))
+            .expect("后台启动应成功");
+        let id = task_id_of(&reply);
+
+        let mut text = String::new();
+        for _ in 0..40 {
+            std::thread::sleep(std::time::Duration::from_millis(150));
+            text = runtime
+                .block_on(call("task_status", &json!({ "task_id": id.clone() }), &workspace(), None))
+                .expect("能查状态");
+            if text.contains("已结束") && text.contains("done-marker") {
+                return;
+            }
+        }
+        panic!("等了 6 秒也没看到输出：{text}");
+    }
+
+    #[test]
+    fn stop_kills_a_long_running_command() {
+        let runtime = runtime();
+        let reply = runtime
+            .block_on(call(
+                "run_command",
+                &json!({ "command": "Start-Sleep 30", "background": true }),
+                &workspace(),
+                None,
+            ))
+            .expect("后台启动应成功");
+        let id = task_id_of(&reply);
+
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        let running = runtime
+            .block_on(call("task_status", &json!({ "task_id": id.clone() }), &workspace(), None))
+            .expect("能查状态");
+        assert!(running.contains("运行中"), "应报告运行中：{running}");
+
+        let stopped = runtime
+            .block_on(call("stop_task", &json!({ "task_id": id.clone() }), &workspace(), None))
+            .expect("应能停止");
+        assert!(stopped.contains("已停止"), "停止回复不对：{stopped}");
+
+        std::thread::sleep(std::time::Duration::from_millis(600));
+        let after = runtime
+            .block_on(call("task_status", &json!({ "task_id": id }), &workspace(), None))
+            .expect("停止后仍能查");
+        assert!(after.contains("已停止"), "停止后状态应是已停止：{after}");
+    }
+
+    #[test]
+    fn foreground_mode_still_waits_for_the_result() {
+        let runtime = runtime();
+        let reply = runtime
+            .block_on(call(
+                "run_command",
+                &json!({ "command": "Write-Output 'foreground-ok'" }),
+                &workspace(),
+                None,
+            ))
+            .expect("前台执行应成功");
+        assert!(reply.contains("foreground-ok"), "前台应直接拿到输出：{reply}");
+        assert!(!reply.contains("任务 id"), "前台不该返回任务 id：{reply}");
+    }
 }
