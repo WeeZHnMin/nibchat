@@ -223,7 +223,7 @@ export class HistoryView extends PanelView {
       this.#currentId = conversationId;
       this.#clearConversation();
       for (const message of messages) {
-        this.#appendMessage({ role: message.role, parts: message.parts });
+        this.#appendMessage({ role: message.role, parts: message.parts, id: message.id });
       }
 
       this.#syncTitle();
@@ -245,7 +245,7 @@ export class HistoryView extends PanelView {
       if (expectedGeneration !== this.#generation) return;
       this.#clearConversation();
       for (const message of messages) {
-        this.#appendMessage({ role: message.role, parts: message.parts });
+        this.#appendMessage({ role: message.role, parts: message.parts, id: message.id });
       }
       this.#syncTitle();
       this.onEnter?.(this.#currentId);
