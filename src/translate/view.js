@@ -372,7 +372,7 @@ export class TranslateView extends PanelView {
           </div>
           <div class="pane-foot">
             <span id="count">0 字</span>
-            <span>Enter 翻译 · Shift+Enter 换行</span>
+            <span>选中文字后双击 Ctrl 自动填入并翻译 · Enter 翻译 · Shift+Enter 换行</span>
           </div>
         </section>
 
