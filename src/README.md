@@ -19,7 +19,8 @@ src/
 │   └── scroll-memory.js     按会话记忆滚动位置
 │
 ├── render/                  内容渲染
-│   ├── markdown.js          marked + KaTeX + DOMPurify + 代码高亮 + 链接/图片增强
+│   ├── markdown.js          DOMPurify + 代码高亮 + 链接/图片增强（解析在 markdown-core.js）
+│   ├── markdown-core.js     marked + KaTeX 解析、中文标点加粗兼容、公式边界规则
 │   └── media.js             URL 校验、图片灯箱、文件卡片、引用卡片、下载
 │
 ├── settings/                设置

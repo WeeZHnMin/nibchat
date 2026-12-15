@@ -1,19 +1,13 @@
-import { marked } from "marked";
-import markedKatex from "marked-katex-extension";
 import DOMPurify from "dompurify";
 import hljs from "highlight.js/lib/common";
 import katex from "katex";
 import { openResource, safeResourceUrl, showImagePreview } from "./media";
-
-marked.use(markedKatex({ throwOnError: false }));
-marked.setOptions({ gfm: true, breaks: true });
-marked.use({
-  renderer: {
-    html({ text }) {
-      return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
-    },
-  },
-});
+import {
+  matchMathAt,
+  parseMarkdown,
+  promoteMultilineMath,
+  renderMathHtml,
+} from "./markdown-core";
 
 async function copyText(text) {
   if (navigator.clipboard?.writeText) {
@@ -150,19 +144,6 @@ function enhanceTaskLists(container) {
   }
 }
 
-/// 豆包常把矩阵、分段函数写成单 `$` 包裹、中间却带换行的形式。
-/// 行内公式的语法不允许跨行，于是整段 LaTeX 原样漏到界面上。
-/// 这里把「跨行的 $…$ 环境」升级成 `$$…$$`——display 模式可以跨行。
-///
-/// 必须用 lookaround 排除 `$$`：否则会把 `$$\n\begin…\end\n$$` 里的
-/// 内侧那个 `$` 当成行内公式的起点，包成 `$$ $$ … $$ $$`，反而全乱。
-function promoteMultilineMath(text) {
-  return text.replace(
-    /(?<!\$)\$(?!\$)\s*(\\begin\{([\w*]+)\}[\s\S]*?\\end\{\2\})\s*\$(?!\$)/g,
-    (whole, body) => (body.includes("\n") ? `\n$$\n${body}\n$$\n` : whole),
-  );
-}
-
 /// KaTeX 同时输出 `<annotation>`（原始 LaTeX）和可见 HTML，浏览器复制走后者，
 /// 粘出来是乱码。这里接管 copy，把选区里的公式换回 LaTeX 源码。
 let mathCopyInstalled = false;
@@ -200,27 +181,35 @@ function installMathCopy() {
 export function renderPlainWithMath(text = "") {
   const container = document.createElement("div");
   const source = promoteMultilineMath(String(text));
-  const pattern = /\$\$([\s\S]+?)\$\$|\$([^$\n]+?)\$/g;
 
-  let last = 0;
-  let match;
-  while ((match = pattern.exec(source))) {
-    if (match.index > last) {
-      container.append(document.createTextNode(source.slice(last, match.index)));
+  let index = 0;
+  while (index < source.length) {
+    const found = source.indexOf("$", index);
+    if (found === -1) {
+      container.append(document.createTextNode(source.slice(index)));
+      break;
     }
-    const body = (match[1] ?? match[2]).trim();
-    const displayMode = match[1] !== undefined;
+    const match = matchMathAt(source, found);
+    if (!match) {
+      container.append(document.createTextNode(source.slice(index, found + 1)));
+      index = found + 1;
+      continue;
+    }
+    if (found > index) {
+      container.append(document.createTextNode(source.slice(index, found)));
+    }
     const holder = document.createElement("span");
     try {
-      holder.innerHTML = katex.renderToString(body, { throwOnError: false, displayMode });
+      holder.innerHTML = katex.renderToString(match.body, {
+        throwOnError: false,
+        displayMode: match.display,
+        strict: "ignore",
+      });
     } catch {
-      holder.textContent = match[0];
+      holder.textContent = match.raw;
     }
     container.append(holder);
-    last = pattern.lastIndex;
-  }
-  if (last < source.length) {
-    container.append(document.createTextNode(source.slice(last)));
+    index = found + match.raw.length;
   }
   return container;
 }
@@ -229,7 +218,7 @@ export function renderMarkdown(text = "", { enhance = true } = {}) {
   const container = document.createElement("div");
   container.className = "markdown-body";
   const source = promoteMultilineMath(String(text));
-  const rendered = marked.parse(source, { async: false });
+  const rendered = parseMarkdown(source);
 
   // DOMPurify 的 mathml profile 会把整个 <math> 子树清掉（包括 annotation），
   // 所以先在一份未消毒的副本上把原始 LaTeX 抽出来，挂到 .katex 的 data-latex 上。

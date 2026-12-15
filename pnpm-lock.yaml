@@ -32,9 +32,6 @@ importers:
       marked:
         specifier: ^18.2.1
         version: 18.2.1
-      marked-katex-extension:
-        specifier: ^5.1.13
-        version: 5.1.13(katex@0.18.11)(marked@18.2.1)
     devDependencies:
       '@tauri-apps/cli':
         specifier: ^2.8.0
@@ -472,12 +469,6 @@ packages:
     resolution: {integrity: sha512-yvyz/2VMKqoho/35Hat5w37wIEdWJ5ElVMidTAlWrxr5uW4aBGsEpveTmKh18/zw08v/7lGswCPon4OhqmqrTA==}
     hasBin: true
 
-  marked-katex-extension@5.1.13:
-    resolution: {integrity: sha512-+6gVygGg5at9g+YsuIQZk7XcAc6Pg1P0grEJKEWvF7DAwceZ7ZIvU0fhQe6auUqSbnPmSjJxZuICdSCdbGaFRw==}
-    peerDependencies:
-      katex: '>=0.16 <0.19'
-      marked: '>=4 <19'
-
   marked@18.2.1:
     resolution: {integrity: sha512-ii4bxCTCqqwpT86XZWgJNs+ZnAIZksmLGYMViWA7PDIXYIeNo1x6cDdX3JOip9NM/cI6p8z57FxliACboTruMA==}
     engines: {node: '>= 20'}
@@ -823,11 +814,6 @@ snapshots:
   katex@0.18.11:
     dependencies:
       commander: 15.1.0
-
-  marked-katex-extension@5.1.13(katex@0.18.11)(marked@18.2.1):
-    dependencies:
-      katex: 0.18.11
-      marked: 18.2.1
 
   marked@18.2.1: {}
 
