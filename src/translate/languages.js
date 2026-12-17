@@ -27,10 +27,11 @@ export function labelOf(list, code) {
 }
 
 /// 粗判输入是中文还是外文。够用就行——翻译方向本来就是给用户省一次点击的，
-/// 判错了切一下语言对也很快。
+/// 判错了切一下语言对也很快。汉字按字数算、拉丁字母按单词数算，
+/// 中文里夹英文缩写或 Ctrl/ms 之类的词仍然判为中文。
 export function detectScript(text) {
   const cjk = (text.match(/[\u3400-\u9fff]/g) ?? []).length;
-  const latin = (text.match(/[a-zA-Z]/g) ?? []).length;
+  const latin = (text.match(/[A-Za-z]+/g) ?? []).length;
   if (cjk === 0 && latin === 0) return null;
   return cjk >= latin ? "zh" : "en";
 }
