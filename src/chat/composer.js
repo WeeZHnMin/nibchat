@@ -59,7 +59,7 @@ export function initComposer({
   }
 
   function composerLimits() {
-    const maxComposer = Math.max(160, Math.round(window.innerHeight * 0.7));
+    const maxComposer = Math.max(160, Math.min(260, Math.round(window.innerHeight * 0.45)));
     const style = getComputedStyle(composer);
     const vertical =
       parseFloat(style.paddingTop) +

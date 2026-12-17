@@ -1455,7 +1455,7 @@ button {
   display: flex;
   height: auto;
   min-height: 100px;
-  max-height: 70vh;
+  max-height: min(260px, 45vh);
   flex-direction: column;
   padding: 13px 19px 8px;
   border: 1px solid #ededed;
