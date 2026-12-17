@@ -57,6 +57,7 @@ export function renderShell() {
       </section>
       ${settingsViewHtml()}
       <section class="composer" id="composer" aria-label="消息输入区">
+        <div class="composer-resize" id="composer-resize" role="separator" aria-orientation="horizontal" aria-label="拖动调整输入框高度" title="拖动调整高度，双击恢复默认"></div>
         <div class="attachment-list" id="attachment-list" hidden></div>
         <textarea id="message-input" rows="1" aria-label="消息" placeholder="发消息..."></textarea>
         <div class="composer-toolbar">

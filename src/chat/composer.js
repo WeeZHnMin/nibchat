@@ -31,6 +31,8 @@ export function initComposer({
   const thinkingToggle = document.querySelector("#thinking-toggle");
   const list = document.querySelector("#attachment-list");
   const composer = document.querySelector("#composer");
+  const resizeHandle = document.querySelector("#composer-resize");
+  const toolbar = composer.querySelector(".composer-toolbar");
   const previewUrls = new Map();
   const sentTexts = [];
   let selectedFiles = [];
@@ -38,6 +40,101 @@ export function initComposer({
   let selectedFolder = null;
   let historyIndex = -1;
   let draft = "";
+  const HEIGHT_KEY = "nibchat.composer-height";
+  const MIN_COMPOSER_HEIGHT = 100;
+  let manualHeight = loadManualHeight();
+
+  function loadManualHeight() {
+    try {
+      const value = Number(localStorage.getItem(HEIGHT_KEY));
+      return Number.isFinite(value) && value > 0 ? value : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function saveManualHeight(value) {
+    if (value == null) localStorage.removeItem(HEIGHT_KEY);
+    else localStorage.setItem(HEIGHT_KEY, String(Math.round(value)));
+  }
+
+  function composerLimits() {
+    const maxComposer = Math.max(160, Math.round(window.innerHeight * 0.7));
+    const style = getComputedStyle(composer);
+    const vertical =
+      parseFloat(style.paddingTop) +
+      parseFloat(style.paddingBottom) +
+      parseFloat(style.borderTopWidth) +
+      parseFloat(style.borderBottomWidth);
+    const attachments = list.hidden
+      ? 0
+      : list.offsetHeight + parseFloat(getComputedStyle(list).marginBottom || "0");
+    const chrome = vertical + (toolbar.offsetHeight || 30) + attachments;
+    return { chrome, maxComposer, maxInput: Math.max(38, maxComposer - chrome) };
+  }
+
+  function naturalInputHeight() {
+    input.style.height = "auto";
+    return Math.max(38, input.scrollHeight);
+  }
+
+  function autosize() {
+    const limits = composerLimits();
+    const needed = Math.min(naturalInputHeight(), limits.maxInput);
+    const pinned =
+      manualHeight == null ? 0 : Math.max(0, Math.min(manualHeight - limits.chrome, limits.maxInput));
+    input.style.height = `${Math.max(needed, pinned)}px`;
+  }
+
+  let drag = null;
+
+  resizeHandle.addEventListener("pointerdown", (event) => {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    drag = { pointerId: event.pointerId, startY: event.clientY, startHeight: composer.offsetHeight };
+    try {
+      resizeHandle.setPointerCapture(event.pointerId);
+    } catch {}
+    composer.classList.add("is-resizing");
+    document.body.classList.add("is-resizing-composer");
+  });
+
+  resizeHandle.addEventListener("pointermove", (event) => {
+    if (!drag || event.pointerId !== drag.pointerId) return;
+    const limits = composerLimits();
+    const needed = Math.min(naturalInputHeight(), limits.maxInput);
+    const minComposer = Math.max(MIN_COMPOSER_HEIGHT, limits.chrome + needed);
+    const target = drag.startHeight + (drag.startY - event.clientY);
+    const height = Math.min(Math.max(target, minComposer), limits.maxComposer);
+    input.style.height = `${Math.max(38, height - limits.chrome)}px`;
+  });
+
+  function finishDrag(event) {
+    if (!drag || (event && event.pointerId !== drag.pointerId)) return;
+    const pointerId = drag.pointerId;
+    drag = null;
+    try {
+      if (resizeHandle.hasPointerCapture?.(pointerId)) resizeHandle.releasePointerCapture(pointerId);
+    } catch {}
+    composer.classList.remove("is-resizing");
+    document.body.classList.remove("is-resizing-composer");
+    manualHeight = composer.offsetHeight;
+    saveManualHeight(manualHeight);
+    autosize();
+  }
+
+  resizeHandle.addEventListener("pointerup", finishDrag);
+  resizeHandle.addEventListener("pointercancel", finishDrag);
+
+  resizeHandle.addEventListener("dblclick", () => {
+    manualHeight = null;
+    saveManualHeight(null);
+    autosize();
+  });
+
+  window.addEventListener("resize", autosize);
+  input.addEventListener("input", autosize);
+
   const observer = new ResizeObserver(() => {
     // 写成 CSS 变量而不是内联 padding-bottom：空对话时 CSS 的 :has() 规则要把这块
     // 收窄好让品牌字标居中，内联样式会盖掉它。
@@ -155,6 +252,7 @@ export function initComposer({
       chip.append(remove);
       list.append(chip);
     }
+    autosize();
   }
 
   function reset() {
@@ -164,18 +262,21 @@ export function initComposer({
     historyIndex = -1;
     draft = "";
     renderAttachments();
+    autosize();
   }
 
   function clearText() {
     input.value = "";
     historyIndex = -1;
     draft = "";
+    autosize();
   }
 
   function recall(index) {
     historyIndex = index;
     input.value = index >= sentTexts.length ? draft : sentTexts[index];
     input.setSelectionRange(input.value.length, input.value.length);
+    autosize();
   }
 
   function navigateHistory(direction) {
@@ -474,6 +575,7 @@ export function initComposer({
     draft = value;
     input.focus();
     input.setSelectionRange(value.length, value.length);
+    autosize();
   }
 
   function setBusy(busy) {
@@ -705,6 +807,7 @@ export function initComposer({
   }
 
   renderEffort();
+  autosize();
 
   return {
     reset,

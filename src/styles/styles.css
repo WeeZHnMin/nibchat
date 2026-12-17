@@ -1453,7 +1453,9 @@ button {
   bottom: 16px;
   left: 15px;
   display: flex;
-  height: 100px;
+  height: auto;
+  min-height: 100px;
+  max-height: 70vh;
   flex-direction: column;
   padding: 13px 19px 8px;
   border: 1px solid #ededed;
@@ -1462,10 +1464,43 @@ button {
   box-shadow: 0 3px 16px rgb(0 0 0 / 9%);
 }
 
+.composer-resize {
+  position: absolute;
+  top: -6px;
+  right: 14px;
+  left: 14px;
+  z-index: 2;
+  height: 12px;
+  cursor: ns-resize;
+}
+
+.composer-resize::after {
+  position: absolute;
+  top: 5px;
+  left: 50%;
+  width: 34px;
+  height: 3px;
+  border-radius: 999px;
+  background: transparent;
+  content: "";
+  transform: translateX(-50%);
+  transition: background-color 140ms ease;
+}
+
+.composer:hover .composer-resize::after,
+.composer.is-resizing .composer-resize::after {
+  background: rgb(0 0 0 / 14%);
+}
+
+body.is-resizing-composer {
+  cursor: ns-resize;
+  user-select: none;
+}
+
 #message-input {
   width: 100%;
   min-height: 38px;
-  flex: 1;
+  flex: 1 1 auto;
   resize: none;
   padding: 4px 2px;
   overflow-y: auto;
@@ -1608,7 +1643,7 @@ button {
     right: 10px;
     bottom: 10px;
     left: 10px;
-    height: 96px;
+    min-height: 96px;
     padding: 12px 15px 8px;
     border-radius: 16px;
   }
