@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { buildAttachmentPart } from "./attachments";
 import { pixelsToFile } from "./screenshot";
 import { showContextMenu } from "../ui/context-menu";
-import { domSelectionText, renderMarkdown } from "../render/markdown";
+import { domSelectionText, expandRangeForMath, renderMarkdown } from "../render/markdown";
 import { renderCitationsPart, renderImagePart, renderMusicPart } from "../render/media";
 import {
   createReasoningBlock,
@@ -58,7 +58,7 @@ function attachMessageMenu(element, message, extraItems = []) {
     const sel = window.getSelection();
     let selection = "";
     if (sel && !sel.isCollapsed && sel.rangeCount) {
-      selection = domSelectionText(sel.getRangeAt(0).cloneContents()).trim();
+      selection = domSelectionText(expandRangeForMath(sel.getRangeAt(0)).cloneContents()).trim();
     }
     const text = selection || messageText(message);
     showContextMenu(event.clientX, event.clientY, [

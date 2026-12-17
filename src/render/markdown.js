@@ -238,6 +238,30 @@ export function domSelectionText(root) {
   return out.join("").replace(/\n{3,}/g, "\n\n").trim();
 }
 
+/// 把选区的起止边界扩到所在的 `.katex` / `.katex-display` 祖先 —
+/// 并且要扩到**元素之外**（setStartBefore / setEndAfter），只把 container 换成
+/// `.katex` 本身再 cloneContents 的话，clone 出来仍只是它的子节点，不含公式元素。
+export function expandRangeForMath(range) {
+  const expanded = range.cloneRange();
+  const expand = (node, start) => {
+    let current = node.nodeType === Node.TEXT_NODE ? node.parentElement : node;
+    let target = null;
+    while (current) {
+      if (current.classList?.contains("katex-display") || current.classList?.contains("katex")) {
+        target = current;
+      }
+      current = current.parentElement;
+    }
+    if (!target) return;
+    if (start) expanded.setStartBefore(target);
+    else expanded.setEndAfter(target);
+  };
+
+  expand(range.startContainer, true);
+  expand(range.endContainer, false);
+  return expanded;
+}
+
 /// KaTeX 同时输出 `<annotation>`（原始 LaTeX）和可见 HTML，浏览器复制走后者，
 /// 粘出来是乱码。这里接管 copy，把选区里的公式换回 LaTeX 源码。
 let mathCopyInstalled = false;
@@ -251,7 +275,7 @@ function installMathCopy() {
     if (!selection || selection.isCollapsed || !event.clipboardData) return;
     if (!selection.rangeCount) return;
 
-    const fragment = selection.getRangeAt(0).cloneContents();
+    const fragment = expandRangeForMath(selection.getRangeAt(0)).cloneContents();
     if (!fragment.querySelector(".katex")) return;
 
     const text = domSelectionText(fragment);
