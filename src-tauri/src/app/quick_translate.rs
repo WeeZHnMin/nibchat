@@ -14,7 +14,7 @@ pub fn install(_app: &AppHandle) -> Result<(), String> {
 
 #[cfg(windows)]
 mod windows {
-    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+    use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Mutex, OnceLock};
     use std::time::{Duration, Instant};
 
@@ -29,7 +29,7 @@ mod windows {
         WM_SYSKEYDOWN, WM_SYSKEYUP,
     };
 
-    const DOUBLE_TAP_WINDOW_MS: u64 = 400;
+    const DOUBLE_TAP_WINDOW_MS: u64 = 80;
     /// 自己模拟按键的标记。钩子是全局的，会把我们发出去的 Ctrl+C 也收进来，
     /// 不排除就会污染双击判断的状态。
     const SYNTHETIC: usize = 0x4E49_4243;
@@ -38,12 +38,57 @@ mod windows {
 
     /// 钩子回调是 `extern "system"`，够不到闭包捕获，状态只能走静态量。
     static APP: OnceLock<AppHandle> = OnceLock::new();
-    static LAST_RELEASE: AtomicU64 = AtomicU64::new(0);
     /// 钩子句柄。系统在回调超时等情况会静默卸载它，失效后要重装。
     static HOOK: OnceLock<Mutex<isize>> = OnceLock::new();
     static CTRL_HELD: AtomicBool = AtomicBool::new(false);
-    static DIRTY: AtomicBool = AtomicBool::new(false);
     static BUSY: AtomicBool = AtomicBool::new(false);
+    static TAP: OnceLock<Mutex<DoubleTap>> = OnceLock::new();
+
+    #[derive(Default)]
+    pub(super) struct DoubleTap {
+        last_release: Option<u64>,
+        hold_dirty: bool,
+        candidate: bool,
+    }
+
+    impl DoubleTap {
+        pub(super) fn press(&mut self, now: u64) {
+            let last = self.last_release.take();
+            self.hold_dirty = false;
+            self.candidate =
+                last.is_some_and(|at| now.saturating_sub(at) <= DOUBLE_TAP_WINDOW_MS);
+        }
+
+        pub(super) fn release(&mut self, now: u64) -> bool {
+            let dirty = std::mem::take(&mut self.hold_dirty);
+            let candidate = std::mem::take(&mut self.candidate);
+            if dirty {
+                self.last_release = None;
+                return false;
+            }
+            if candidate {
+                return true;
+            }
+            self.last_release = Some(now);
+            false
+        }
+
+        pub(super) fn other_key(&mut self, ctrl_held: bool) {
+            if ctrl_held {
+                self.hold_dirty = true;
+            } else {
+                self.last_release = None;
+            }
+        }
+    }
+
+    fn with_tap<R>(f: impl FnOnce(&mut DoubleTap) -> R) -> R {
+        let mut guard = match TAP.get_or_init(|| Mutex::new(DoubleTap::default())).lock() {
+            Ok(guard) => guard,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        f(&mut guard)
+    }
 
     fn now_ms() -> u64 {
         static START: OnceLock<Instant> = OnceLock::new();
@@ -104,47 +149,24 @@ mod windows {
                 WM_KEYDOWN | WM_SYSKEYDOWN => {
                     if is_ctrl {
                         if !CTRL_HELD.swap(true, Ordering::SeqCst) {
-                            on_ctrl_press();
+                            with_tap(|tap| tap.press(now_ms()));
                         }
                     } else {
-                        DIRTY.store(true, Ordering::SeqCst);
+                        let held = CTRL_HELD.load(Ordering::SeqCst);
+                        with_tap(|tap| tap.other_key(held));
                     }
                 }
                 WM_KEYUP | WM_SYSKEYUP => {
-                    if is_ctrl && CTRL_HELD.swap(false, Ordering::SeqCst) {
-                        LAST_RELEASE.store(now_ms(), Ordering::SeqCst);
-                        // 从这一刻起才算新的双击窗口：之前按过的组合键（如 Ctrl+C）
-                        // 不该继续把下一次双击判成「夹杂了其他键」。
-                        DIRTY.store(false, Ordering::SeqCst);
+                    if is_ctrl && CTRL_HELD.swap(false, Ordering::SeqCst)
+                        && with_tap(|tap| tap.release(now_ms()))
+                    {
+                        trigger();
                     }
                 }
                 _ => {}
             }
         }
         CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam)
-    }
-
-    fn on_ctrl_press() {
-        let last = LAST_RELEASE.load(Ordering::SeqCst);
-        let dirty = DIRTY.load(Ordering::SeqCst);
-        DIRTY.store(false, Ordering::SeqCst);
-
-        if last == 0 {
-            return;
-        }
-        // 间隔太长，或这两次 Ctrl 之间夹过别的键，都不算双击。
-        if is_double_tap(now_ms().saturating_sub(last), dirty) {
-            LAST_RELEASE.store(0, Ordering::SeqCst);
-            trigger();
-        }
-    }
-
-    /// 两次 Ctrl 之间是否构成双击。
-    ///
-    /// 只关心「这两次之间」有没有别的键——按过 Ctrl+C 再双击 Ctrl 仍是双击，
-    /// `dirty` 在每次 Ctrl 抬起时就重置了。
-    pub(super) fn is_double_tap(gap_ms: u64, dirty: bool) -> bool {
-        gap_ms <= DOUBLE_TAP_WINDOW_MS && !dirty
     }
 
     fn trigger() {
@@ -243,23 +265,79 @@ mod windows {
 
 #[cfg(test)]
 mod tests {
-    use super::windows::is_double_tap;
+    use super::windows::DoubleTap;
+
+    fn tap(dt: &mut DoubleTap, press: u64, release: u64) -> bool {
+        dt.press(press);
+        dt.release(release)
+    }
 
     #[test]
-    fn within_window_and_clean_is_double_tap() {
-        assert!(is_double_tap(0, false));
-        assert!(is_double_tap(399, false));
-        assert!(is_double_tap(400, false));
+    fn double_tap_within_window_triggers() {
+        let mut dt = DoubleTap::default();
+        assert!(!tap(&mut dt, 0, 50));
+        assert!(tap(&mut dt, 100, 150));
+    }
+
+    #[test]
+    fn gap_counts_from_ctrl_release() {
+        let mut dt = DoubleTap::default();
+        assert!(!tap(&mut dt, 0, 50));
+        assert!(tap(&mut dt, 130, 180));
     }
 
     #[test]
     fn too_slow_is_not_double_tap() {
-        assert!(!is_double_tap(401, false));
-        assert!(!is_double_tap(2000, false));
+        let mut dt = DoubleTap::default();
+        assert!(!tap(&mut dt, 0, 50));
+        assert!(!tap(&mut dt, 131, 180));
     }
 
     #[test]
-    fn other_keys_between_the_two_taps_break_it() {
-        assert!(!is_double_tap(100, true));
+    fn combo_ctrl_is_not_a_first_tap() {
+        let mut dt = DoubleTap::default();
+        dt.press(0);
+        dt.other_key(true);
+        assert!(!dt.release(60));
+        assert!(!tap(&mut dt, 100, 150));
+    }
+
+    #[test]
+    fn ctrl_c_then_ctrl_v_does_not_trigger() {
+        let mut dt = DoubleTap::default();
+        dt.press(0);
+        dt.other_key(true);
+        dt.release(50);
+        dt.press(80);
+        dt.other_key(true);
+        assert!(!dt.release(130));
+        assert!(!tap(&mut dt, 160, 200));
+    }
+
+    #[test]
+    fn key_between_taps_breaks_the_pair() {
+        let mut dt = DoubleTap::default();
+        assert!(!tap(&mut dt, 0, 50));
+        dt.other_key(false);
+        assert!(!tap(&mut dt, 100, 150));
+    }
+
+    #[test]
+    fn combo_then_double_tap_still_works() {
+        let mut dt = DoubleTap::default();
+        dt.press(0);
+        dt.other_key(true);
+        dt.release(50);
+        assert!(!tap(&mut dt, 200, 250));
+        assert!(tap(&mut dt, 300, 350));
+    }
+
+    #[test]
+    fn triple_tap_triggers_once() {
+        let mut dt = DoubleTap::default();
+        assert!(!tap(&mut dt, 0, 50));
+        assert!(tap(&mut dt, 100, 150));
+        assert!(!tap(&mut dt, 200, 250));
+        assert!(tap(&mut dt, 300, 350));
     }
 }
