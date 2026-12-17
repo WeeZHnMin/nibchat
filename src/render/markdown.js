@@ -144,6 +144,100 @@ function enhanceTaskLists(container) {
   }
 }
 
+/// 把一段 DOM（选区 fragment 或消息内容元素）转成适合进剪贴板的纯文本：
+/// 公式还原成 `$...$` / `$$...$$`，代码块原样保留，块级结构之间保留换行。
+export function domSelectionText(root) {
+  const katexToText = (node) => {
+    const display = node.dataset?.display === "1" || Boolean(node.closest?.(".katex-display"));
+    const tex =
+      node.dataset?.latex ||
+      node.querySelector?.('annotation[encoding="application/x-tex"]')?.textContent ||
+      "";
+    if (!tex) return node.textContent ?? "";
+    return display ? `\n$$\n${tex}\n$$\n` : `$${tex}$`;
+  };
+
+  const out = [];
+  let pendingBreak = false;
+
+  const push = (text) => {
+    if (!text) return;
+    if (pendingBreak && out.length && !out[out.length - 1].endsWith("\n")) out.push("\n");
+    pendingBreak = false;
+    out.push(text);
+  };
+  const breakLine = () => {
+    if (out.length) pendingBreak = true;
+  };
+
+  const walk = (node) => {
+    if (node.nodeType === Node.TEXT_NODE) {
+      push(node.nodeValue.replace(/\s+/g, " "));
+      return;
+    }
+    if (node.nodeType === Node.DOCUMENT_FRAGMENT_NODE) {
+      for (const child of node.childNodes) walk(child);
+      return;
+    }
+    if (node.nodeType !== Node.ELEMENT_NODE) return;
+
+    const el = node;
+    if (el.matches("script, style, button, svg, [hidden], .code-block > header")) return;
+
+    if (el.classList.contains("katex")) {
+      push(katexToText(el));
+      return;
+    }
+
+    if (el.classList.contains("katex-display")) {
+      const inner = el.querySelector(".katex");
+      if (inner) walk(inner);
+      return;
+    }
+
+    if (el.tagName === "PRE") {
+      const code = el.querySelector("code");
+      const langClass = [...(code?.classList ?? [])].find((c) => c.startsWith("language-"));
+      const lang = langClass ? langClass.slice(9) : "";
+      const body = (code?.textContent ?? el.textContent ?? "").replace(/\n$/, "");
+      breakLine();
+      push(`\`\`\`${lang}\n${body}\n\`\`\``);
+      breakLine();
+      return;
+    }
+
+    if (el.tagName === "BR") {
+      push("\n");
+      return;
+    }
+
+    if (el.tagName === "TR") {
+      breakLine();
+      const cells = [...el.children].map((cell) => cell.textContent.trim());
+      push(cells.join("\t"));
+      breakLine();
+      return;
+    }
+
+    if (el.tagName === "TD" || el.tagName === "TH") {
+      for (const child of el.childNodes) walk(child);
+      push("\t");
+      return;
+    }
+
+    const block = /^(P|DIV|LI|UL|OL|H[1-6]|BLOCKQUOTE|SECTION|ARTICLE|HR|TABLE|THEAD|TBODY|FIGURE)$/.test(
+      el.tagName,
+    );
+    if (block) breakLine();
+    for (const child of el.childNodes) walk(child);
+    if (block) breakLine();
+  };
+
+  walk(root);
+  if (pendingBreak) out.push("\n");
+  return out.join("").replace(/\n{3,}/g, "\n\n").trim();
+}
+
 /// KaTeX 同时输出 `<annotation>`（原始 LaTeX）和可见 HTML，浏览器复制走后者，
 /// 粘出来是乱码。这里接管 copy，把选区里的公式换回 LaTeX 源码。
 let mathCopyInstalled = false;
@@ -155,23 +249,14 @@ function installMathCopy() {
   document.addEventListener("copy", (event) => {
     const selection = window.getSelection();
     if (!selection || selection.isCollapsed || !event.clipboardData) return;
+    if (!selection.rangeCount) return;
 
     const fragment = selection.getRangeAt(0).cloneContents();
-    const formulas = fragment.querySelectorAll(".katex");
-    if (!formulas.length) return;
+    if (!fragment.querySelector(".katex")) return;
 
-    let replaced = false;
-    for (const node of formulas) {
-      const tex = node.dataset.latex;
-      if (!tex) continue;
-      // 块级公式外面裹着 .katex-display，用父节点判断。
-      const display = node.parentElement?.classList.contains("katex-display");
-      node.replaceWith(document.createTextNode(display ? `$$${tex}$$` : `$${tex}$`));
-      replaced = true;
-    }
-    if (!replaced) return;
-
-    event.clipboardData.setData("text/plain", fragment.textContent);
+    const text = domSelectionText(fragment);
+    if (!text) return;
+    event.clipboardData.setData("text/plain", text);
     event.preventDefault();
   });
 }
@@ -227,11 +312,12 @@ export function renderMarkdown(text = "", { enhance = true } = {}) {
   for (const node of draft.querySelectorAll(".katex")) {
     const tex = node.querySelector('annotation[encoding="application/x-tex"]')?.textContent;
     if (tex) node.setAttribute("data-latex", tex);
+    if (node.closest(".katex-display")) node.setAttribute("data-display", "1");
   }
 
   container.innerHTML = DOMPurify.sanitize(draft.innerHTML, {
     USE_PROFILES: { html: true, mathml: true },
-    ADD_ATTR: ["data-latex"],
+    ADD_ATTR: ["data-latex", "data-display"],
   });
   enhanceLinks(container);
   installMathCopy();
