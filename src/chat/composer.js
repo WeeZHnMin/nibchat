@@ -172,10 +172,6 @@ export function initComposer({
     draft = "";
   }
 
-  function hasInput() {
-    return Boolean(input.value.trim() || selectedFiles.length || selectedFolder);
-  }
-
   function recall(index) {
     historyIndex = index;
     input.value = index >= sentTexts.length ? draft : sentTexts[index];
@@ -713,7 +709,6 @@ export function initComposer({
   return {
     reset,
     clearText,
-    hasInput,
     focus: () => input.focus(),
     setText,
     setBusy,

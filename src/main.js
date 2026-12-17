@@ -175,12 +175,8 @@ manager.setBaseline(
     name: "chat",
 
     onEscape: () => {
-      if (composer.hasInput()) {
-        composer.reset();
-        composer.focus();
-        return true;
-      }
       // 藏到托盘，而不是最小化到任务栏——和关闭按钮的处理保持一致。
+      // 输入框和附件留在 DOM 里，重新弹出后草稿原样还在。
       if (window.__TAURI_INTERNALS__) void invoke("hide_to_tray").catch(() => {});
       return true;
     },
