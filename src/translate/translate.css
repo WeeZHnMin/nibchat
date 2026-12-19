@@ -223,6 +223,40 @@ textarea.source::placeholder {
   letter-spacing: 0.2px;
 }
 
+/* 备选译法：展开的折叠块，和主译文用分隔线隔开 */
+.alternatives {
+  margin-top: 8px;
+  padding-top: 6px;
+  border-top: 1px dashed #ececec;
+  color: #555;
+  font-size: 12px;
+}
+
+.alternatives > summary {
+  padding: 2px 0;
+  color: #8a8a8a;
+  font-size: 11px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.alternative {
+  padding: 3px 0 3px 10px;
+  border-left: 2px solid #e3e3e3;
+  line-height: 1.65;
+}
+
+.alternative + .alternative {
+  margin-top: 4px;
+}
+
+.translate-notes {
+  margin-top: 6px;
+  color: #9a9a9a;
+  font-size: 11px;
+  line-height: 1.6;
+}
+
 .pane-foot {
   display: flex;
   flex: 0 0 30px;
@@ -659,6 +693,23 @@ kbd {
   }
 
   .phonetic {
+    color: #8f8f8f;
+  }
+
+  .alternatives {
+    border-top-color: #2a2b2b;
+    color: #cfcfcf;
+  }
+
+  .alternatives > summary {
+    color: #8f8f8f;
+  }
+
+  .alternative {
+    border-left-color: #3a3b3b;
+  }
+
+  .translate-notes {
     color: #8f8f8f;
   }
 

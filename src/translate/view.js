@@ -18,6 +18,8 @@ export class TranslateView extends PanelView {
   #audio = null;
   /// 上一次翻译实际用的目标语言，朗读判不出语种时兜底。
   #lastTarget = "";
+  /// 主译文（供「复制」只复制第一条输出，不带音标/备选/说明）。
+  #primaryText = "";
   onOpenHistory = null;
 
   constructor(options) {
@@ -53,6 +55,8 @@ export class TranslateView extends PanelView {
         .split(/\n{2,}/)
         .filter(Boolean),
       row.phonetic ?? null,
+      Array.isArray(row.alternatives) ? row.alternatives : [],
+      row.notes ?? null,
     );
   }
 
@@ -522,7 +526,7 @@ export class TranslateView extends PanelView {
     });
 
     this.element.querySelector("#copy").addEventListener("click", () =>
-      void copyText(dom.output.innerText),
+      void copyText(this.#primaryText),
     );
 
     // 优先用 Edge 在线神经语音：Rust 合成出 mp3，这里用 <audio> 播放；
@@ -594,9 +598,10 @@ export class TranslateView extends PanelView {
     this.#dom.go.disabled = this.#state.translating || !hasInput;
   }
 
-  #setOutput(segments, phonetic = null) {
+  #setOutput(segments, phonetic = null, alternatives = [], notes = null) {
     const dom = this.#dom;
     dom.output.replaceChildren();
+    this.#primaryText = segments[0] ?? "";
     if (!segments.length) {
       const empty = document.createElement("span");
       empty.className = "is-empty";
@@ -619,6 +624,27 @@ export class TranslateView extends PanelView {
       badge.className = "phonetic";
       badge.textContent = phonetic;
       dom.output.append(badge);
+    }
+    if (alternatives.length) {
+      const block = document.createElement("details");
+      block.className = "alternatives";
+      block.open = true;
+      const summary = document.createElement("summary");
+      summary.textContent = `备选译法（${alternatives.length}）`;
+      block.append(summary);
+      for (const text of alternatives) {
+        const item = document.createElement("div");
+        item.className = "alternative";
+        item.textContent = text;
+        block.append(item);
+      }
+      dom.output.append(block);
+    }
+    if (notes) {
+      const note = document.createElement("div");
+      note.className = "translate-notes";
+      note.textContent = `说明：${notes}`;
+      dom.output.append(note);
     }
     dom.copy.disabled = false;
     dom.speak.disabled = false;
@@ -648,7 +674,9 @@ export class TranslateView extends PanelView {
       });
       const body = typeof result === "string" ? result : result?.text ?? "";
       const phonetic = typeof result === "string" ? null : result?.phonetic ?? null;
-      this.#setOutput(String(body).split(/\n{2,}/).filter(Boolean), phonetic);
+      const alternatives = typeof result === "string" ? [] : result?.alternatives ?? [];
+      const notes = typeof result === "string" ? null : result?.notes ?? null;
+      this.#setOutput(String(body).split(/\n{2,}/).filter(Boolean), phonetic, alternatives, notes);
       // 自动检测时把实际方向写出来，免得用户以为翻错了。
       const arrow =
         this.#state.source === "auto"

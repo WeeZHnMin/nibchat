@@ -83,8 +83,15 @@ export class TranslateHistoryView extends PanelView {
     const keywords = this.#keywords();
     const matched = keywords.length
       ? this.#rows.filter((row) => {
-          // 原文和译文都要参与匹配，用多个关键词时要求全部命中。
-          const haystack = `${row.input ?? ""}\n${row.output ?? ""}`.toLowerCase();
+          // 原文、译文、备选译法和说明都参与匹配，用多个关键词时要求全部命中。
+          const haystack = [
+            row.input ?? "",
+            row.output ?? "",
+            ...(row.alternatives ?? []),
+            row.notes ?? "",
+          ]
+            .join("\n")
+            .toLowerCase();
           return keywords.every((word) => haystack.includes(word));
         })
       : this.#rows;
@@ -129,7 +136,10 @@ export class TranslateHistoryView extends PanelView {
 
       const meta = document.createElement("span");
       meta.className = "history-row-meta";
-      meta.textContent = row.engine || "";
+      const parts = [row.engine || ""];
+      if (row.alternatives?.length) parts.push(`备选 ${row.alternatives.length} 条`);
+      if (row.notes) parts.push("含说明");
+      meta.textContent = parts.filter(Boolean).join(" · ");
 
       item.append(head, output, meta);
       if (keywords.length) this.#highlight(item, keywords);

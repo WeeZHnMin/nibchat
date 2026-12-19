@@ -33,6 +33,8 @@ fn domain_hint(code: &str) -> &str {
     }
 }
 
+const MAX_ALTERNATIVES: usize = 3;
+
 fn build_prompt(text: &str, source: &str, target: &str, domain: &str) -> String {
     let from = if source == "auto" {
         "自动判断源语言".to_string()
@@ -45,7 +47,11 @@ fn build_prompt(text: &str, source: &str, target: &str, domain: &str) -> String 
          只输出译文本身，不要解释、不要加引号、不要重复原文。\n\
          保留原有的段落划分，段落之间用一个空行隔开。\n\
          如果原文只有一个单词，最后另起一行写出这个原文单词的 IPA 音标，用斜杠包住，\
-         例如 /ˌserənˈdɪpəti/；是整句或整段时不要写音标行。\n\n{}",
+         例如 /ˌserənˈdɪpəti/；是整句或整段时不要写音标行。\n\
+         如果有其他可取的译法（最多 3 条），在译文之后另起行，每条以「备选：」开头；\
+         没有合适的备选就不要写备选行。\n\
+         如果有必要说明用词或歧义（可选，最多一句），在最后另起一行以「说明：」开头；\
+         不需要说明就省略这一行。\n\n{}",
         language_name(target),
         from,
         domain_hint(domain),
@@ -53,18 +59,50 @@ fn build_prompt(text: &str, source: &str, target: &str, domain: &str) -> String 
     )
 }
 
-/// 把模型返回拆成「正文 + 音标」。音标行不符合 `/.../` 的形状就当作正文。
-fn split_phonetic(raw: &str) -> (String, Option<String>) {
-    let trimmed = raw.trim();
-    let Some(last) = trimmed.lines().last() else {
-        return (trimmed.to_string(), None);
-    };
-    let line = last.trim();
-    if line.len() >= 3 && line.starts_with('/') && line.ends_with('/') {
-        let body = trimmed[..trimmed.len() - last.len()].trim();
-        return (body.to_string(), Some(line.to_string()));
+/// 把模型返回拆成「正文 + 音标 + 备选 + 说明」。
+/// 「备选：」「说明：」前缀行和单独成行的 `/.../` 音标行会被摘出来，其余行拼回正文。
+fn parse_result(raw: &str) -> (String, Option<String>, Vec<String>, Option<String>) {
+    let mut body_lines: Vec<&str> = Vec::new();
+    let mut phonetic: Option<String> = None;
+    let mut alternatives: Vec<String> = Vec::new();
+    let mut notes: Option<String> = None;
+
+    for line in raw.lines() {
+        let trimmed = line.trim();
+        if let Some(rest) = trimmed
+            .strip_prefix("备选：")
+            .or_else(|| trimmed.strip_prefix("备选:"))
+        {
+            let value = rest.trim();
+            if !value.is_empty() && alternatives.len() < MAX_ALTERNATIVES {
+                alternatives.push(value.to_string());
+            }
+            continue;
+        }
+        if let Some(rest) = trimmed
+            .strip_prefix("说明：")
+            .or_else(|| trimmed.strip_prefix("说明:"))
+        {
+            let value = rest.trim();
+            if !value.is_empty() {
+                notes = Some(value.to_string());
+            }
+            continue;
+        }
+        if phonetic.is_none()
+            && trimmed.len() >= 3
+            && trimmed.starts_with('/')
+            && trimmed.ends_with('/')
+            && !trimmed[1..trimmed.len() - 1].contains('/')
+        {
+            phonetic = Some(trimmed.to_string());
+            continue;
+        }
+        body_lines.push(line);
     }
-    (trimmed.to_string(), None)
+
+    let body = body_lines.join("\n").trim().to_string();
+    (body, phonetic, alternatives, notes)
 }
 
 /// 告诉界面现在用的是哪家大模型。翻译不接独立 API，借的是当前协议的
@@ -83,12 +121,16 @@ pub fn translate_engine(app: AppHandle) -> serde_json::Value {
     })
 }
 
-/// 译文 + 可选音标。整句翻译时 phonetic 是 None。
+/// 译文 + 可选音标 + 备选译法 + 说明。整句翻译时 phonetic 是 None。
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TranslateResult {
     pub text: String,
     pub phonetic: Option<String>,
+    #[serde(default)]
+    pub alternatives: Vec<String>,
+    #[serde(default)]
+    pub notes: Option<String>,
 }
 
 /// 把前端传来的 data URL 拆成 (mime, 字节)。
@@ -277,7 +319,7 @@ pub async fn translate_text(
         return Err("模型没有返回内容".into());
     }
 
-    let (body, phonetic) = split_phonetic(trimmed);
+    let (body, phonetic, alternatives, notes) = parse_result(trimmed);
     if body.trim().is_empty() {
         return Err("模型没有返回内容".into());
     }
@@ -292,6 +334,8 @@ pub async fn translate_text(
         image_count: images.len() as i64,
         output: body.clone(),
         phonetic: phonetic.clone(),
+        alternatives: alternatives.clone(),
+        notes: notes.clone(),
         engine: config.label(&app),
         created_at: std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -308,6 +352,8 @@ pub async fn translate_text(
     Ok(TranslateResult {
         text: body,
         phonetic,
+        alternatives,
+        notes,
     })
 }
 
@@ -330,44 +376,62 @@ mod tests {
 
     #[test]
     fn phonetic_on_its_own_line_is_split_out() {
-        let (body, phonetic) = split_phonetic("机缘巧合\n/ˌserənˈdɪpəti/");
+        let (body, phonetic, alternatives, notes) = parse_result("机缘巧合\n/ˌserənˈdɪpəti/");
         assert_eq!(body, "机缘巧合");
         assert_eq!(phonetic.as_deref(), Some("/ˌserənˈdɪpəti/"));
+        assert!(alternatives.is_empty());
+        assert!(notes.is_none());
     }
 
     #[test]
     fn sentence_without_phonetic_keeps_everything() {
-        let (body, phonetic) = split_phonetic("这是一整句译文。");
+        let (body, phonetic, _, _) = parse_result("这是一整句译文。");
         assert_eq!(body, "这是一整句译文。");
         assert!(phonetic.is_none());
     }
 
     #[test]
     fn slash_inside_a_line_is_not_a_phonetic() {
-        let (body, phonetic) = split_phonetic("路径是 /usr/local/bin");
+        let (body, phonetic, _, _) = parse_result("路径是 /usr/local/bin");
         assert_eq!(body, "路径是 /usr/local/bin");
         assert!(phonetic.is_none());
     }
 
     #[test]
     fn empty_input_yields_empty_body() {
-        let (body, phonetic) = split_phonetic("");
+        let (body, phonetic, _, _) = parse_result("");
         assert!(body.is_empty());
         assert!(phonetic.is_none());
     }
 
     #[test]
     fn too_short_slash_line_is_not_a_phonetic() {
-        assert!(split_phonetic("译文\n//").1.is_none());
+        assert!(parse_result("译文\n//").1.is_none());
     }
 
     #[test]
     fn absolute_path_on_its_own_line_is_not_a_phonetic() {
-        // 音标的形状是「以 / 开头、以 / 结尾」的短行。绝对路径也以 / 开头，
-        // 但不以 / 结尾，所以不该被误当成音标吃掉。
-        let (body, phonetic) = split_phonetic("译文\n/usr/local/bin");
+        let (body, phonetic, _, _) = parse_result("译文\n/usr/local/bin");
         assert!(phonetic.is_none(), "路径不该被当成音标");
         assert!(body.contains("译文"));
+    }
+
+    #[test]
+    fn alternatives_and_notes_are_split_out() {
+        let raw = "机器学习是人工智能的一个分支。\n备选：Machine learning is a subfield of AI.\n备选：ML is a branch of AI.\n说明：branch 在技术语境下可译作“分支”。";
+        let (body, phonetic, alternatives, notes) = parse_result(raw);
+        assert_eq!(body, "机器学习是人工智能的一个分支。");
+        assert!(phonetic.is_none());
+        assert_eq!(alternatives.len(), 2);
+        assert_eq!(alternatives[0], "Machine learning is a subfield of AI.");
+        assert_eq!(notes.as_deref(), Some("branch 在技术语境下可译作“分支”。"));
+    }
+
+    #[test]
+    fn alternatives_are_capped_at_three() {
+        let raw = "译。\n备选：a\n备选：b\n备选：c\n备选：d";
+        let (_, _, alternatives, _) = parse_result(raw);
+        assert_eq!(alternatives.len(), 3);
     }
 
     #[test]

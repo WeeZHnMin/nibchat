@@ -30,6 +30,10 @@ pub struct TranslationEntry {
     pub image_count: i64,
     pub output: String,
     pub phonetic: Option<String>,
+    #[serde(default)]
+    pub alternatives: Vec<String>,
+    #[serde(default)]
+    pub notes: Option<String>,
     pub engine: String,
     #[serde(default)]
     pub created_at: i64,
@@ -60,7 +64,7 @@ fn database_path(app: &AppHandle) -> Result<PathBuf, String> {
 }
 
 // 迁移只加表/加列，保证旧版本打开新库也能正常跑。
-const SCHEMA_VERSION: i64 = 7;
+const SCHEMA_VERSION: i64 = 8;
 
 fn migrate(connection: &Connection) -> Result<(), String> {
     let version: i64 = connection
@@ -199,6 +203,35 @@ fn migrate(connection: &Connection) -> Result<(), String> {
         }
         connection
             .execute_batch("PRAGMA user_version = 7;")
+            .map_err(|error| error.to_string())?;
+    }
+
+    // 翻译结果的结构化附加信息：备选译法（JSON 数组）和说明。
+    if version < 8 {
+        let has_column = |table: &str, column: &str| -> bool {
+            connection
+                .prepare(&format!("PRAGMA table_info({table})"))
+                .and_then(|mut statement| {
+                    let names = statement
+                        .query_map([], |row| row.get::<_, String>(1))?
+                        .filter_map(Result::ok)
+                        .collect::<Vec<_>>();
+                    Ok(names.iter().any(|name| name == column))
+                })
+                .unwrap_or(false)
+        };
+        if !has_column("translate_history", "alternatives") {
+            connection
+                .execute_batch("ALTER TABLE translate_history ADD COLUMN alternatives TEXT;")
+                .map_err(|error| error.to_string())?;
+        }
+        if !has_column("translate_history", "notes") {
+            connection
+                .execute_batch("ALTER TABLE translate_history ADD COLUMN notes TEXT;")
+                .map_err(|error| error.to_string())?;
+        }
+        connection
+            .execute_batch("PRAGMA user_version = 8;")
             .map_err(|error| error.to_string())?;
     }
     Ok(())
@@ -433,13 +466,18 @@ impl Storage {
 
     /// 记一条翻译。图片只存张数，不存 data URL。
     pub fn save_translation(&self, entry: &TranslationEntry) -> Result<(), String> {
+        let alternatives = if entry.alternatives.is_empty() {
+            None
+        } else {
+            Some(serde_json::to_string(&entry.alternatives).unwrap_or_else(|_| "[]".into()))
+        };
         self.connection
             .lock()
             .map_err(|error| error.to_string())?
             .execute(
                 "INSERT INTO translate_history
-                   (id, source_lang, target_lang, domain, input, image_count, output, phonetic, engine, created_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                   (id, source_lang, target_lang, domain, input, image_count, output, phonetic, alternatives, notes, engine, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
                 params![
                     entry.id,
                     entry.source_lang,
@@ -449,6 +487,8 @@ impl Storage {
                     entry.image_count,
                     entry.output,
                     entry.phonetic,
+                    alternatives,
+                    entry.notes,
                     entry.engine,
                     entry.created_at
                 ],
@@ -462,7 +502,7 @@ impl Storage {
         let mut statement = connection
             .prepare(
                 "SELECT id, source_lang, target_lang, domain, input, image_count,
-                        output, phonetic, engine, created_at
+                        output, phonetic, alternatives, notes, engine, created_at
                  FROM translate_history
                  ORDER BY created_at DESC
                  LIMIT ?1",
@@ -470,6 +510,7 @@ impl Storage {
             .map_err(|error| error.to_string())?;
         let rows = statement
             .query_map(params![limit], |row| {
+                let alternatives: Option<String> = row.get(8)?;
                 Ok(TranslationEntry {
                     id: row.get(0)?,
                     source_lang: row.get(1)?,
@@ -479,8 +520,12 @@ impl Storage {
                     image_count: row.get(5)?,
                     output: row.get(6)?,
                     phonetic: row.get(7)?,
-                    engine: row.get(8)?,
-                    created_at: row.get(9)?,
+                    alternatives: alternatives
+                        .and_then(|text| serde_json::from_str::<Vec<String>>(&text).ok())
+                        .unwrap_or_default(),
+                    notes: row.get(9)?,
+                    engine: row.get(10)?,
+                    created_at: row.get(11)?,
                 })
             })
             .map_err(|error| error.to_string())?;
