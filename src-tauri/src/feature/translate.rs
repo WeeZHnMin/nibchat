@@ -35,6 +35,44 @@ fn domain_hint(code: &str) -> &str {
 
 const MAX_ALTERNATIVES: usize = 3;
 
+/// 只有单个词或很短的词组才给备选译法；长句/段落不给备选，避免把输出撑乱。
+fn allows_alternatives(text: &str) -> bool {
+    let trimmed = text.trim();
+    if trimmed.is_empty() || trimmed.contains('\n') {
+        return false;
+    }
+    if trimmed.chars().any(|c| "。！？.!?；;，,、".contains(c)) {
+        return false;
+    }
+    let words = trimmed.split_whitespace().count();
+    let chars = trimmed.chars().count();
+    if chars <= 12 {
+        return true;
+    }
+    if words <= 2 && chars <= 30 {
+        return true;
+    }
+    false
+}
+
+/// 只有译文是英语（即目标是英语）且原文是单个词/短词组时才要 IPA 音标；
+/// 中译英要英文译文的 IPA，英译中中文译文没有 IPA，不需要。
+fn wants_phonetic(text: &str, target: &str) -> bool {
+    if target != "en" {
+        return false;
+    }
+    let trimmed = text.trim();
+    if trimmed.is_empty() || trimmed.contains('\n') {
+        return false;
+    }
+    if trimmed.chars().any(|c| "。！？.!?；;，,、".contains(c)) {
+        return false;
+    }
+    let words = trimmed.split_whitespace().count();
+    let chars = trimmed.chars().count();
+    words <= 3 && chars <= 24
+}
+
 fn build_prompt(text: &str, source: &str, target: &str, domain: &str) -> String {
     let from = if source == "auto" {
         "自动判断源语言".to_string()
@@ -42,19 +80,32 @@ fn build_prompt(text: &str, source: &str, target: &str, domain: &str) -> String 
         language_name(source).to_string()
     };
 
+    let mut instructions = String::new();
+    if wants_phonetic(text, target) {
+        instructions.push_str(
+            "如果原文是单个词或很短的词组，最后另起一行写出译文的 IPA 音标，用斜杠包住，\
+             例如 /ˌserənˈdɪpəti/；是整句或整段时不要写音标行。\n",
+        );
+    }
+    if allows_alternatives(text) {
+        instructions.push_str(
+            "如果有其他可取的译法（最多 3 条），在译文之后另起行，每条以「备选：」开头；\
+             没有合适的备选就不要写备选行。\n",
+        );
+    }
+    instructions.push_str(
+        "如果有必要说明用词或歧义（可选，最多一句），在最后另起一行以「说明：」开头；\
+         不需要说明就省略这一行。\n",
+    );
+
     format!(
         "把下面的内容翻译成{}（源语言：{}）。{}\n\
          只输出译文本身，不要解释、不要加引号、不要重复原文。\n\
-         保留原有的段落划分，段落之间用一个空行隔开。\n\
-         如果原文只有一个单词，最后另起一行写出这个原文单词的 IPA 音标，用斜杠包住，\
-         例如 /ˌserənˈdɪpəti/；是整句或整段时不要写音标行。\n\
-         如果有其他可取的译法（最多 3 条），在译文之后另起行，每条以「备选：」开头；\
-         没有合适的备选就不要写备选行。\n\
-         如果有必要说明用词或歧义（可选，最多一句），在最后另起一行以「说明：」开头；\
-         不需要说明就省略这一行。\n\n{}",
+         保留原有的段落划分，段落之间用一个空行隔开。\n{}\n{}",
         language_name(target),
         from,
         domain_hint(domain),
+        instructions,
         text
     )
 }
@@ -319,9 +370,15 @@ pub async fn translate_text(
         return Err("模型没有返回内容".into());
     }
 
-    let (body, phonetic, alternatives, notes) = parse_result(trimmed);
+    let (body, mut phonetic, mut alternatives, notes) = parse_result(trimmed);
     if body.trim().is_empty() {
         return Err("模型没有返回内容".into());
+    }
+    if !wants_phonetic(content, &target) {
+        phonetic = None;
+    }
+    if !allows_alternatives(content) {
+        alternatives.clear();
     }
 
     // 落库。失败不影响这次翻译的结果——用户要的是译文，不是历史记录。
@@ -455,5 +512,32 @@ mod tests {
         assert!(tech.contains("技术文档"), "技术领域提示要带上");
         let legal = build_prompt("x", "auto", "en", "legal");
         assert!(legal.contains("法律文本"));
+    }
+
+    #[test]
+    fn phonetic_only_when_target_is_english_word() {
+        assert!(wants_phonetic("serendipity", "zh-CN") == false);
+        assert!(wants_phonetic("运气好", "en"));
+        assert!(wants_phonetic("serendipity", "en"));
+        assert!(!wants_phonetic("这是一整句话，不是词", "en"));
+        assert!(!wants_phonetic("a long english sentence here", "en"));
+        assert!(!wants_phonetic("hello", "ja"));
+    }
+
+    #[test]
+    fn alternatives_only_for_short_input() {
+        assert!(allows_alternatives("幸运"));
+        assert!(allows_alternatives("serendipity"));
+        assert!(allows_alternatives("good luck"));
+        assert!(!allows_alternatives("这是一整句话，不是词"));
+        assert!(!allows_alternatives("The quick brown fox jumps over the lazy dog."));
+        assert!(!allows_alternatives("第一行\n第二行"));
+    }
+
+    #[test]
+    fn long_input_prompt_does_not_ask_for_alternatives_or_phonetic() {
+        let prompt = build_prompt("这是一段比较长的中文句子，用来测试备选。", "auto", "en", "general");
+        assert!(!prompt.contains("备选："), "长句不该要求备选");
+        assert!(!prompt.contains("IPA 音标"), "长句不该要求音标");
     }
 }
