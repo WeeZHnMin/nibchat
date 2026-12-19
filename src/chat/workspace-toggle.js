@@ -59,6 +59,14 @@ export function initWorkspaceToggle() {
     }
   }
 
+  async function openInExplorer() {
+    try {
+      await invoke("reveal_workspace");
+    } catch (error) {
+      console.error("在资源管理器中打开失败:", error);
+    }
+  }
+
   async function remove(path) {
     const rect = button.getBoundingClientRect();
     showContextMenu(
@@ -161,6 +169,22 @@ export function initWorkspaceToggle() {
       return;
     }
     void openMenu();
+  });
+
+  button.addEventListener("contextmenu", (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const rect = button.getBoundingClientRect();
+    showContextMenu(
+      rect.left,
+      rect.top - 8,
+      [
+        { label: "在资源管理器中打开", action: () => openInExplorer() },
+        { separator: true },
+        { label: "选择其他目录…", action: () => void pick() },
+      ],
+      { placement: "above" },
+    );
   });
 
   async function sync() {

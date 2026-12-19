@@ -166,6 +166,25 @@
   text-decoration: underline;
 }
 
+.markdown-body a.local-file-link {
+  color: #2563a9;
+  text-decoration: underline;
+  text-decoration-style: dotted;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.markdown-body a.local-file-link:hover {
+  text-decoration-style: solid;
+}
+
+.markdown-body code .local-file-link,
+.markdown-body a.local-file-link--code {
+  padding: 0;
+  color: #2563a9;
+  background: transparent;
+}
+
 .markdown-body code {
   padding: 2px 5px;
   border-radius: 5px;
@@ -1229,6 +1248,8 @@
   .message--user .message-content { color: #eee; background: #272828; }
   .markdown-body { color: #e6e6e6; }
   .markdown-body a { color: #82b7ed; }
+  .markdown-body a.local-file-link,
+  .markdown-body a.local-file-link--code { color: #82b7ed; }
   .markdown-body code { color: #f093b2; background: #292a2a; }
   .code-block code { color: #c9d1d9; background: transparent; }
   .markdown-body blockquote { border-left-color: #444; color: #999; }

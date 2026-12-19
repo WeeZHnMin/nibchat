@@ -41,6 +41,109 @@ pub fn get_workspace(app: AppHandle) -> Result<String, String> {
 }
 
 #[tauri::command]
+pub fn reveal_workspace(app: AppHandle) -> Result<(), String> {
+    let root = app.state::<McpManager>().workspace();
+    reveal_path(&root)
+}
+
+#[tauri::command]
+pub fn reveal_in_workspace(app: AppHandle, path: String) -> Result<(), String> {
+    let root = app.state::<McpManager>().workspace();
+    let target = crate::app::paths::resolve(&root, &path)?;
+    if !target.exists() {
+        return Err(format!("文件不存在：{path}"));
+    }
+    reveal_path(&target)
+}
+
+/// 在系统资源管理器中打开并选中目标；文件或目录都适用。
+fn reveal_path(target: &std::path::Path) -> Result<(), String> {
+    if target.is_dir() {
+        return tauri_plugin_opener::open_path(target, None::<&str>)
+            .map_err(|error| format!("无法打开目录：{error}"));
+    }
+    tauri_plugin_opener::reveal_item_in_dir(target)
+        .map_err(|error| format!("无法在资源管理器中定位：{error}"))
+}
+
+/// 前端在回复里发现一个文件引用时，到工作目录里找它：
+/// 先按原样（相对/绝对）解析；找不到再按文件名（去掉路径前缀后）
+/// 遍历工作目录匹配，这样 `/mnt/data/报告.pdf` 或 `uploads/报告.pdf`
+/// 这种带前缀写法也能对上工作目录里的 `报告.pdf`。
+/// 返回匹配到的绝对路径，找不到返回 None。
+#[tauri::command]
+pub fn probe_workspace_file(app: AppHandle, text: String) -> Option<String> {
+    let root = app.state::<McpManager>().workspace();
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if let Ok(candidate) = crate::app::paths::resolve(&root, trimmed) {
+        if candidate.is_file() {
+            return Some(candidate.display().to_string());
+        }
+    }
+    let basename = trimmed
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or(trimmed)
+        .to_lowercase();
+    if basename.is_empty() {
+        return None;
+    }
+    for file in collect_workspace_files(&root, 0, &mut 0) {
+        let name = file
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("")
+            .to_lowercase();
+        if name == basename {
+            return Some(file.display().to_string());
+        }
+    }
+    None
+}
+
+const SKIP_DIRS: [&str; 8] = [
+    ".git",
+    "node_modules",
+    "target",
+    "dist",
+    "build",
+    ".venv",
+    "__pycache__",
+    ".nibchat",
+];
+
+fn collect_workspace_files(
+    dir: &std::path::Path,
+    depth: usize,
+    count: &mut usize,
+) -> Vec<PathBuf> {
+    if depth > 8 || *count > 20000 {
+        return Vec::new();
+    }
+    let Ok(entries) = fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut files = Vec::new();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let name = entry.file_name().to_string_lossy().to_string();
+        if path.is_dir() {
+            if SKIP_DIRS.contains(&name.as_str()) || name.starts_with('.') {
+                continue;
+            }
+            files.extend(collect_workspace_files(&path, depth + 1, count));
+        } else {
+            *count += 1;
+            files.push(path);
+        }
+    }
+    files
+}
+
+#[tauri::command]
 pub fn open_workspace_file(app: AppHandle, path: String) -> Result<(), String> {
     use tauri_plugin_opener::OpenerExt;
     let root = app.state::<McpManager>().workspace();

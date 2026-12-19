@@ -1,8 +1,10 @@
 import DOMPurify from "dompurify";
 import hljs from "highlight.js/lib/common";
 import katex from "katex";
+import { invoke } from "@tauri-apps/api/core";
 import { openResource, safeResourceUrl, showImagePreview } from "./media";
 import {
+  findLocalFiles,
   matchMathAt,
   parseMarkdown,
   promoteMultilineMath,
@@ -74,6 +76,69 @@ function enhanceLinks(container) {
       event.preventDefault();
       void openResource(url);
     });
+  }
+}
+
+/// 把回复正文里提到的本地文件（`报告.pdf`、`uploads/out.txt`）做成可点击的链接：
+/// 点击后向后端确认文件在工作目录里的真实位置并在资源管理器中选中。
+/// 行内 `code`（模型常把文件名写成 `hello.txt`）也算正文，只有代码块里的不处理。
+const SKIP_LOCAL_LINK_SELECTOR =
+  "a, pre, .katex, .katex-display, .code-block, button, .file-card, .citation-card";
+
+function enhanceLocalFiles(container) {
+  const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT, {
+    acceptNode(node) {
+      const parent = node.parentElement;
+      if (!parent || parent.closest(SKIP_LOCAL_LINK_SELECTOR)) return NodeFilter.FILTER_REJECT;
+      if (parent.closest("code") && parent.closest(".code-block, pre")) return NodeFilter.FILTER_REJECT;
+      if (!/\./.test(node.nodeValue)) return NodeFilter.FILTER_REJECT;
+      return NodeFilter.FILTER_ACCEPT;
+    },
+  });
+  const nodes = [];
+  while (walker.nextNode()) nodes.push(walker.currentNode);
+
+  for (const node of nodes) {
+    const text = node.nodeValue;
+    const hits = findLocalFiles(text);
+    if (!hits.length) continue;
+    const inCode = Boolean(node.parentElement?.closest("code"));
+    const fragment = document.createDocumentFragment();
+    let cursor = 0;
+    for (const hit of hits) {
+      if (hit.start < cursor) continue;
+      if (hit.start > cursor) {
+        fragment.append(document.createTextNode(text.slice(cursor, hit.start)));
+      }
+      const link = document.createElement("a");
+      link.href = "#";
+      link.className = inCode ? "local-file-link local-file-link--code" : "local-file-link";
+      link.textContent = hit.text;
+      link.title = `在资源管理器中打开 ${hit.text}`;
+      link.addEventListener("click", (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        void revealLocalFile(hit.text);
+      });
+      fragment.append(link);
+      cursor = hit.end;
+    }
+    if (cursor < text.length) fragment.append(document.createTextNode(text.slice(cursor)));
+    node.replaceWith(fragment);
+  }
+}
+
+async function revealLocalFile(text) {
+  if (!window.__TAURI_INTERNALS__) return;
+  try {
+    const resolved = await invoke("probe_workspace_file", { text });
+    if (!resolved) {
+      console.warn("[local-file] 工作目录里找不到:", text);
+      return;
+    }
+    await invoke("reveal_in_workspace", { path: resolved });
+  } catch (error) {
+    console.error("[local-file] 打开失败:", error);
   }
 }
 
@@ -344,6 +409,7 @@ export function renderMarkdown(text = "", { enhance = true } = {}) {
     ADD_ATTR: ["data-latex", "data-display"],
   });
   enhanceLinks(container);
+  enhanceLocalFiles(container);
   installMathCopy();
   if (enhance) {
     upgradeImageLinks(container);

@@ -218,6 +218,36 @@ parser.use({
   },
 });
 
+/// 回复里常直接写本地产物文件名（`报告.pdf`、`uploads/out.txt`、`C:\...\a.txt`）。
+/// 匹配这些带已知扩展名的路径形 token，返回 [{ start, end, text }]，供前端
+/// 把渲染结果里的对应文本节点包成可点击链接（点击后去工作目录定位文件）。
+export function findLocalFiles(text) {
+  const pattern = new RegExp(
+    `(^|[\\s（(\\[【「，,。；;：:、])` +
+      `((?:[A-Za-z]:[\\\\/]|[\\\\/])?[^\\s<>"'|？?*\\[\\]()（）【】「」《》,，。；;：:、\`\\n\\\\/]+` +
+      `(?:[\\\\/][^\\s<>"'|？?*\\[\\]()（）【】「」《》,，。；;：:、\`\\n\\\\/]+)*` +
+      `\\.(?:pdf|docx?|xlsx?|pptx?|odt|rtf|md|txt|log|csv|tsv|json|ya?ml|toml|xml|html?|css|js|mjs|cjs|ts|tsx|jsx|` +
+      `py|rs|go|java|kt|c|h|cpp|hpp|cs|php|rb|lua|sql|sh|bat|cmd|ps1|zip|rar|7z|gz|tar|` +
+      `png|jpe?g|gif|webp|bmp|svg|mp3|wav|mp4|mov|mkv|webm|flac|m4a|ogg|exe|msi|dll|p12|pem|key))` +
+      `(?![.A-Za-z0-9_-])`,
+    "gi",
+  );
+  const hits = [];
+  for (const match of text.matchAll(pattern)) {
+    const lead = match[1] ?? "";
+    const file = match[2] ?? "";
+    if (!file) continue;
+    const start = match.index + lead.length;
+    if (/^https?:\/\//i.test(file) || file.includes("://") || file.startsWith("//")) continue;
+    const before = text.slice(0, start);
+    if (/[A-Za-z][A-Za-z0-9+.-]*:$/.test(before)) continue;
+    if (start > 0 && text[start - 1] === "/") continue;
+    if (start >= 2 && text[start - 2] === ":" && text[start - 1] === "/") continue;
+    hits.push({ start, end: start + file.length, text: file });
+  }
+  return hits;
+}
+
 export function parseMarkdown(source) {
   const prepared = protectEmphasis(promoteMultilineMath(String(source)));
   return parser.parse(prepared, { async: false }).replaceAll(SENTINEL, "");
