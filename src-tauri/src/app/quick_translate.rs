@@ -29,7 +29,7 @@ mod windows {
         WM_SYSKEYDOWN, WM_SYSKEYUP,
     };
 
-    const DOUBLE_TAP_WINDOW_MS: u64 = 80;
+    const DOUBLE_TAP_WINDOW_MS: u64 = 150;
     /// 自己模拟按键的标记。钩子是全局的，会把我们发出去的 Ctrl+C 也收进来，
     /// 不排除就会污染双击判断的状态。
     const SYNTHETIC: usize = 0x4E49_4243;
@@ -283,14 +283,14 @@ mod tests {
     fn gap_counts_from_ctrl_release() {
         let mut dt = DoubleTap::default();
         assert!(!tap(&mut dt, 0, 50));
-        assert!(tap(&mut dt, 130, 180));
+        assert!(tap(&mut dt, 200, 250));
     }
 
     #[test]
     fn too_slow_is_not_double_tap() {
         let mut dt = DoubleTap::default();
         assert!(!tap(&mut dt, 0, 50));
-        assert!(!tap(&mut dt, 131, 180));
+        assert!(!tap(&mut dt, 201, 250));
     }
 
     #[test]
