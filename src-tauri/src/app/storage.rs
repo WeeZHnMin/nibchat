@@ -48,6 +48,17 @@ pub struct StoredMessage {
     pub created_at: i64,
 }
 
+/// 一条个人记忆（全局，跨会话共享）。
+#[derive(Clone, Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MemoryEntry {
+    pub id: String,
+    pub content: String,
+    pub kind: String,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
 pub struct Storage {
     connection: std::sync::Mutex<Connection>,
 }
@@ -64,7 +75,7 @@ fn database_path(app: &AppHandle) -> Result<PathBuf, String> {
 }
 
 // 迁移只加表/加列，保证旧版本打开新库也能正常跑。
-const SCHEMA_VERSION: i64 = 8;
+const SCHEMA_VERSION: i64 = 9;
 
 fn migrate(connection: &Connection) -> Result<(), String> {
     let version: i64 = connection
@@ -232,6 +243,22 @@ fn migrate(connection: &Connection) -> Result<(), String> {
         }
         connection
             .execute_batch("PRAGMA user_version = 8;")
+            .map_err(|error| error.to_string())?;
+    }
+
+    // 个人记忆：全局，跨会话共享，最多 50 条（上限在 feature::memory 里管）。
+    if version < 9 {
+        connection
+            .execute_batch(
+                "CREATE TABLE IF NOT EXISTS memories (
+                     id TEXT PRIMARY KEY,
+                     content TEXT NOT NULL,
+                     kind TEXT NOT NULL DEFAULT 'fact',
+                     created_at INTEGER NOT NULL,
+                     updated_at INTEGER NOT NULL
+                 );
+                 PRAGMA user_version = 9;",
+            )
             .map_err(|error| error.to_string())?;
     }
     Ok(())
@@ -552,6 +579,99 @@ impl Storage {
             .map_err(|error| error.to_string())?;
         rows.collect::<Result<Vec<_>, _>>()
             .map_err(|error| error.to_string())
+    }
+
+    pub fn memories(&self) -> Result<Vec<MemoryEntry>, String> {
+        let connection = self.connection.lock().map_err(|error| error.to_string())?;
+        let mut statement = connection
+            .prepare("SELECT id, content, kind, created_at, updated_at FROM memories ORDER BY created_at DESC")
+            .map_err(|error| error.to_string())?;
+        let rows = statement
+            .query_map([], |row| {
+                Ok(MemoryEntry {
+                    id: row.get(0)?,
+                    content: row.get(1)?,
+                    kind: row.get(2)?,
+                    created_at: row.get(3)?,
+                    updated_at: row.get(4)?,
+                })
+            })
+            .map_err(|error| error.to_string())?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|error| error.to_string())
+    }
+
+    pub fn memory_count(&self) -> Result<i64, String> {
+        let connection = self.connection.lock().map_err(|error| error.to_string())?;
+        connection
+            .query_row("SELECT COUNT(*) FROM memories", [], |row| row.get(0))
+            .map_err(|error| error.to_string())
+    }
+
+    pub fn insert_memory(&self, content: &str, kind: &str) -> Result<MemoryEntry, String> {
+        let id = uuid::Uuid::new_v4().to_string();
+        let now = timestamp();
+        let connection = self.connection.lock().map_err(|error| error.to_string())?;
+        connection
+            .execute(
+                "INSERT INTO memories (id, content, kind, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?4)",
+                params![id, content, kind, now],
+            )
+            .map_err(|error| error.to_string())?;
+        Ok(MemoryEntry {
+            id,
+            content: content.to_string(),
+            kind: kind.to_string(),
+            created_at: now,
+            updated_at: now,
+        })
+    }
+
+    pub fn update_memory(&self, id: &str, content: &str) -> Result<MemoryEntry, String> {
+        let now = timestamp();
+        let connection = self.connection.lock().map_err(|error| error.to_string())?;
+        let changed = connection
+            .execute(
+                "UPDATE memories SET content = ?1, updated_at = ?2 WHERE id = ?3",
+                params![content, now, id],
+            )
+            .map_err(|error| error.to_string())?;
+        if changed == 0 {
+            return Err(format!("没有 id 为 {id} 的记忆"));
+        }
+        let mut statement = connection
+            .prepare("SELECT id, content, kind, created_at, updated_at FROM memories WHERE id = ?1")
+            .map_err(|error| error.to_string())?;
+        statement
+            .query_row([id], |row| {
+                Ok(MemoryEntry {
+                    id: row.get(0)?,
+                    content: row.get(1)?,
+                    kind: row.get(2)?,
+                    created_at: row.get(3)?,
+                    updated_at: row.get(4)?,
+                })
+            })
+            .map_err(|error| error.to_string())
+    }
+
+    pub fn delete_memory(&self, id: &str) -> Result<(), String> {
+        let connection = self.connection.lock().map_err(|error| error.to_string())?;
+        let changed = connection
+            .execute("DELETE FROM memories WHERE id = ?1", [id])
+            .map_err(|error| error.to_string())?;
+        if changed == 0 {
+            return Err(format!("没有 id 为 {id} 的记忆"));
+        }
+        Ok(())
+    }
+
+    pub fn clear_memories(&self) -> Result<(), String> {
+        let connection = self.connection.lock().map_err(|error| error.to_string())?;
+        connection
+            .execute("DELETE FROM memories", [])
+            .map_err(|error| error.to_string())?;
+        Ok(())
     }
 }
 

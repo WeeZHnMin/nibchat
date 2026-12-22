@@ -19,6 +19,10 @@ pub struct PendingApproval {
     pub tool: String,
     pub server: String,
     pub arguments: String,
+    /// 这条请求在「全部允许」下也必须确认（目前只有疑似敏感信息的记忆写入）。
+    pub force_confirm: bool,
+    /// 给界面的说明文字；空串表示用工具名生成默认标题。
+    pub reason: String,
 }
 
 #[derive(Serialize)]
@@ -39,6 +43,7 @@ struct Pending {
     id: String,
     tool: String,
     server: String,
+    force_confirm: bool,
     sender: tokio::sync::oneshot::Sender<bool>,
 }
 
@@ -122,6 +127,15 @@ pub const ALWAYS_CONFIRM_TOOLS: [&str; 0] = [];
 
 fn needs_confirmation_every_time(tool: &str, server: &str) -> bool {
     server == crate::tools::mcp::BUILTIN_SERVER && ALWAYS_CONFIRM_TOOLS.contains(&tool)
+}
+
+/// 记忆写入且内容疑似敏感信息（密码、密钥、证件号等）：这次必须问用户，
+/// 「全部允许」和「不再询问」都不跳过。
+fn memory_sensitive_write(tool: &str, arguments: &str) -> bool {
+    if !matches!(tool, "memory_save" | "memory_update") {
+        return false;
+    }
+    crate::feature::memory::looks_sensitive(arguments)
 }
 
 /// 审批决策。
@@ -308,7 +322,8 @@ fn begin_request(
     server: &str,
     arguments: &str,
 ) -> Result<Option<(String, tokio::sync::oneshot::Receiver<bool>)>, String> {
-    if !state.needs_approval(tool, server) {
+    let force_confirm = memory_sensitive_write(tool, arguments);
+    if !force_confirm && !state.needs_approval(tool, server) {
         return Ok(None);
     }
     eprintln!("[permission] 等待确认: {server}__{tool}");
@@ -324,6 +339,7 @@ fn begin_request(
             id: id.clone(),
             tool: tool.to_string(),
             server: server.to_string(),
+            force_confirm,
             sender: tx,
         });
     }
@@ -334,6 +350,12 @@ fn begin_request(
             tool: tool.to_string(),
             server: server.to_string(),
             arguments: arguments.to_string(),
+            force_confirm,
+            reason: if force_confirm {
+                "写入的记忆内容疑似包含密码、密钥或证件号等敏感信息，确认要保存吗？".into()
+            } else {
+                String::new()
+            },
         },
     );
     Ok(Some((id, rx)))
@@ -358,7 +380,7 @@ pub fn respond_approval(
 ) -> Result<(), String> {
     let state = app.state::<Permissions>();
 
-    let (tool, server) = {
+    let (tool, server, force_confirm) = {
         let mut inner = state.inner.lock().map_err(|error| error.to_string())?;
         let Some(pending) = inner.pending.take() else {
             return Err("没有待确认的请求".into());
@@ -368,9 +390,10 @@ pub fn respond_approval(
             return Err("请求已过期".into());
         }
         let _ = pending.sender.send(allowed);
-        (pending.tool, pending.server)
+        (pending.tool, pending.server, pending.force_confirm)
     };
     if allowed
+        && !force_confirm
         && !needs_confirmation_every_time(&tool, &server)
         && remember.as_deref() == Some("session")
     {
@@ -510,6 +533,26 @@ mod tests {
             session_allowed: HashSet::new(),
             pending: None,
         }
+    }
+
+    #[test]
+    fn sensitive_memory_writes_force_confirmation() {
+        assert!(memory_sensitive_write(
+            "memory_save",
+            r#"{"content":"用户的密码是 123456"}"#
+        ));
+        assert!(memory_sensitive_write(
+            "memory_update",
+            r#"{"id":"a","content":"API key sk-abcdef1234567890"}"#
+        ));
+        assert!(!memory_sensitive_write(
+            "memory_save",
+            r#"{"content":"用户偏好简洁回答，先给结论"}"#
+        ));
+        assert!(!memory_sensitive_write(
+            "memory_list",
+            r#"{"content":"密码"}"#
+        ));
     }
 
     #[test]

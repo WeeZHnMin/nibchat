@@ -299,6 +299,23 @@ for line in sys.stdin:
 
       <section class="settings-section">
         <div class="settings-section-head">
+          <h2>个人记忆</h2>
+          <p>全局生效、跨会话共享，最多 50 条。模型可以通过工具记住/更新/删除，你也可以在这里手动维护。</p>
+        </div>
+        <div class="settings-card settings-card--padded">
+          <div class="memory-list-head">
+            <span class="field-hint" id="memory-list-count">读取中…</span>
+            <button class="plain-button" id="memory-add" type="button">添加一条</button>
+            <button class="plain-button" id="memory-clear-all" type="button">清空全部</button>
+          </div>
+          <div class="memory-list" id="memory-list"></div>
+          <p class="settings-error" id="memory-error" role="status" hidden></p>
+          <p class="settings-note" id="memory-note" role="status" hidden></p>
+        </div>
+      </section>
+
+      <section class="settings-section">
+        <div class="settings-section-head">
           <h2>系统</h2>
           <p>关闭窗口时保持后台运行。</p>
         </div>

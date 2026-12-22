@@ -137,12 +137,12 @@ export function initApprovalDialog() {
     const meta = describe(payload.tool);
     const detail = summarize(payload.tool, args);
     title.textContent = meta.title;
-    risk.textContent = meta.risk;
+    risk.textContent = payload.reason || meta.risk;
     subtitle.textContent = `工具 ${payload.server}__${payload.tool} · 模型请求执行`;
     label.textContent = detail.label;
     body.textContent = detail.value;
 
-    const locked = payload.server === BUILTIN_SERVER && ALWAYS_CONFIRM.has(payload.tool);
+    const locked = payload.forceConfirm || (payload.server === BUILTIN_SERVER && ALWAYS_CONFIRM.has(payload.tool));
     overlay.querySelector('[data-action="always"]').hidden = locked;
 
     overlay.querySelector('[data-action="always"]').textContent =

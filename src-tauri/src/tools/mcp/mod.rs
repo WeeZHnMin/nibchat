@@ -205,6 +205,16 @@ impl McpManager {
         let mut all = parse_local_tools(builtin::tools());
         all.extend(parse_local_tools(files::tools()));
         all.extend(parse_local_tools(crate::tools::web::tools()));
+        all.extend(parse_local_tools(crate::feature::memory::tools()));
+        all
+    }
+
+    /// 豆包链路的工具清单：只保留 `memory_list`，去掉记忆的写工具。
+    pub fn builtin_tools_readonly(&self) -> Vec<McpToolInfo> {
+        let mut all = parse_local_tools(builtin::tools());
+        all.extend(parse_local_tools(files::tools()));
+        all.extend(parse_local_tools(crate::tools::web::tools()));
+        all.extend(parse_local_tools(crate::feature::memory::read_only_tools()));
         all
     }
 
@@ -274,6 +284,15 @@ impl McpManager {
     }
 
     pub async fn tools(&self) -> Vec<McpToolInfo> {
+        self.collect_tools(false).await
+    }
+
+    /// 豆包链路用：内置记忆只留只读的 memory_list，写工具不出现。
+    pub async fn tools_readonly(&self) -> Vec<McpToolInfo> {
+        self.collect_tools(true).await
+    }
+
+    async fn collect_tools(&self, memory_readonly: bool) -> Vec<McpToolInfo> {
         let configs: Vec<McpServerConfig> = self
             .configs()
             .into_iter()
@@ -290,7 +309,11 @@ impl McpManager {
                 self.record_error(&config.name, Some(error));
             }
         }
-        let mut all = self.builtin_tools();
+        let mut all = if memory_readonly {
+            self.builtin_tools_readonly()
+        } else {
+            self.builtin_tools()
+        };
         for tools in self.tools.lock().await.values() {
             all.extend(tools.clone());
         }
@@ -407,6 +430,9 @@ impl McpManager {
         if crate::tools::web::tool_names().contains(&tool) {
             return crate::tools::web::call(tool, &arguments).await;
         }
+        if crate::feature::memory::tool_names().contains(&tool) {
+            return crate::feature::memory::call(app, tool, &arguments);
+        }
         builtin::call(tool, &arguments, &self.workspace(), cancel).await
     }
 
@@ -500,6 +526,7 @@ mod tests {
             builtin::tool_names().len()
                 + files::tool_names().len()
                 + crate::tools::web::tool_names().len()
+                + crate::feature::memory::tool_names().len()
         );
         manager.set_configs(vec![]);
         assert_eq!(manager.builtin_tools().len(), tools.len());
@@ -524,6 +551,7 @@ mod tests {
             builtin::tool_names().len()
                 + files::tool_names().len()
                 + crate::tools::web::tool_names().len()
+                + crate::feature::memory::tool_names().len()
         );
     }
 

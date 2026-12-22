@@ -385,6 +385,133 @@ button {
   background: #fcfcfc;
 }
 
+/* ---- 个人记忆列表 ---- */
+
+.memory-list-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.memory-list-head .field-hint {
+  flex: 1;
+}
+
+.memory-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+/* 收起时只露 4 条，不漏出滚动条；展开后才允许滚动。 */
+.memory-list:not(.is-expanded) {
+  overflow-y: hidden;
+}
+
+.memory-toggle {
+  margin-top: 6px;
+  padding: 4px 0;
+  border: 0;
+  background: transparent;
+  color: #5b6b8c;
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.memory-toggle:hover {
+  text-decoration: underline;
+}
+
+.memory-empty {
+  color: #b4b4b4;
+  font-size: 11px;
+}
+
+.memory-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 7px 9px;
+  border: 1px solid #efefef;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.memory-item-kind {
+  flex: 0 0 auto;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: #f1f3f8;
+  color: #5b6b8c;
+  font-size: 10px;
+  line-height: 1.6;
+}
+
+.memory-item-content {
+  flex: 1;
+  min-width: 0;
+  color: #333;
+  font-size: 12px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  cursor: text;
+}
+
+.memory-item-actions {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 2px;
+}
+
+.memory-item-actions button {
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: #999;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.memory-item-actions button:hover {
+  background: #f2f2f2;
+  color: #333;
+}
+
+.memory-item-actions button[data-action="delete"]:hover {
+  color: #c25050;
+}
+
+.memory-item-editor {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.memory-item-editor textarea {
+  width: 100%;
+  min-height: 44px;
+  padding: 5px 7px;
+  border: 1px solid #ddd;
+  border-radius: 6px;
+  font: inherit;
+  font-size: 12px;
+  resize: vertical;
+}
+
+.memory-item-editor-actions {
+  display: flex;
+  gap: 6px;
+  justify-content: flex-end;
+}
+
 .memory-head {
   display: flex;
   align-items: flex-start;
@@ -1790,6 +1917,12 @@ body.is-resizing-composer {
   .settings-section-head p { color: #7d7d7d; }
   .settings-card { border-color: #2a2b2b; background: #121313; }
   .memory-card { border-color: #2a2b2b; background: #121313; }
+  .memory-item { border-color: #2a2b2b; background: #1b1c1c; }
+  .memory-item-content { color: #ddd; }
+  .memory-item-kind { background: #232a38; color: #9db4d8; }
+  .memory-item-actions button:hover { background: #2a2b2b; color: #eee; }
+  .memory-item-editor textarea { border-color: #3a3b3b; background: #1b1c1c; color: #eee; }
+  .memory-empty { color: #777; }
   .memory-total { color: #dcdcdc; }
   .memory-total:hover { color: #fff; }
   .memory-total svg { color: #5a5a5a; }

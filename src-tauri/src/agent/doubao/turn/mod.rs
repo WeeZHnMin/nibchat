@@ -259,6 +259,11 @@ async fn run(request: TurnRequest) -> Result<(), String> {
         prompt.push_str(&block);
         prompt.push_str("\n\n");
     }
+    let memory = crate::feature::memory::context_block_readonly(&app);
+    if !memory.is_empty() {
+        prompt.push_str(&memory);
+        prompt.push_str("\n\n");
+    }
     if !attachment_note.is_empty() {
         prompt.push_str(&attachment_note);
         prompt.push_str("\n\n");
@@ -369,9 +374,10 @@ async fn run(request: TurnRequest) -> Result<(), String> {
 
         let active = || is_active(&app, &stream_id);
         // 外部 MCP 工具可能因为 add_mcp_server 变动，所以每轮都取一次当前工具列表。
+        // 豆包链路记忆只读：不提供 memory_save/update/delete，只留 memory_list。
         let available: Vec<(String, String)> = app
             .state::<McpManager>()
-            .tools()
+            .tools_readonly()
             .await
             .into_iter()
             .map(|tool| (tool.server, tool.name))
@@ -735,6 +741,18 @@ struct Round {
 }
 
 async fn execute_tool(app: &AppHandle, stream_id: &str, intent: &Intent) -> (String, Option<String>) {
+    // 豆包链路记忆只读：即使模型硬写 memory_save/update/delete，也在执行层拒绝。
+    if matches!(
+        intent.name.as_str(),
+        crate::feature::memory::TOOL_SAVE
+            | crate::feature::memory::TOOL_UPDATE
+            | crate::feature::memory::TOOL_DELETE
+    ) {
+        return (
+            "豆包会话不支持修改个人记忆，请用户在设置页手动修改；只能调用 memory_list 查看。".into(),
+            Some("记忆写入在当前链路不可用".into()),
+        );
+    }
     let args_text = intent.args_text();
     let granted = permissions::ensure_allowed_or_cancelled(
         app,
