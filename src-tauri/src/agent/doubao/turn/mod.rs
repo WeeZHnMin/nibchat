@@ -279,8 +279,9 @@ async fn run(request: TurnRequest) -> Result<(), String> {
         prompt.push_str(&user_text);
     }
 
-    // 与 OpenAI 链路一致：开新流先把别的流挂起的审批拒掉，避免旧请求被误放行。
-    app.state::<permissions::Permissions>().begin_turn();
+    // 只清理本流遗留的审批，其他会话的等待不受影响。
+    app.state::<permissions::Permissions>()
+        .begin_turn(&stream_id);
 
     let mut sent_chars = 0usize;
     // 连续「一块都没执行成功」的轮数。第一次先回灌原因让模型自己纠正，
@@ -756,6 +757,7 @@ async fn execute_tool(app: &AppHandle, stream_id: &str, intent: &Intent) -> (Str
     let args_text = intent.args_text();
     let granted = permissions::ensure_allowed_or_cancelled(
         app,
+        stream_id,
         &intent.name,
         &intent.server,
         &args_text,

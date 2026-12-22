@@ -29,7 +29,10 @@ export function showContextMenu(x, y, items, { placement = "auto", searchable = 
       element.append(search);
       search.addEventListener("input", () => {
         const keyword = search.value.trim().toLowerCase();
-        const matched = list.filter((item) => !keyword || item.label.toLowerCase().includes(keyword));
+        const matched = list.filter((item) => {
+          if (item.separator) return !keyword;
+          return !keyword || String(item.label ?? "").toLowerCase().includes(keyword);
+        });
         renderButtons(matched, search);
         search.focus();
       });

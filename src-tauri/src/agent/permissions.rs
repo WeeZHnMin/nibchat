@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager};
 
@@ -36,11 +36,11 @@ pub(crate) struct Inner {
     mode: ApprovalMode,
     always_allowed: HashSet<String>,
     session_allowed: HashSet<String>,
-    pending: Option<Pending>,
+    pending: HashMap<String, Pending>,
 }
 
 struct Pending {
-    id: String,
+    stream_id: String,
     tool: String,
     server: String,
     force_confirm: bool,
@@ -87,7 +87,7 @@ impl Permissions {
                     .map(migrate_key)
                     .collect(),
                 session_allowed: HashSet::new(),
-                pending: None,
+                pending: HashMap::new(),
             }),
             path,
         }
@@ -100,7 +100,7 @@ impl Permissions {
                 mode: ApprovalMode::default(),
                 always_allowed: HashSet::new(),
                 session_allowed: HashSet::new(),
-                pending: None,
+                pending: HashMap::new(),
             }),
             path: std::env::temp_dir().join("nibchat-permissions-test.json"),
         }
@@ -229,46 +229,45 @@ impl Permissions {
 
     fn clear_pending(&self, id: &str) {
         if let Ok(mut inner) = self.inner.lock() {
-            if inner.pending.as_ref().map(|item| item.id == id).unwrap_or(false) {
-                inner.pending = None;
-            }
+            inner.pending.remove(id);
         }
     }
 }
 
 pub async fn ensure_allowed(
     app: &AppHandle,
+    stream_id: &str,
     tool: &str,
     server: &str,
     arguments: &str,
 ) -> Result<(), String> {
     let state = app.state::<Permissions>();
-    let Some((id, receiver)) = begin_request(app, &state, tool, server, arguments)? else {
+    let Some((id, receiver)) =
+        begin_request(app, &state, stream_id, tool, server, arguments)?
+    else {
         return Ok(());
     };
-    let waited = match tokio::time::timeout(
-        std::time::Duration::from_secs(APPROVAL_TIMEOUT_SECS),
-        receiver,
-    )
-    .await
-    {
-        Ok(Ok(allowed)) => Wait::Answered(allowed),
-        Ok(Err(_)) => Wait::TimedOut,
-        Err(_) => Wait::TimedOut,
+    let active = || {
+        app.state::<crate::agent::chat::ActiveStreams>()
+            .is_active(stream_id)
     };
+    let waited = wait_for_decision(receiver, &active).await;
     finish_request(&state, &id, waited)
 }
 
 /// 等待审批的同时盯着流是否已被停止；被停止就立刻放弃，不再傻等 120 秒。
 pub async fn ensure_allowed_or_cancelled(
     app: &AppHandle,
+    stream_id: &str,
     tool: &str,
     server: &str,
     arguments: &str,
     active: &(dyn Fn() -> bool + Sync),
 ) -> Result<(), String> {
     let state = app.state::<Permissions>();
-    let Some((id, receiver)) = begin_request(app, &state, tool, server, arguments)? else {
+    let Some((id, receiver)) =
+        begin_request(app, &state, stream_id, tool, server, arguments)?
+    else {
         return Ok(());
     };
     let decision = wait_for_decision(receiver, active).await;
@@ -287,6 +286,9 @@ async fn wait_for_decision(
     mut receiver: tokio::sync::oneshot::Receiver<bool>,
     active: &(dyn Fn() -> bool + Sync),
 ) -> Wait {
+    if !active() {
+        return Wait::Cancelled;
+    }
     let timeout = tokio::time::sleep(std::time::Duration::from_secs(APPROVAL_TIMEOUT_SECS));
     tokio::pin!(timeout);
 
@@ -318,6 +320,7 @@ const CANCELLED_MESSAGE: &str = "已被用户停止，未执行";
 fn begin_request(
     app: &AppHandle,
     state: &Permissions,
+    stream_id: &str,
     tool: &str,
     server: &str,
     arguments: &str,
@@ -331,17 +334,16 @@ fn begin_request(
     let (tx, rx) = tokio::sync::oneshot::channel();
     {
         let mut inner = state.inner.lock().map_err(|error| error.to_string())?;
-        if let Some(stale) = inner.pending.take() {
-            eprintln!("[permission] 丢弃过期的确认请求: {}", stale.id);
-            let _ = stale.sender.send(false);
-        }
-        inner.pending = Some(Pending {
-            id: id.clone(),
-            tool: tool.to_string(),
-            server: server.to_string(),
-            force_confirm,
-            sender: tx,
-        });
+        inner.pending.insert(
+            id.clone(),
+            Pending {
+                stream_id: stream_id.to_string(),
+                tool: tool.to_string(),
+                server: server.to_string(),
+                force_confirm,
+                sender: tx,
+            },
+        );
     }
     let _ = app.emit(
         "chat://approval-request",
@@ -382,13 +384,13 @@ pub fn respond_approval(
 
     let (tool, server, force_confirm) = {
         let mut inner = state.inner.lock().map_err(|error| error.to_string())?;
-        let Some(pending) = inner.pending.take() else {
-            return Err("没有待确认的请求".into());
+        let Some(pending) = inner.pending.remove(&id) else {
+            return Err(if inner.pending.is_empty() {
+                "没有待确认的请求".to_string()
+            } else {
+                "请求已过期".to_string()
+            });
         };
-        if pending.id != id {
-            inner.pending = Some(pending);
-            return Err("请求已过期".into());
-        }
         let _ = pending.sender.send(allowed);
         (pending.tool, pending.server, pending.force_confirm)
     };
@@ -403,9 +405,18 @@ pub fn respond_approval(
 }
 
 impl Permissions {
-    pub fn begin_turn(&self) {
+    pub fn begin_turn(&self, stream_id: &str) {
         if let Ok(mut inner) = self.inner.lock() {
-            if let Some(pending) = inner.pending.take() {
+            let stale: Vec<String> = inner
+                .pending
+                .iter()
+                .filter(|(_, pending)| pending.stream_id == stream_id)
+                .map(|(id, _)| id.clone())
+                .collect();
+            for id in stale {
+                let Some(pending) = inner.pending.remove(&id) else {
+                    continue;
+                };
                 let _ = pending.sender.send(false);
             }
         }
@@ -531,7 +542,7 @@ mod tests {
             mode,
             always_allowed: HashSet::new(),
             session_allowed: HashSet::new(),
-            pending: None,
+            pending: HashMap::new(),
         }
     }
 
@@ -715,5 +726,66 @@ mod tests {
         assert_eq!(denied.unwrap_err(), "用户拒绝了这次工具调用");
 
         assert!(finish_request(&state, "no-such-id", Wait::Answered(true)).is_ok());
+    }
+
+    fn add_pending(
+        permissions: &Permissions,
+        id: &str,
+        stream_id: &str,
+    ) -> tokio::sync::oneshot::Receiver<bool> {
+        let (sender, receiver) = tokio::sync::oneshot::channel();
+        permissions.inner.lock().unwrap().pending.insert(
+            id.to_string(),
+            Pending {
+                stream_id: stream_id.to_string(),
+                tool: "write_file".into(),
+                server: "shell".into(),
+                force_confirm: false,
+                sender,
+            },
+        );
+        receiver
+    }
+
+    #[test]
+    fn pending_requests_coexist_and_finish_by_id() {
+        let state = Permissions::in_memory();
+        let mut first = add_pending(&state, "first", "stream-a");
+        let mut second = add_pending(&state, "second", "stream-b");
+        assert_eq!(state.inner.lock().unwrap().pending.len(), 2);
+
+        assert!(finish_request(&state, "first", Wait::Cancelled).is_err());
+
+        let inner = state.inner.lock().unwrap();
+        assert_eq!(inner.pending.len(), 1);
+        assert!(inner.pending.contains_key("second"));
+        drop(inner);
+        assert!(matches!(
+            first.try_recv(),
+            Err(tokio::sync::oneshot::error::TryRecvError::Closed)
+        ));
+        assert!(matches!(
+            second.try_recv(),
+            Err(tokio::sync::oneshot::error::TryRecvError::Empty)
+        ));
+    }
+
+    #[test]
+    fn begin_turn_only_cancels_pending_for_its_stream() {
+        let state = Permissions::in_memory();
+        let mut first = add_pending(&state, "p1", "stream-a");
+        let mut second = add_pending(&state, "p2", "stream-b");
+        let _third = add_pending(&state, "p3", "stream-a");
+
+        state.begin_turn("stream-a");
+
+        assert!(matches!(first.try_recv(), Ok(false)));
+        assert!(matches!(
+            second.try_recv(),
+            Err(tokio::sync::oneshot::error::TryRecvError::Empty)
+        ));
+        let inner = state.inner.lock().unwrap();
+        assert_eq!(inner.pending.len(), 1);
+        assert!(inner.pending.contains_key("p2"));
     }
 }

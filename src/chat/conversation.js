@@ -153,6 +153,7 @@ export function createConversationRunner({
     onRunningChange?.(conversationId, true);
     let streamId = null;
     let settled = false;
+    const earlyEvents = [];
 
     const unlisten = [];
     const cleanup = () => {
@@ -218,70 +219,54 @@ export function createConversationRunner({
       });
     };
 
-    unlisten.push(
-      await listen("chat://reasoning", (event) => {
-        if (event.payload?.streamId !== streamId) return;
-        stream.pushReasoning(event.payload.text);
-      }),
-    );
-    unlisten.push(
-      await listen("chat://citations", (event) => {
-        if (event.payload?.streamId !== streamId) return;
-        stream.pushCitations(event.payload.sources);
-      }),
-    );
-    // 豆包生成 / 编辑出来的图片。后端已经下载到本地，事件里带的是 base64；
-    // 下载失败时带 failed 标记，界面显示占位符。
-    unlisten.push(
-      await listen("chat://image", (event) => {
-        if (event.payload?.streamId !== streamId) return;
-        stream.pushImage(event.payload);
-      }),
-    );
-    // 生成歌曲：后端已经下载到本地，事件里带绝对路径，前端用 asset 协议播放。
-    unlisten.push(
-      await listen("chat://music", (event) => {
-        if (event.payload?.streamId !== streamId) return;
-        stream.pushMusic(event.payload);
-      }),
-    );
-    unlisten.push(
-      await listen("chat://tool-call", (event) => {
-        if (event.payload?.streamId !== streamId) return;
-        stream.showToolCall(event.payload);
-        const name = event.payload?.name;
-        if (name === "add_mcp_server" || name === "remove_mcp_server") {
-          window.dispatchEvent(new CustomEvent("nibchat:mcp-changed"));
-        }
-      }),
-    );
-    unlisten.push(
-      await listen("chat://input-accepted", (event) => {
-        if (event.payload?.streamId !== streamId) return;
-        const entry = interleaved.find((item) => !item.accepted);
-        if (!entry) return;
-        entry.accepted = true;
-        entry.rendered?.markAccepted?.();
-      }),
-    );
-    unlisten.push(
-      await listen("chat://delta", (event) => {
-        if (event.payload?.streamId !== streamId) return;
-        stream.push(event.payload.text);
-      }),
-    );
-    unlisten.push(
-      await listen("chat://done", (event) => {
-        if (event.payload?.streamId !== streamId) return;
-        finish();
-      }),
-    );
-    unlisten.push(
-      await listen("chat://error", (event) => {
-        if (event.payload?.streamId !== streamId) return;
-        fail(event.payload.message);
-      }),
-    );
+    async function onStreamEvent(type, handler) {
+      unlisten.push(
+        await listen(type, (event) => {
+          const payload = event.payload;
+          if (streamId === null) {
+            earlyEvents.push({ handler, payload });
+            return;
+          }
+          if (settled || payload?.streamId !== streamId) return;
+          handler(payload);
+        }),
+      );
+    }
+
+    await onStreamEvent("chat://reasoning", (payload) => {
+      stream.pushReasoning(payload.text);
+    });
+    await onStreamEvent("chat://citations", (payload) => {
+      stream.pushCitations(payload.sources);
+    });
+    await onStreamEvent("chat://image", (payload) => {
+      stream.pushImage(payload);
+    });
+    await onStreamEvent("chat://music", (payload) => {
+      stream.pushMusic(payload);
+    });
+    await onStreamEvent("chat://tool-call", (payload) => {
+      stream.showToolCall(payload);
+      const name = payload.name;
+      if (name === "add_mcp_server" || name === "remove_mcp_server") {
+        window.dispatchEvent(new CustomEvent("nibchat:mcp-changed"));
+      }
+    });
+    await onStreamEvent("chat://input-accepted", () => {
+      const queued = interleaved.find((item) => !item.accepted);
+      if (!queued) return;
+      queued.accepted = true;
+      queued.rendered?.markAccepted?.();
+    });
+    await onStreamEvent("chat://delta", (payload) => {
+      stream.push(payload.text);
+    });
+    await onStreamEvent("chat://done", () => {
+      finish();
+    });
+    await onStreamEvent("chat://error", (payload) => {
+      fail(payload.message);
+    });
 
     try {
       const command = protocol === "doubao" ? "doubao_send_chat" : "send_chat";
@@ -302,11 +287,16 @@ export function createConversationRunner({
       fail(String(error));
       return;
     }
+    entry.streamId = streamId;
+    for (const { handler, payload } of earlyEvents.splice(0)) {
+      if (settled) break;
+      if (payload?.streamId !== streamId) continue;
+      handler(payload);
+    }
     if (settled) {
       void invoke("cancel_stream", { streamId }).catch(() => {});
       return;
     }
-    entry.streamId = streamId;
     entry.stop = () => {
       // 只是叫停：不再从后端 drain 新内容，但保留监听，等后端的 done 统一收尾，
       // 这样停止时后端补写的说明和已收到的正文都能落进这一条消息里。

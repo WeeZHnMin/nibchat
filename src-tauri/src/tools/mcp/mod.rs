@@ -50,6 +50,8 @@ pub struct McpToolInfo {
 pub struct McpServerStatus {
     pub name: String,
     pub command: String,
+    pub args: Vec<String>,
+    pub env: HashMap<String, String>,
     pub enabled: bool,
     pub connected: bool,
     pub tool_count: usize,
@@ -444,6 +446,8 @@ impl McpManager {
             result.push(McpServerStatus {
                 name: BUILTIN_SERVER.to_string(),
                 command: "builtin".into(),
+                args: Vec::new(),
+                env: HashMap::new(),
                 enabled: true,
                 connected: true,
                 tool_count: self.builtin_tools().len(),
@@ -475,6 +479,8 @@ impl McpManager {
             result.push(McpServerStatus {
                 name: config.name,
                 command: config.command,
+                args: config.args,
+                env: config.env,
                 enabled: config.enabled,
                 connected,
                 tool_count,
@@ -553,6 +559,40 @@ mod tests {
                 + crate::tools::web::tool_names().len()
                 + crate::feature::memory::tool_names().len()
         );
+    }
+
+    #[test]
+    fn configured_status_carries_args_and_env() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("runtime");
+        let manager = McpManager::new(std::env::temp_dir());
+        manager.set_configs(vec![McpServerConfig {
+            name: "files".into(),
+            command: "npx".into(),
+            args: vec![
+                "-y".into(),
+                "@modelcontextprotocol/server-filesystem".into(),
+                "C:\\A B".into(),
+            ],
+            env: HashMap::from([("TOKEN".into(), "secret".into())]),
+            enabled: true,
+        }]);
+        let statuses = runtime.block_on(manager.statuses());
+        let status = statuses
+            .iter()
+            .find(|status| status.name == "files")
+            .expect("配置过的服务应出现在状态列表里");
+        assert_eq!(
+            status.args,
+            vec!["-y", "@modelcontextprotocol/server-filesystem", "C:\\A B"]
+        );
+        assert_eq!(status.env.get("TOKEN").map(String::as_str), Some("secret"));
+        let json = serde_json::to_value(status).expect("serialize");
+        assert_eq!(json["args"][2], "C:\\A B");
+        assert_eq!(json["env"]["TOKEN"], "secret");
+        assert!(json.get("toolCount").is_some());
     }
 
     #[test]

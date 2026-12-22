@@ -224,7 +224,8 @@ async fn run_turn(
         })
         .collect();
 
-    app.state::<crate::agent::permissions::Permissions>().begin_turn();
+    app.state::<crate::agent::permissions::Permissions>()
+        .begin_turn(&stream_id);
     let images = app.state::<QueuedImages>();
     let mut seen: Vec<String> = Vec::new();
     let mut executed = 0usize;
@@ -311,6 +312,7 @@ async fn run_turn(
             );
             let outcome = match crate::agent::permissions::ensure_allowed(
                 &app,
+                &stream_id,
                 tool,
                 server,
                 &call.function.arguments,

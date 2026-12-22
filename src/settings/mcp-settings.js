@@ -131,15 +131,14 @@ export function initMcpSettings() {
       list.append(empty);
       return;
     }
-    for (const server of servers) {
+    for (const [index, server] of servers.entries()) {
       const entry = createRow(
         server,
         (next) => {
-          const index = servers.indexOf(server);
-          if (index >= 0) servers[index] = next;
+          servers[index] = next;
         },
         () => {
-          servers = servers.filter((item) => item !== server);
+          servers.splice(index, 1);
           render();
         },
       );

@@ -87,21 +87,58 @@ export function initApprovalDialog() {
   const subtitle = overlay.querySelector(".approval-subtitle");
   const label = overlay.querySelector(".approval-label");
   const body = overlay.querySelector(".approval-body");
-  let pending = null;
+  const queue = [];
+  let active = null;
 
   function close() {
     overlay.hidden = true;
-    pending = null;
+    queue.length = 0;
+    active = null;
+  }
+
+  function showNext() {
+    if (active) return;
+    const payload = queue.shift();
+    if (!payload) {
+      overlay.hidden = true;
+      return;
+    }
+    active = payload;
+    let args = {};
+    try {
+      const parsed = JSON.parse(payload.arguments ?? "{}");
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) args = parsed;
+    } catch {
+      args = {};
+    }
+    const meta = describe(payload.tool);
+    const detail = summarize(payload.tool, args);
+    title.textContent = meta.title;
+    risk.textContent = payload.reason || meta.risk;
+    subtitle.textContent = `工具 ${payload.server}__${payload.tool} · 模型请求执行`;
+    label.textContent = detail.label;
+    body.textContent = detail.value;
+
+    const locked = payload.forceConfirm || (payload.server === BUILTIN_SERVER && ALWAYS_CONFIRM.has(payload.tool));
+    overlay.querySelector('[data-action="always"]').hidden = locked;
+
+    overlay.querySelector('[data-action="always"]').textContent =
+      payload.tool === "delete_files" ? "删除不再询问" : "此工具不再询问";
+    overlay.hidden = false;
+    overlay.querySelector('[data-action="allow"]').focus();
   }
 
   async function respond(allowed, remember) {
-    if (!pending) return;
-    const { id } = pending;
-    close();
+    if (!active) return;
+    const { id } = active;
+    active = null;
+    overlay.hidden = true;
     try {
       await invoke("respond_approval", { id, allowed, remember });
     } catch (error) {
       console.error("Unable to respond to approval:", error);
+    } finally {
+      showNext();
     }
   }
 
@@ -126,29 +163,8 @@ export function initApprovalDialog() {
   }, true);
 
   void listen("chat://approval-request", (event) => {
-    const payload = event.payload ?? {};
-    pending = { id: payload.id, tool: payload.tool };
-    let args = {};
-    try {
-      args = JSON.parse(payload.arguments ?? "{}");
-    } catch {
-      args = {};
-    }
-    const meta = describe(payload.tool);
-    const detail = summarize(payload.tool, args);
-    title.textContent = meta.title;
-    risk.textContent = payload.reason || meta.risk;
-    subtitle.textContent = `工具 ${payload.server}__${payload.tool} · 模型请求执行`;
-    label.textContent = detail.label;
-    body.textContent = detail.value;
-
-    const locked = payload.forceConfirm || (payload.server === BUILTIN_SERVER && ALWAYS_CONFIRM.has(payload.tool));
-    overlay.querySelector('[data-action="always"]').hidden = locked;
-
-    overlay.querySelector('[data-action="always"]').textContent =
-      payload.tool === "delete_files" ? "删除不再询问" : "此工具不再询问";
-    overlay.hidden = false;
-    overlay.querySelector('[data-action="allow"]').focus();
+    queue.push(event.payload ?? {});
+    showNext();
   });
 
   return { close, get isOpen() { return !overlay.hidden; } };
