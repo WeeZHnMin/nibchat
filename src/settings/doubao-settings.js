@@ -54,12 +54,26 @@ export function initDoubaoSettings() {
     }
     if (state.loggedIn) {
       const label = state.nickname || state.userId || "";
+      loginButton.querySelector(".button-label").textContent = "重新登录";
+      if (state.verified === false) {
+        title.textContent = "登录状态可能已失效";
+        hint.textContent = state.problem || "豆包未确认当前登录态，请重新登录";
+        badge.textContent = "疑似失效";
+        badge.className = "setting-status setting-status--off";
+        return;
+      }
+      if (state.verified !== true) {
+        title.textContent = label ? `登录态已保存 · ${label}` : "登录态已保存";
+        hint.textContent = state.problem || "暂时无法向豆包确认，登录态可能仍然有效";
+        badge.textContent = "未验证";
+        badge.className = "setting-status setting-status--off";
+        return;
+      }
       title.textContent = label ? `已登录 · ${label}` : "已登录";
       hint.textContent =
         state.nickname && state.userId ? `uid ${state.userId}` : "登录态已保存";
       badge.textContent = "已登录";
       badge.className = "setting-status setting-status--on";
-      loginButton.querySelector(".button-label").textContent = "重新登录";
     } else {
       title.textContent = "尚未登录";
       hint.textContent = "点击下方按钮，在弹出的浏览器里登录豆包";

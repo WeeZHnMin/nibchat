@@ -127,6 +127,7 @@ pub struct Chat {
     ms_token: String,
     token_refreshed_at: Option<u64>,
     http: reqwest::Client,
+    last_delivery_seen: bool,
 
     /// 最近一次请求被判风控/限流的结果。
     /// 单独存一份是因为 `send_once` 出错时返回的是 `String`，
@@ -161,6 +162,7 @@ impl Chat {
             ms_token,
             token_refreshed_at,
             http,
+            last_delivery_seen: false,
             last_risk: None,
         })
     }
@@ -248,7 +250,7 @@ impl Chat {
         .await
     }
 
-    // 只有「一个字都没收到」才刷新 token 重试，否则会在会话里留下两条消息。
+    // 只有服务端还没确认收到（未收到 SSE_ACK）才刷新 token 重试，避免重复落消息。
     pub async fn send(&mut self, text: &str, mode: Mode) -> Result<Outcome, String> {
         self.ensure_fresh_token().await;
         let empty = UploadBatch::default();
@@ -277,7 +279,9 @@ impl Chat {
             Err(error) => error,
         };
 
-        if !self.refresh_token().await {
+        if !safe_to_retry(self.last_delivery_seen, self.last_risk.is_some())
+            || !self.refresh_token().await
+        {
             return Err(error);
         }
         let mut sink = |_chunk: &str| {};
@@ -318,6 +322,30 @@ impl Chat {
         image_model: Option<&str>,
     ) -> Result<Outcome, String> {
         self.ensure_fresh_token().await;
+        let error = match self
+            .send_once(
+                text,
+                mode,
+                attachments,
+                should_continue,
+                on_delta,
+                on_reasoning,
+                on_citations,
+                on_image,
+                on_music,
+                skill,
+                image_model,
+            )
+            .await
+        {
+            Ok(outcome) => return Ok(outcome),
+            Err(error) => error,
+        };
+        if !safe_to_retry(self.last_delivery_seen, self.last_risk.is_some())
+            || !self.refresh_token().await
+        {
+            return Err(error);
+        }
         self.send_once(
             text,
             mode,
@@ -332,6 +360,7 @@ impl Chat {
             image_model,
         )
         .await
+        .map_err(|second| format!("{error}；刷新 msToken 后重试仍失败：{second}"))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -352,6 +381,7 @@ impl Chat {
         let started = now_ms();
         let ids = TurnIds::fresh();
         self.last_risk = None;
+        self.last_delivery_seen = false;
 
         let bot_id = self.identity.bot_id();
         let conversation_id = self.session.conversation_id.clone();
@@ -395,6 +425,18 @@ impl Chat {
             .await
             .map_err(|error| format!("请求失败：{error}"))?;
 
+        let set_cookies: Vec<String> = response
+            .headers()
+            .get_all(reqwest::header::SET_COOKIE)
+            .iter()
+            .filter_map(|value| value.to_str().ok().map(str::to_string))
+            .collect();
+        if !set_cookies.is_empty() {
+            if let Err(error) = self.identity.merge_set_cookies(&set_cookies) {
+                eprintln!("[doubao] 保存服务端轮换的 Cookie 失败：{error}");
+            }
+        }
+
         let status = response.status();
         if !status.is_success() {
             let body = response.text().await.unwrap_or_default();
@@ -432,11 +474,15 @@ impl Chat {
                 let mut music_out: Vec<sse::MusicTrack> = Vec::new();
                 let mut images_out: Vec<sse::CreationImage> = Vec::new();
                 for (is_reasoning, delta) in self.consume(&event, &mut acc, &mut music_out, &mut images_out) {
+                    self.last_delivery_seen = true;
                     if is_reasoning {
                         on_reasoning(&delta);
                     } else {
                         on_delta(&delta);
                     }
+                }
+                if !music_out.is_empty() || !images_out.is_empty() {
+                    self.last_delivery_seen = true;
                 }
                 for track in &music_out {
                     on_music(track);
@@ -448,6 +494,7 @@ impl Chat {
             // 图片在一批 chunk 消费完之后才推：acc.images 是去重后的累积列表，
             // 只把这一批新增的几张交给前端，同一张图不会重复弹。
             if acc.images.len() > images_before {
+                self.last_delivery_seen = true;
                 for image in &acc.images[images_before..] {
                     on_image(image);
                 }
@@ -462,16 +509,21 @@ impl Chat {
             let mut music_out: Vec<sse::MusicTrack> = Vec::new();
             let mut images_out: Vec<sse::CreationImage> = Vec::new();
             for (is_reasoning, delta) in self.consume(&event, &mut acc, &mut music_out, &mut images_out) {
+                self.last_delivery_seen = true;
                 if is_reasoning {
                     on_reasoning(&delta);
                 } else {
                     on_delta(&delta);
                 }
             }
+            if !music_out.is_empty() || !images_out.is_empty() {
+                self.last_delivery_seen = true;
+            }
             for track in &music_out {
                 on_music(track);
             }
             if acc.images.len() > images_before {
+                self.last_delivery_seen = true;
                 for image in &acc.images[images_before..] {
                     on_image(image);
                 }
@@ -481,6 +533,7 @@ impl Chat {
         if acc.text.trim().is_empty() {
             if let Some(fallback) = acc.fallback.take() {
                 acc.text = fallback;
+                self.last_delivery_seen = true;
                 on_delta(&acc.text.clone());
             }
         }
@@ -542,6 +595,7 @@ impl Chat {
             }
             "SSE_ACK" => {
                 if let Some((conversation, section)) = sse::ack(&event.data) {
+                    self.last_delivery_seen = true;
                     if !conversation.is_empty() {
                         self.session.conversation_id = conversation;
                     }
@@ -682,6 +736,10 @@ fn token_needs_refresh(issued_at: Option<u64>, now: u64) -> bool {
         Some(at) => now.saturating_sub(at) >= MS_TOKEN_MAX_AGE_MS,
         None => true,
     }
+}
+
+fn safe_to_retry(delivery_seen: bool, has_risk: bool) -> bool {
+    !delivery_seen && !has_risk
 }
 
 /// 正文为空时怎么报错。被用户停止的情况下不算错误——没正文是预期结果。
@@ -832,6 +890,14 @@ mod tests {
         assert!(token_needs_refresh(None, now));
         assert!(token_needs_refresh(Some(now - MS_TOKEN_MAX_AGE_MS), now));
         assert!(!token_needs_refresh(Some(now - MS_TOKEN_MAX_AGE_MS + 1), now));
+    }
+
+    #[test]
+    fn only_undelivered_non_risk_failures_are_retried() {
+        assert!(safe_to_retry(false, false));
+        assert!(!safe_to_retry(true, false));
+        assert!(!safe_to_retry(false, true));
+        assert!(!safe_to_retry(true, true));
     }
 
     /// 有风控判定时以判定为准：这时候说"接口可能已变更"是把人往错误方向带。

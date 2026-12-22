@@ -27,6 +27,18 @@ pub struct LoginState {
     pub nickname: String,
 
     pub identity_path: String,
+
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub verified: Option<bool>,
+
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub problem: Option<String>,
+}
+
+enum NicknameCheck {
+    Found(String),
+    Missing,
+    Unreachable(String),
 }
 
 const SCRIPT: &str = "doubao-login.mjs";
@@ -73,7 +85,12 @@ fn has_session_cookie(identity: &serde_json::Value) -> bool {
         .get("cookies")
         .and_then(|cookies| cookies.as_object())
         .map(|cookies| {
-            cookies.contains_key("sessionid") || cookies.contains_key("sessionid_ss")
+            ["sessionid", "sessionid_ss"].iter().any(|name| {
+                cookies
+                    .get(*name)
+                    .and_then(serde_json::Value::as_str)
+                    .is_some_and(|value| !value.trim().is_empty())
+            })
         })
         .unwrap_or(false)
 }
@@ -93,45 +110,61 @@ fn router_str<'a>(value: &'a serde_json::Value, path: &[&str]) -> Option<&'a str
     node.as_str()
 }
 
-async fn fetch_nickname(identity: &serde_json::Value) -> Option<String> {
-    let cookies = identity.get("cookies")?.as_object()?;
-    let cookie_header = cookies
-        .iter()
-        .filter_map(|(name, value)| {
-            value
-                .as_str()
-                .map(|value| format!("{name}={value}"))
-        })
-        .collect::<Vec<_>>()
-        .join("; ");
+async fn fetch_nickname(identity: &mut self::identity::Identity) -> NicknameCheck {
+    let cookie_header = identity.cookie_header();
     if cookie_header.is_empty() {
-        return None;
+        return NicknameCheck::Missing;
     }
-    let user_agent = router_str(identity, &["device", "user_agent"])
-        .unwrap_or(
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 \
-             (KHTML, like Gecko) Chrome/151.0.0.0 Safari/537.36",
-        )
-        .to_string();
+    let user_agent = identity.user_agent();
+    let user_agent = if user_agent.is_empty() {
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 \
+         (KHTML, like Gecko) Chrome/151.0.0.0 Safari/537.36"
+    } else {
+        user_agent.as_str()
+    };
 
     crate::agent::doubao::util::install_crypto_provider();
-    let client = reqwest::Client::builder()
+    let Ok(client) = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(15))
         .build()
-        .ok()?;
-    let response = client
+    else {
+        return NicknameCheck::Unreachable("初始化 HTTP 客户端失败".into());
+    };
+    let response = match client
         .get("https://www.doubao.com/chat")
         .header(reqwest::header::COOKIE, cookie_header)
         .header(reqwest::header::USER_AGENT, user_agent)
         .header(reqwest::header::ACCEPT_LANGUAGE, "zh-CN,zh;q=0.9")
         .send()
         .await
-        .ok()?;
-    if !response.status().is_success() {
-        return None;
+    {
+        Ok(response) => response,
+        Err(error) => return NicknameCheck::Unreachable(error.to_string()),
+    };
+    let set_cookies: Vec<String> = response
+        .headers()
+        .get_all(reqwest::header::SET_COOKIE)
+        .iter()
+        .filter_map(|value| value.to_str().ok().map(str::to_string))
+        .collect();
+    if !set_cookies.is_empty() {
+        if let Err(error) = identity.merge_set_cookies(&set_cookies) {
+            eprintln!("[doubao] 保存账号检查返回的 Cookie 失败：{error}");
+        }
     }
-    let html = response.text().await.ok()?;
-    let data = extract_router_data(&html)?;
+    if !response.status().is_success() {
+        if matches!(response.status().as_u16(), 401 | 403) {
+            return NicknameCheck::Missing;
+        }
+        return NicknameCheck::Unreachable(format!("豆包网页返回 HTTP {}", response.status()));
+    }
+    let html = match response.text().await {
+        Ok(html) => html,
+        Err(error) => return NicknameCheck::Unreachable(error.to_string()),
+    };
+    let Some(data) = extract_router_data(&html) else {
+        return NicknameCheck::Missing;
+    };
     let name = router_str(
         &data,
         &[
@@ -145,7 +178,10 @@ async fn fetch_nickname(identity: &serde_json::Value) -> Option<String> {
     )
     .filter(|name| !name.trim().is_empty())
     .map(str::to_string);
-    name
+    match name {
+        Some(name) => NicknameCheck::Found(name),
+        None => NicknameCheck::Missing,
+    }
 }
 
 #[tauri::command]
@@ -155,12 +191,25 @@ pub async fn doubao_account(app: AppHandle) -> Result<LoginState, String> {
         return Ok(state);
     }
     let path = identity_path(&app)?;
-    let Some(identity) = read_identity(&path) else {
+    let Ok(mut identity) = self::identity::Identity::load(&path) else {
         return Ok(state);
     };
     let mut next = state;
-    if let Some(name) = fetch_nickname(&identity).await {
-        next.nickname = name;
+    match fetch_nickname(&mut identity).await {
+        NicknameCheck::Found(name) => {
+            next.nickname = name;
+            next.verified = Some(true);
+            next.problem = None;
+        }
+        NicknameCheck::Missing => {
+            next.nickname.clear();
+            next.verified = Some(false);
+            next.problem = Some("豆包没有返回账号信息，登录态可能已失效，请重新登录".into());
+        }
+        NicknameCheck::Unreachable(reason) => {
+            next.verified = None;
+            next.problem = Some(format!("无法连接豆包确认登录态：{reason}"));
+        }
     }
     Ok(next)
 }
@@ -175,6 +224,8 @@ pub fn doubao_login_state(app: AppHandle) -> Result<LoginState, String> {
             user_id: String::new(),
             nickname: String::new(),
             identity_path: display,
+            verified: Some(false),
+            problem: None,
         });
     };
     let logged_in = has_session_cookie(&identity);
@@ -189,6 +240,8 @@ pub fn doubao_login_state(app: AppHandle) -> Result<LoginState, String> {
         user_id,
         nickname: String::new(),
         identity_path: display,
+        verified: None,
+        problem: None,
     })
 }
 
@@ -257,6 +310,8 @@ pub fn doubao_logout(app: AppHandle) -> Result<LoginState, String> {
         user_id: String::new(),
         nickname: String::new(),
         identity_path: path.display().to_string(),
+        verified: Some(false),
+        problem: None,
     })
 }
 
@@ -277,6 +332,9 @@ mod tests {
 
         let empty = serde_json::json!({});
         assert!(!has_session_cookie(&empty));
+
+        let blank = serde_json::json!({ "cookies": { "sessionid": "  " } });
+        assert!(!has_session_cookie(&blank));
     }
 
     #[test]

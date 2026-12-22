@@ -1,7 +1,9 @@
 use serde_json::Value;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 pub const FILE_NAME: &str = "doubao_identity.json";
+static FILE_LOCK: Mutex<()> = Mutex::new(());
 
 pub struct Identity {
     data: Value,
@@ -62,34 +64,33 @@ impl Identity {
     }
 
     pub fn save_ms_token(&mut self, token: &str) -> Result<(), String> {
-        let Some(root) = self.data.as_object_mut() else {
-            return Err("登录态格式不对".into());
-        };
-        root.insert("xmst".into(), Value::String(token.to_string()));
-        let captured = root
-            .entry("captured")
-            .or_insert_with(|| Value::Object(serde_json::Map::new()));
-        if !captured.is_object() {
-            *captured = Value::Object(serde_json::Map::new());
-        }
-        captured["msToken"] = Value::String(token.to_string());
-        captured["msTokenRefreshedAt"] = Value::from(crate::agent::doubao::util::now_ms());
-
+        let now = crate::agent::doubao::util::now_ms();
+        apply_ms_token(&mut self.data, token, now)?;
         let Some(path) = &self.path else {
             return Ok(());
         };
-        if let Some(directory) = path.parent() {
-            std::fs::create_dir_all(directory).map_err(|error| error.to_string())?;
-        }
-        let mut bytes = serde_json::to_vec_pretty(&self.data).map_err(|error| error.to_string())?;
-        bytes.push(b'\n');
-        let temporary = path.with_extension("json.tmp");
-        std::fs::write(&temporary, bytes).map_err(|error| error.to_string())?;
-        if let Err(error) = std::fs::rename(&temporary, path) {
-            let _ = std::fs::remove_file(&temporary);
-            return Err(format!("保存刷新后的 msToken 失败：{error}"));
-        }
+        let _guard = file_lock();
+        let mut disk = read_identity(path).unwrap_or_else(|| self.data.clone());
+        apply_ms_token(&mut disk, token, now)?;
+        write_identity(path, &disk)?;
+        self.data = disk;
         Ok(())
+    }
+
+    pub fn merge_set_cookies(&mut self, headers: &[String]) -> Result<bool, String> {
+        if !apply_set_cookies(&mut self.data, headers) {
+            return Ok(false);
+        }
+        let Some(path) = &self.path else {
+            return Ok(true);
+        };
+        let _guard = file_lock();
+        let mut disk = read_identity(path).unwrap_or_else(|| self.data.clone());
+        if apply_set_cookies(&mut disk, headers) {
+            write_identity(path, &disk)?;
+        }
+        self.data = disk;
+        Ok(true)
     }
 
     pub fn cookie_header(&self) -> String {
@@ -137,9 +138,123 @@ impl Identity {
     pub fn is_logged_in(&self) -> bool {
         self.data["cookies"]
             .as_object()
-            .map(|map| map.contains_key("sessionid") || map.contains_key("sessionid_ss"))
+            .map(|map| {
+                ["sessionid", "sessionid_ss"].iter().any(|name| {
+                    map.get(*name)
+                        .and_then(Value::as_str)
+                        .is_some_and(|value| !value.trim().is_empty())
+                })
+            })
             .unwrap_or(false)
     }
+}
+
+fn file_lock() -> std::sync::MutexGuard<'static, ()> {
+    FILE_LOCK.lock().unwrap_or_else(|error| error.into_inner())
+}
+
+fn read_identity(path: &Path) -> Option<Value> {
+    std::fs::read_to_string(path)
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+}
+
+fn write_identity(path: &Path, data: &Value) -> Result<(), String> {
+    if let Some(directory) = path.parent() {
+        std::fs::create_dir_all(directory).map_err(|error| error.to_string())?;
+    }
+    let mut bytes = serde_json::to_vec_pretty(data).map_err(|error| error.to_string())?;
+    bytes.push(b'\n');
+    let temporary = path.with_extension("json.tmp");
+    std::fs::write(&temporary, bytes).map_err(|error| error.to_string())?;
+    if let Err(error) = std::fs::rename(&temporary, path) {
+        let _ = std::fs::remove_file(&temporary);
+        return Err(format!("保存登录态失败：{error}"));
+    }
+    Ok(())
+}
+
+fn apply_ms_token(data: &mut Value, token: &str, now: u64) -> Result<(), String> {
+    let Some(root) = data.as_object_mut() else {
+        return Err("登录态格式不对".into());
+    };
+    root.insert("xmst".into(), Value::String(token.to_string()));
+    let captured = root
+        .entry("captured")
+        .or_insert_with(|| Value::Object(serde_json::Map::new()));
+    if !captured.is_object() {
+        *captured = Value::Object(serde_json::Map::new());
+    }
+    if let Some(captured) = captured.as_object_mut() {
+        captured.insert("msToken".into(), Value::String(token.to_string()));
+        captured.insert("msTokenRefreshedAt".into(), Value::from(now));
+    }
+    Ok(())
+}
+
+fn parse_set_cookie(header: &str) -> Option<(String, String, bool)> {
+    let mut parts = header.split(';');
+    let pair = parts.next()?.trim();
+    let (name, value) = pair.split_once('=')?;
+    let name = name.trim();
+    if name.is_empty() {
+        return None;
+    }
+    let value = value.trim();
+    let mut remove = value.is_empty();
+    for attribute in parts {
+        let Some((key, raw)) = attribute.trim().split_once('=') else {
+            continue;
+        };
+        if key.trim().eq_ignore_ascii_case("max-age") {
+            if let Ok(seconds) = raw.trim().parse::<i64>() {
+                if seconds <= 0 {
+                    remove = true;
+                }
+            }
+        }
+    }
+    Some((name.to_string(), value.to_string(), remove))
+}
+
+fn apply_set_cookies(data: &mut Value, headers: &[String]) -> bool {
+    let mut changed = false;
+    for header in headers {
+        let Some((name, value, remove)) = parse_set_cookie(header) else {
+            continue;
+        };
+        let Some(root) = data.as_object_mut() else {
+            return changed;
+        };
+        let cookies = root
+            .entry("cookies")
+            .or_insert_with(|| Value::Object(serde_json::Map::new()));
+        if !cookies.is_object() {
+            *cookies = Value::Object(serde_json::Map::new());
+        }
+        if let Some(cookies) = cookies.as_object_mut() {
+            if remove {
+                changed |= cookies.remove(&name).is_some();
+            } else if cookies.get(&name).and_then(Value::as_str) != Some(value.as_str()) {
+                cookies.insert(name.clone(), Value::String(value.clone()));
+                changed = true;
+            }
+        }
+        if let Some(details) = root
+            .get_mut("cookie_details")
+            .and_then(Value::as_object_mut)
+        {
+            if remove {
+                changed |= details.remove(&name).is_some();
+            } else if let Some(detail) = details.get_mut(&name).and_then(Value::as_object_mut) {
+                if detail.get("value").and_then(Value::as_str) != Some(value.as_str()) {
+                    detail.insert("value".into(), Value::String(value));
+                    changed = true;
+                }
+            }
+        }
+    }
+    changed
 }
 
 pub const QUERY_KEYS: [&str; 21] = [
@@ -219,6 +334,11 @@ mod tests {
             path: None,
         };
         assert!(!id.is_logged_in());
+        let blank = Identity {
+            data: serde_json::json!({"cookies": {"sessionid": "  "}}),
+            path: None,
+        };
+        assert!(!blank.is_logged_in());
     }
 
     #[test]
@@ -250,6 +370,66 @@ mod tests {
 
         identity.save_ms_token("newer-token").unwrap();
         assert_eq!(Identity::load(&path).unwrap().ms_token(), "newer-token");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn parses_set_cookie_values_and_deletions() {
+        assert_eq!(
+            parse_set_cookie("ttwid=abc=def; Path=/; HttpOnly"),
+            Some(("ttwid".into(), "abc=def".into(), false))
+        );
+        assert_eq!(
+            parse_set_cookie("hook_slardar_session_id=; Max-Age=0; Path=/"),
+            Some(("hook_slardar_session_id".into(), "".into(), true))
+        );
+        assert_eq!(parse_set_cookie("novalue"), None);
+        assert_eq!(parse_set_cookie("=bad"), None);
+    }
+
+    #[test]
+    fn rotated_cookies_are_merged_and_persisted() {
+        let dir = std::env::temp_dir().join(format!("nibchat-cookies-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("doubao_identity.json");
+        let original = serde_json::json!({
+            "cookies": {"sessionid": "abc", "ttwid": "old", "hook_slardar_session_id": "old", "gone": "bye"},
+            "cookie_details": {
+                "ttwid": {"value": "old"},
+                "hook_slardar_session_id": {"value": "old"},
+                "gone": {"value": "bye"}
+            },
+            "xmst": "keep-token",
+            "captured": {"msToken": "keep-token"}
+        });
+        std::fs::write(&path, serde_json::to_vec_pretty(&original).unwrap()).unwrap();
+        let headers: Vec<String> = [
+            "ttwid=new; Path=/; Domain=.doubao.com; HttpOnly; Secure; SameSite=None",
+            "hook_slardar_session_id=rotated; Max-Age=3600; Path=/",
+            "gone=; Max-Age=0; Path=/",
+            "garbage",
+        ]
+        .into_iter()
+        .map(String::from)
+        .collect();
+
+        let mut identity = Identity::load(&path).unwrap();
+        assert!(identity.merge_set_cookies(&headers).unwrap());
+        let saved: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(saved["cookies"]["ttwid"], "new");
+        assert_eq!(saved["cookies"]["hook_slardar_session_id"], "rotated");
+        assert_eq!(saved["cookies"]["sessionid"], "abc");
+        assert!(saved["cookies"].get("gone").is_none());
+        assert_eq!(saved["cookie_details"]["ttwid"]["value"], "new");
+        assert!(saved["cookie_details"].get("gone").is_none());
+        assert_eq!(saved["xmst"], "keep-token");
+        assert!(!identity.merge_set_cookies(&headers).unwrap());
+
+        identity.save_ms_token("new-token").unwrap();
+        let saved: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(saved["xmst"], "new-token");
+        assert_eq!(saved["cookies"]["ttwid"], "new");
+        assert_eq!(saved["cookies"]["hook_slardar_session_id"], "rotated");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -91,11 +91,19 @@ pub fn classify(
     if decision.map(|decision| decision.kind == "verify") == Some(true) {
         return RiskKind::Verify;
     }
+    if matches!(error_code, Some(-7 | 401 | 403)) {
+        return RiskKind::LoginExpired;
+    }
     let lowered = error_msg.to_ascii_lowercase();
     if error_code == Some(RATE_LIMITED_CODE) || lowered.contains("rate limit") {
         return RiskKind::RateLimited;
     }
-    if lowered.contains("login required") || error_msg.contains("登录") {
+    if lowered.contains("login required")
+        || lowered.contains("not logged in")
+        || lowered.contains("session expired")
+        || error_msg.contains("未登录")
+        || error_msg.contains("登录")
+    {
         return RiskKind::LoginExpired;
     }
     RiskKind::Unknown
@@ -106,7 +114,14 @@ pub const RATE_LIMITED_CODE: i64 = 710_022_004;
 /// 从 `STREAM_ERROR` 的 data 构造一个风险事件。
 pub fn from_stream_error(data: &str) -> RiskEvent {
     let value: Value = serde_json::from_str(data).unwrap_or(Value::Null);
-    let error_code = value.get("error_code").and_then(Value::as_i64);
+    let error_code = value
+        .get("error_code")
+        .and_then(Value::as_i64)
+        .or_else(|| {
+            value
+                .get("code")
+                .and_then(|code| code.as_i64().or_else(|| code.as_str()?.parse().ok()))
+        });
     let error_msg = value
         .get("error_msg")
         .and_then(Value::as_str)
@@ -244,6 +259,19 @@ mod tests {
         let frame = r#"{"error_code":123,"error_msg":"boom"}"#;
         let event = from_stream_error(frame);
         assert_eq!(event.kind, RiskKind::Unknown);
+    }
+
+    #[test]
+    fn login_required_codes_are_not_reported_as_unknown() {
+        for frame in [
+            r#"{"error_code":-7,"error_msg":"session expired"}"#,
+            r#"{"code":"-7","error_msg":"please sign in"}"#,
+            r#"{"error_code":403,"error_msg":"forbidden"}"#,
+        ] {
+            let event = from_stream_error(frame);
+            assert_eq!(event.kind, RiskKind::LoginExpired, "{frame}");
+            assert!(!event.retryable);
+        }
     }
 
     #[test]
