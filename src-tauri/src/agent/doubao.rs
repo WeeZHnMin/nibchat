@@ -2,6 +2,7 @@ pub mod body;
 pub mod client;
 pub mod filter;
 pub mod identity;
+pub mod memory;
 pub mod mssdk;
 pub mod risk;
 pub mod sign;

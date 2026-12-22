@@ -177,6 +177,26 @@ impl Chat {
         }
     }
 
+    pub(crate) fn identity(&self) -> &Identity {
+        &self.identity
+    }
+
+    pub(crate) fn identity_mut(&mut self) -> &mut Identity {
+        &mut self.identity
+    }
+
+    pub(crate) fn ms_token_value(&self) -> &str {
+        &self.ms_token
+    }
+
+    pub(crate) fn http_client(&self) -> &reqwest::Client {
+        &self.http
+    }
+
+    pub(crate) fn sign_query(&mut self, query: &str, body: &str) -> String {
+        self.abogus.sign(query, body)
+    }
+
     pub fn session(&self) -> &Session {
         &self.session
     }

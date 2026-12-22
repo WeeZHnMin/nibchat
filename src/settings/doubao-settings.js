@@ -14,6 +14,7 @@ export function initDoubaoSettings() {
   const view = document.querySelector("#settings-view");
 
   let busy = false;
+  let lastLoginKey = null;
 
   function setError(text) {
     errorLabel.hidden = !text;
@@ -39,6 +40,15 @@ export function initDoubaoSettings() {
   }
 
   function renderState(state) {
+    const loginKey = state
+      ? `${state.loggedIn}|${state.userId}|${state.nickname}|${state.verified ?? ""}`
+      : "unknown";
+    if (loginKey !== lastLoginKey) {
+      lastLoginKey = loginKey;
+      window.dispatchEvent(
+        new CustomEvent("nibchat:doubao-login-changed", { detail: state ?? null }),
+      );
+    }
     if (state?.identityPath) {
       pathLabel.textContent = state.identityPath;
       pathLabel.title = state.identityPath;

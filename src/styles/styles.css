@@ -431,6 +431,56 @@ button {
   font-size: 11px;
 }
 
+.doubao-memory-card {
+  margin-top: 10px;
+}
+
+.doubao-memory-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0 8px;
+}
+
+.doubao-memory-switch {
+  flex: none;
+  padding-top: 2px;
+}
+
+.doubao-memory-switch .setting-switch-label {
+  color: #9a9a9a;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.doubao-memory-switch.is-on .setting-switch-label {
+  color: #4b8a62;
+}
+
+.doubao-memory-toolbar {
+  margin-top: 2px;
+  margin-bottom: 0;
+}
+
+.doubao-memory-list {
+  max-height: 260px;
+}
+
+.doubao-memory-date {
+  flex: none;
+  padding-top: 1px;
+  color: #9a9a9a;
+  font-size: 10px;
+  line-height: 1.6;
+  white-space: nowrap;
+}
+
+.doubao-memory-foot {
+  margin: 9px 0 0;
+  line-height: 1.55;
+}
+
 .memory-item {
   display: flex;
   align-items: flex-start;
@@ -1923,6 +1973,9 @@ body.is-resizing-composer {
   .memory-item-actions button:hover { background: #2a2b2b; color: #eee; }
   .memory-item-editor textarea { border-color: #3a3b3b; background: #1b1c1c; color: #eee; }
   .memory-empty { color: #777; }
+  .doubao-memory-switch .setting-switch-label { color: #8a8a8a; }
+  .doubao-memory-switch.is-on .setting-switch-label { color: #6fbd8b; }
+  .doubao-memory-date { color: #7d7d7d; }
   .memory-total { color: #dcdcdc; }
   .memory-total:hover { color: #fff; }
   .memory-total svg { color: #5a5a5a; }

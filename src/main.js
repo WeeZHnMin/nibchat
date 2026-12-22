@@ -22,6 +22,7 @@ import { initPromptSettings } from "./settings/prompt-settings";
 import { initMemorySettings } from "./settings/memory-settings";
 import { initModelSettings } from "./settings/model-settings";
 import { initDoubaoSettings } from "./settings/doubao-settings";
+import { initDoubaoMemorySettings } from "./settings/doubao-memory-settings";
 import { initSettings } from "./settings/settings";
 import { initTranslate } from "./translate/view";
 import { initTranslateHistory } from "./translate/history-view";
@@ -188,6 +189,7 @@ modelSettings = initModelSettings({
   onModelChange: (name) => composer.setModel(name),
 });
 initDoubaoSettings();
+initDoubaoMemorySettings();
 initMcpSettings();
 initWorkspaceSettings();
 initPromptSettings();

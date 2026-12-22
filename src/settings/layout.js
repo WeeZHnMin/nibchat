@@ -95,6 +95,28 @@ export function settingsViewHtml() {
           <p class="settings-note" id="doubao-note" role="status" hidden></p>
           <p class="path-hint" id="doubao-identity-path"></p>
         </div>
+        <div class="settings-card settings-card--padded doubao-memory-card" id="doubao-memory-card">
+          <div class="doubao-memory-head">
+            <div class="setting-copy">
+              <strong>豆包记忆</strong>
+              <span id="doubao-memory-hint">登录豆包后可查看账号里的记忆</span>
+            </div>
+            <label class="setting-switch doubao-memory-switch" id="doubao-memory-switch-wrap">
+              <input type="checkbox" id="doubao-memory-switch" role="switch" />
+              <span class="setting-switch-track" aria-hidden="true"></span>
+              <span class="setting-switch-label" id="doubao-memory-switch-label">记忆开关</span>
+            </label>
+          </div>
+          <div class="memory-list-head doubao-memory-toolbar">
+            <span class="field-hint" id="doubao-memory-count">读取中…</span>
+            <button class="plain-button" id="doubao-memory-refresh" type="button">刷新</button>
+            <button class="plain-button" id="doubao-memory-clear" type="button">清空全部</button>
+          </div>
+          <div class="memory-list is-expanded doubao-memory-list" id="doubao-memory-list"></div>
+          <p class="settings-error" id="doubao-memory-error" role="status" hidden></p>
+          <p class="settings-note" id="doubao-memory-note" role="status" hidden></p>
+          <p class="field-hint doubao-memory-foot">豆包账号里的记忆，与下方 NibChat 本地记忆分开存储。这里可以查看和删除；新增或修改请在豆包对话里让它记住。</p>
+        </div>
       </section>
 
       <section class="settings-section">
@@ -299,8 +321,8 @@ for line in sys.stdin:
 
       <section class="settings-section">
         <div class="settings-section-head">
-          <h2>个人记忆</h2>
-          <p>全局生效、跨会话共享，最多 50 条。模型可以通过工具记住/更新/删除，你也可以在这里手动维护。</p>
+          <h2>NibChat 本地记忆</h2>
+          <p>NibChat 自己保存在本机的长期记忆，跨会话生效、最多 50 条，与豆包账号里的记忆互不相通。</p>
         </div>
         <div class="settings-card settings-card--padded">
           <div class="memory-list-head">

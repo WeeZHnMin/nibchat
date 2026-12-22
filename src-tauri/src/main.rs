@@ -158,6 +158,10 @@ fn main() {
             agent::doubao::turn::doubao_catch_up_preview,
             agent::doubao::risk::doubao_risk_state,
             agent::doubao::risk::doubao_clear_risk,
+            agent::doubao::memory::get_doubao_memory_state,
+            agent::doubao::memory::set_doubao_memory_switch,
+            agent::doubao::memory::delete_doubao_memory,
+            agent::doubao::memory::clear_doubao_memories,
         ])
         .run(tauri::generate_context!())
         .expect("error while running NibChat");
