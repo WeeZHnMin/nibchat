@@ -4,7 +4,7 @@ pub const SERVER: &str = "shell";
 
 /// 提示词里列出的工具。仅用于生成清单文字与测试，权限判断以运行时工具表为准。
 #[cfg(test)]
-pub const EXPOSED: [&str; 22] = [
+pub const EXPOSED: [&str; 25] = [
     "read_file",
     "list_dir",
     "search",
@@ -29,6 +29,9 @@ pub const EXPOSED: [&str; 22] = [
     "web_search",
     "web_fetch",
     "memory_list",
+    "memory_save",
+    "memory_update",
+    "memory_delete",
 ];
 
 pub const MAX_TOTAL_RESULT_CHARS: usize = 60_000;
@@ -78,10 +81,13 @@ pub fn manifest() -> String {
 - remove_mcp_server(name)           移除一个外部 MCP 工具服务
 - web_search(query, limit?)         联网搜索网页，多引擎聚合，无需 API Key
 - web_fetch(url)                    抓取一个公网网页的正文（不能访问本机/内网）
-- memory_list()                     列出用户的长期记忆（豆包会话只读；新增/修改/删除由用户在设置页手动操作）
+- memory_list()                     列出 NibChat 本地长期记忆（含 id、类型、内容）
+- memory_save(content, kind?)      保存到 NibChat 本地长期记忆；kind 可选 fact / preference / instruction
+- memory_update(id, content)       更新 NibChat 本地记忆内容，id 先用 memory_list 查
+- memory_delete(id)                删除 NibChat 本地记忆条目
 
-用户长期记忆已经自动附在每轮对话里（标着「用户长期记忆」的一段，仅作参考，和本次用户指令冲突时以本次为准）。
-在豆包会话里你**不能**修改记忆；用户让你「记住……/忘掉……」时，告诉他这需要到设置页「个人记忆」手动修改，不要尝试写工具。
+NibChat 本地长期记忆已经自动附在每轮对话里（仅作参考，和本次用户指令冲突时以本次为准）；它不是豆包账号里的云端记忆。
+需要保存、修改或删除 NibChat 本地长期记忆时，按「关于 NibChat 本地记忆」的规则直接输出 nibchat-tool 块调用 memory_save / memory_update / memory_delete。只有 memory_* 工具读写的是 NibChat 本地库；不要说成写入或修改了豆包云端记忆。
 
 关于确认弹窗：问不问由用户的权限设置决定，你不需要事先判断哪个工具"安全"。
 「全部允许」下所有工具都直接执行；其他模式下，每个工具第一次调用会先让用户确认一次。
@@ -271,6 +277,17 @@ mod tests {
         assert!(text.contains("- read_media_files("));
         assert!(text.contains("- render_pdf_pages("));
         assert!(text.contains("下一轮"), "要说清图片是下一轮才出现");
+    }
+
+    #[test]
+    fn manifest_exposes_writable_memory_tools() {
+        let text = manifest();
+        for name in ["memory_list", "memory_save", "memory_update", "memory_delete"] {
+            assert!(text.contains(&format!("- {name}(")), "{name}");
+        }
+        assert!(text.contains("直接输出 nibchat-tool 块调用 memory_save"));
+        assert!(!text.contains("不能**修改记忆"));
+        assert!(!text.contains("豆包会话只读"));
     }
 
     #[test]

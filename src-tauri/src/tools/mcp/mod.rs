@@ -211,15 +211,6 @@ impl McpManager {
         all
     }
 
-    /// 豆包链路的工具清单：只保留 `memory_list`，去掉记忆的写工具。
-    pub fn builtin_tools_readonly(&self) -> Vec<McpToolInfo> {
-        let mut all = parse_local_tools(builtin::tools());
-        all.extend(parse_local_tools(files::tools()));
-        all.extend(parse_local_tools(crate::tools::web::tools()));
-        all.extend(parse_local_tools(crate::feature::memory::read_only_tools()));
-        all
-    }
-
     async fn connect(&self, config: &McpServerConfig) -> Result<Vec<McpToolInfo>, String> {
         let program = resolve_program(&config.command)?;
         let command = Command::new(&program).configure(|cmd| {
@@ -286,15 +277,10 @@ impl McpManager {
     }
 
     pub async fn tools(&self) -> Vec<McpToolInfo> {
-        self.collect_tools(false).await
+        self.collect_tools().await
     }
 
-    /// 豆包链路用：内置记忆只留只读的 memory_list，写工具不出现。
-    pub async fn tools_readonly(&self) -> Vec<McpToolInfo> {
-        self.collect_tools(true).await
-    }
-
-    async fn collect_tools(&self, memory_readonly: bool) -> Vec<McpToolInfo> {
+    async fn collect_tools(&self) -> Vec<McpToolInfo> {
         let configs: Vec<McpServerConfig> = self
             .configs()
             .into_iter()
@@ -311,11 +297,7 @@ impl McpManager {
                 self.record_error(&config.name, Some(error));
             }
         }
-        let mut all = if memory_readonly {
-            self.builtin_tools_readonly()
-        } else {
-            self.builtin_tools()
-        };
+        let mut all = self.builtin_tools();
         for tools in self.tools.lock().await.values() {
             all.extend(tools.clone());
         }
@@ -536,6 +518,19 @@ mod tests {
         );
         manager.set_configs(vec![]);
         assert_eq!(manager.builtin_tools().len(), tools.len());
+    }
+
+    #[test]
+    fn builtin_tools_include_memory_writers() {
+        let manager = McpManager::new(std::env::temp_dir());
+        let names: Vec<String> = manager
+            .builtin_tools()
+            .into_iter()
+            .map(|tool| tool.name)
+            .collect();
+        for expected in ["memory_list", "memory_save", "memory_update", "memory_delete"] {
+            assert!(names.contains(&expected.to_string()), "{expected}");
+        }
     }
 
     #[test]
