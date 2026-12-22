@@ -4,9 +4,13 @@
 //! 带 SSRF 防护）。Ratatoskr 实例持有缓存、限速和熔断状态，所以长期复用同一个。
 
 use serde_json::{json, Value};
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
-use ratatoskr::{Ratatoskr, Sources};
+use ratatoskr::engine::meta::{Member, Meta};
+use ratatoskr::engine::{
+    brave, duckduckgo, google, grokipedia, search_api, wikipedia, yahoo, yandex, Engine,
+};
+use ratatoskr::{Ratatoskr, Settings, Sources};
 
 const MAX_FETCH_CHARS: usize = 30_000;
 
@@ -15,9 +19,46 @@ const MAX_FETCH_CHARS: usize = 30_000;
 const SEARCH_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(8);
 
 /// 每次启动复用一份，缓存和熔断状态才有意义。
+///
+/// 自己拼 Ratatoskr 的引擎表而不是 `Ratatoskr::standard`：把 Bing 换成
+/// 双部署竞速版（www.bing.com / cn.bing.com），其余组合与上游一致。
 fn engine() -> &'static Ratatoskr {
     static ENGINE: OnceLock<Ratatoskr> = OnceLock::new();
-    ENGINE.get_or_init(|| Ratatoskr::standard(&Sources::from_env()))
+    ENGINE.get_or_init(|| {
+        let sources = Sources::from_env();
+        let settings = Settings::default();
+        let http = ratatoskr::engine::http_client(settings.timeout);
+
+        let meta = vec![
+            Member::encyclopedia(Arc::new(wikipedia::Wikipedia::best_page(http.clone(), "en"))),
+            Member::encyclopedia(Arc::new(grokipedia::Grokipedia::new(http.clone()))),
+            Member::web(Arc::new(yahoo::Yahoo::new(settings.timeout)), "bing"),
+            Member::web(Arc::new(duckduckgo::DuckDuckGo::new(settings.timeout)), "bing"),
+            Member::web(Arc::new(crate::tools::bing_dual::DualBing::new(settings.timeout)), "bing"),
+            Member::web(Arc::new(yandex::Yandex::new(settings.timeout)), "yandex"),
+        ];
+        let mut engines: Vec<Arc<dyn Engine>> = vec![Arc::new(Meta::new(
+            meta,
+            settings.cooldown,
+            settings.min_interval,
+        ))];
+        if let Some(base) = sources.search_api_url.as_deref().filter(|u| !u.trim().is_empty()) {
+            engines.push(Arc::new(search_api::SearchApi::new(http.clone(), base.trim())));
+        }
+        if let Some(key) = sources.brave_key.as_deref().filter(|k| !k.trim().is_empty()) {
+            engines.push(Arc::new(brave::Brave::new(http.clone(), key.trim())));
+        }
+        if let (Some(key), Some(cx)) = (sources.google_key.as_deref(), sources.google_cx.as_deref()) {
+            let (key, cx) = (key.trim(), cx.trim());
+            if !key.is_empty() && !cx.is_empty() {
+                engines.push(Arc::new(google::Google::new(http.clone(), key, cx)));
+            }
+        }
+        engines.push(Arc::new(wikipedia::Wikipedia::new(http, "en")));
+
+        Ratatoskr::new(engines, settings.clone())
+            .with_verticals(ratatoskr::Verticals::standard(&settings), &settings)
+    })
 }
 
 pub fn tool_names() -> Vec<&'static str> {
