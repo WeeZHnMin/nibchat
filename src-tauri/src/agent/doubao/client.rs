@@ -20,6 +20,7 @@ pub const PATH: &str = "/chat/completion";
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const IDLE_TIMEOUT: Duration = Duration::from_secs(120);
 const TOTAL_TIMEOUT: Duration = Duration::from_secs(300);
+const MS_TOKEN_MAX_AGE_MS: u64 = 10 * 60 * 1000;
 
 #[derive(Clone, Debug, Default)]
 pub struct Session {
@@ -124,6 +125,7 @@ pub struct Chat {
     session: Session,
     abogus: Abogus,
     ms_token: String,
+    token_refreshed_at: Option<u64>,
     http: reqwest::Client,
 
     /// 最近一次请求被判风控/限流的结果。
@@ -151,11 +153,13 @@ impl Chat {
             .build()
             .map_err(|error| format!("初始化 HTTP 客户端失败：{error}"))?;
         let abogus = Abogus::new(ua);
+        let token_refreshed_at = identity.ms_token_refreshed_at();
         Ok(Self {
             identity,
             session: Session::default(),
             abogus,
             ms_token,
+            token_refreshed_at,
             http,
             last_risk: None,
         })
@@ -163,6 +167,12 @@ impl Chat {
 
     pub fn open_from_app(app: &AppHandle) -> Result<Self, String> {
         Self::open(Identity::load_from_app(app)?)
+    }
+
+    pub async fn ensure_fresh_token(&mut self) {
+        if token_needs_refresh(self.token_refreshed_at, now_ms()) {
+            self.refresh_token().await;
+        }
     }
 
     pub fn session(&self) -> &Session {
@@ -216,6 +226,7 @@ impl Chat {
         mode: Mode,
         attachments: &UploadBatch,
     ) -> Result<Outcome, String> {
+        self.ensure_fresh_token().await;
         let mut sink = |_chunk: &str| {};
         let mut think = |_chunk: &str| {};
         let mut cites = |_list: &[sse::Citation]| {};
@@ -239,6 +250,7 @@ impl Chat {
 
     // 只有「一个字都没收到」才刷新 token 重试，否则会在会话里留下两条消息。
     pub async fn send(&mut self, text: &str, mode: Mode) -> Result<Outcome, String> {
+        self.ensure_fresh_token().await;
         let empty = UploadBatch::default();
         let mut sink = |_chunk: &str| {};
         let mut think = |_chunk: &str| {};
@@ -305,6 +317,7 @@ impl Chat {
         skill: Option<u16>,
         image_model: Option<&str>,
     ) -> Result<Outcome, String> {
+        self.ensure_fresh_token().await;
         self.send_once(
             text,
             mode,
@@ -649,7 +662,11 @@ impl Chat {
         };
         match mssdk::refresh_token(&self.http, &self.identity.user_agent(), &fingerprint).await {
             Ok(token) => {
-                self.ms_token = token;
+                self.ms_token = token.clone();
+                self.token_refreshed_at = Some(now_ms());
+                if let Err(error) = self.identity.save_ms_token(&token) {
+                    eprintln!("[doubao] 保存刷新后的 msToken 失败：{error}");
+                }
                 true
             }
             Err(error) => {
@@ -657,6 +674,13 @@ impl Chat {
                 false
             }
         }
+    }
+}
+
+fn token_needs_refresh(issued_at: Option<u64>, now: u64) -> bool {
+    match issued_at {
+        Some(at) => now.saturating_sub(at) >= MS_TOKEN_MAX_AGE_MS,
+        None => true,
     }
 }
 
@@ -800,6 +824,14 @@ mod tests {
         );
         assert!(empty_body_error(true, 0, None).is_none());
         assert!(empty_body_error(true, 3, None).is_none());
+    }
+
+    #[test]
+    fn missing_or_old_token_is_refreshed_before_sending() {
+        let now = 1_000_000_000_000;
+        assert!(token_needs_refresh(None, now));
+        assert!(token_needs_refresh(Some(now - MS_TOKEN_MAX_AGE_MS), now));
+        assert!(!token_needs_refresh(Some(now - MS_TOKEN_MAX_AGE_MS + 1), now));
     }
 
     /// 有风控判定时以判定为准：这时候说"接口可能已变更"是把人往错误方向带。

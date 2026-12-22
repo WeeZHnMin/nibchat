@@ -225,6 +225,7 @@ async fn run(request: TurnRequest) -> Result<(), String> {
     let config = models::doubao_config(&app);
     let identity = Identity::load_from_app(&app)?;
     let mut chat = Chat::open(identity)?;
+    chat.ensure_fresh_token().await;
     let synced = restore_session(&app, &conversation_id, &mut chat)?;
 
     // 先把附件的字节传上去，拿到 uri + identifier，之后才能作为 attachment_block 发出去。

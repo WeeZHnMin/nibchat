@@ -5,6 +5,7 @@ pub const FILE_NAME: &str = "doubao_identity.json";
 
 pub struct Identity {
     data: Value,
+    path: Option<PathBuf>,
 }
 
 impl Identity {
@@ -13,7 +14,10 @@ impl Identity {
             .map_err(|error| format!("读取登录态失败：{error}"))?;
         let data: Value =
             serde_json::from_str(&text).map_err(|error| format!("登录态格式不对：{error}"))?;
-        Ok(Self { data })
+        Ok(Self {
+            data,
+            path: Some(path.to_path_buf()),
+        })
     }
 
     pub fn load_from_app(app: &tauri::AppHandle) -> Result<Self, String> {
@@ -51,6 +55,41 @@ impl Identity {
             .or_else(|| self.data["captured"]["msToken"].as_str())
             .unwrap_or("")
             .to_string()
+    }
+
+    pub fn ms_token_refreshed_at(&self) -> Option<u64> {
+        self.data["captured"]["msTokenRefreshedAt"].as_u64()
+    }
+
+    pub fn save_ms_token(&mut self, token: &str) -> Result<(), String> {
+        let Some(root) = self.data.as_object_mut() else {
+            return Err("登录态格式不对".into());
+        };
+        root.insert("xmst".into(), Value::String(token.to_string()));
+        let captured = root
+            .entry("captured")
+            .or_insert_with(|| Value::Object(serde_json::Map::new()));
+        if !captured.is_object() {
+            *captured = Value::Object(serde_json::Map::new());
+        }
+        captured["msToken"] = Value::String(token.to_string());
+        captured["msTokenRefreshedAt"] = Value::from(crate::agent::doubao::util::now_ms());
+
+        let Some(path) = &self.path else {
+            return Ok(());
+        };
+        if let Some(directory) = path.parent() {
+            std::fs::create_dir_all(directory).map_err(|error| error.to_string())?;
+        }
+        let mut bytes = serde_json::to_vec_pretty(&self.data).map_err(|error| error.to_string())?;
+        bytes.push(b'\n');
+        let temporary = path.with_extension("json.tmp");
+        std::fs::write(&temporary, bytes).map_err(|error| error.to_string())?;
+        if let Err(error) = std::fs::rename(&temporary, path) {
+            let _ = std::fs::remove_file(&temporary);
+            return Err(format!("保存刷新后的 msToken 失败：{error}"));
+        }
+        Ok(())
     }
 
     pub fn cookie_header(&self) -> String {
@@ -145,6 +184,7 @@ mod tests {
                 "xmst": "token-123",
                 "fingerprint": {"nWID": {}, "wID": {}}
             }),
+            path: None,
         }
     }
 
@@ -176,7 +216,40 @@ mod tests {
     fn missing_cookie_means_logged_out() {
         let id = Identity {
             data: serde_json::json!({"cookies": {"s_v_web_id": "x"}}),
+            path: None,
         };
         assert!(!id.is_logged_in());
+    }
+
+    #[test]
+    fn refreshed_token_is_persisted_atomically() {
+        let dir = std::env::temp_dir().join(format!("nibchat-identity-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("doubao_identity.json");
+        let original = serde_json::json!({
+            "cookies": {"sessionid": "abc"},
+            "xmst": "old-token",
+            "captured": {"msToken": "old-token", "note": "keep"}
+        });
+        std::fs::write(&path, serde_json::to_vec_pretty(&original).unwrap()).unwrap();
+
+        let mut identity = Identity::load(&path).unwrap();
+        assert_eq!(identity.ms_token_refreshed_at(), None);
+        identity.save_ms_token("new-token").unwrap();
+        assert_eq!(identity.ms_token(), "new-token");
+        assert!(identity.ms_token_refreshed_at().is_some());
+
+        let saved: Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(saved["xmst"], "new-token");
+        assert_eq!(saved["captured"]["msToken"], "new-token");
+        assert_eq!(saved["captured"]["note"], "keep");
+        assert_eq!(saved["cookies"]["sessionid"], "abc");
+        assert!(saved["captured"]["msTokenRefreshedAt"].as_u64().is_some());
+        assert!(!path.with_extension("json.tmp").exists());
+
+        identity.save_ms_token("newer-token").unwrap();
+        assert_eq!(Identity::load(&path).unwrap().ms_token(), "newer-token");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
