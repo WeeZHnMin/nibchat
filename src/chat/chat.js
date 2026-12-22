@@ -502,16 +502,13 @@ function timelineToParts(entries) {
     .filter(Boolean);
 }
 
-export function createAssistantStream({ detached = false, charDelayMs = 0 } = {}) {
-  let timer = 0;
+export function createAssistantStream({ detached = false } = {}) {
   let frame = 0;
   let lastRenderAt = 0;
+  let lastRenderCost = 0;
+  let textDirty = false;
+  let reasoningDirty = false;
   let finished = false;
-  const MIN_RENDER_INTERVAL = 50;
-
-  let typing = [];
-  let typer = 0;
-  // 是否已经把视线对齐到这条回复的开头。只对齐一次，之后不再自动滚动。
   let anchored = false;
   let { element, content } = appendMessage({ role: "assistant", parts: [] }, { detached });
   element.classList.add("is-streaming");
@@ -555,8 +552,7 @@ const musicIndex = new Map();
   }
 
   function dispose() {
-    typing = [];
-    stopTyper();
+    cancelPending();
     for (const node of roots) node.remove();
     roots.length = 0;
     mounted = false;
@@ -601,12 +597,11 @@ const musicIndex = new Map();
     if (!textEntry) return;
     const entry = textEntry;
     textEntry = null;
-    cancelPending();
+    textDirty = false;
     entry.element.replaceChildren(renderMarkdown(entry.text, { enhance: true }));
   }
 
   function settleText() {
-    flushTyping();
     closeTextEntry();
   }
 
@@ -616,7 +611,7 @@ const musicIndex = new Map();
     if (!reasoningEntry) {
       const block = createReasoningBlock();
       content.append(block.element);
-      reasoningEntry = {
+      const entry = {
         kind: "reasoning",
         element: block.element,
         block,
@@ -624,10 +619,18 @@ const musicIndex = new Map();
         startedAt: performance.now(),
         seconds: null,
       };
+      block.element.addEventListener("toggle", () => {
+        if (block.element.open && reasoningEntry === entry) {
+          reasoningDirty = true;
+          queueRender();
+        }
+      });
+      reasoningEntry = entry;
       timeline.push(reasoningEntry);
     }
     reasoningEntry.text += chunk;
-    reasoningEntry.block.setText(reasoningEntry.text);
+    reasoningDirty = true;
+    queueRender();
   }
 
   function textChunk(chunk) {
@@ -636,61 +639,14 @@ const musicIndex = new Map();
     reasoningEntry = null;
     if (!textEntry) textEntry = newTextEntry();
     textEntry.text += chunk;
+    textDirty = true;
     queueRender();
-  }
-
-  function stopTyper() {
-    if (!typer) return;
-    clearInterval(typer);
-    typer = 0;
-  }
-
-  function deliver(reasoning, chunk) {
-    if (!chunk) return;
-    if (reasoning) reasoningChunk(chunk);
-    else textChunk(chunk);
-  }
-
-  function typeTick() {
-    if (!typing.length) {
-      stopTyper();
-      return;
-    }
-    const head = typing[0];
-    const chars = Array.from(head.text);
-    const backlog = typing.reduce((sum, segment) => sum + segment.text.length, 0);
-    const take = backlog > 4_000 ? Math.min(8, Math.ceil(backlog / 1_000)) : 1;
-    const slice = chars.slice(0, take).join("");
-    const rest = chars.slice(take).join("");
-    if (rest) head.text = rest;
-    else typing.shift();
-    deliver(head.reasoning, slice);
-  }
-
-  // 正文和思考共用一条队列：到达顺序就是显示顺序。
-  function enqueue(reasoning, chunk) {
-    if (!chunk) return;
-    if (!charDelayMs) {
-      deliver(reasoning, chunk);
-      return;
-    }
-    typing.push({ reasoning, text: chunk });
-    if (!typer) typer = setInterval(typeTick, charDelayMs);
-  }
-
-  function flushTyping() {
-    if (!typing.length) {
-      stopTyper();
-      return;
-    }
-    const rest = typing;
-    typing = [];
-    stopTyper();
-    for (const segment of rest) deliver(segment.reasoning, segment.text);
   }
 
   function closeReasoning() {
     if (!reasoningEntry || reasoningEntry.seconds !== null) return;
+    reasoningEntry.block.setText(reasoningEntry.text);
+    reasoningDirty = false;
     reasoningEntry.seconds = reasoningEntry.startedAt
       ? Math.max(1, Math.round((performance.now() - reasoningEntry.startedAt) / 1000))
       : null;
@@ -959,11 +915,17 @@ const musicIndex = new Map();
   }
 
   const render = (enhance) => {
+    if (reasoningEntry && reasoningDirty) {
+      reasoningDirty = false;
+      if (reasoningEntry.element.open) reasoningEntry.block.setText(reasoningEntry.text);
+    }
     for (const entry of timeline) {
       if (entry.kind !== "text") continue;
       if (!enhance && entry !== textEntry) continue;
+      if (!enhance && !textDirty) continue;
       entry.element.replaceChildren(renderMarkdown(entry.text, { enhance }));
     }
+    textDirty = false;
     // 只在第一次渲染时把回答的开头对齐进视口，之后不再跟随。
     // 长回答逐字吐的过程中每帧都滚会把视线一直拽在底部，想往回看根本看不了；
     // 用户自己往下滚才能看到后面的内容。
@@ -975,10 +937,6 @@ const musicIndex = new Map();
   };
 
   const cancelPending = () => {
-    if (timer) {
-      clearTimeout(timer);
-      timer = 0;
-    }
     if (frame) {
       cancelAnimationFrame(frame);
       frame = 0;
@@ -988,27 +946,21 @@ const musicIndex = new Map();
   const flush = () => {
     frame = 0;
     if (finished) return;
-    lastRenderAt = performance.now();
+    if (!textDirty && !reasoningDirty) return;
+    const now = performance.now();
+    if (now - lastRenderAt < lastRenderCost * 2.5) {
+      frame = requestAnimationFrame(flush);
+      return;
+    }
+    lastRenderAt = now;
     render(false);
+    const cost = performance.now() - now;
+    lastRenderCost = lastRenderCost ? lastRenderCost * 0.7 + cost * 0.3 : cost;
   };
 
   const queueRender = () => {
-    if (finished || timer || frame) return;
-    // 每帧都要把整段文本交给 marked.parse + DOMPurify，成本随长度线性上涨。
-    // 长文时适当拉长间隔：少刷几帧换流畅，比每 50ms 重解析一遍几千字更好。
-    const length = textEntry?.text.length ?? 0;
-    const interval =
-      length > 4_000 ? 110 : length > 2_000 ? 80 : MIN_RENDER_INTERVAL;
-    const wait = Math.max(0, interval - (performance.now() - lastRenderAt));
-    if (wait > 0) {
-      timer = window.setTimeout(() => {
-        timer = 0;
-        if (finished) return;
-        frame = requestAnimationFrame(flush);
-      }, wait);
-    } else {
-      frame = requestAnimationFrame(flush);
-    }
+    if (finished || frame) return;
+    frame = requestAnimationFrame(flush);
   };
 
   const settledText = () =>
@@ -1042,13 +994,12 @@ const musicIndex = new Map();
 
     split,
     push(chunk) {
-      if (finished) return;
-      enqueue(false, chunk);
+      if (finished || !chunk) return;
+      textChunk(chunk);
     },
     pushReasoning(chunk) {
-      if (finished) return;
-
-      enqueue(true, chunk);
+      if (finished || !chunk) return;
+      reasoningChunk(chunk);
     },
     pushCitations(sources) {
       if (finished) return;
@@ -1096,7 +1047,6 @@ const musicIndex = new Map();
       if (finished) return answerText();
 
       hidePlaceholder();
-      flushTyping();
       attachCitations();
       finished = true;
       cancelPending();
@@ -1109,8 +1059,6 @@ const musicIndex = new Map();
     },
     fail(error) {
       finished = true;
-      typing = [];
-      stopTyper();
       hidePlaceholder();
       cancelPending();
       element.classList.remove("is-streaming");

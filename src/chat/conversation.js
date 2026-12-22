@@ -3,10 +3,6 @@ import { listen } from "@tauri-apps/api/event";
 import { createAssistantStream, rerenderMessageParts } from "./chat";
 import { currentImageModel, currentSkill } from "./skill-toggle";
 
-// 豆包 SSE 是整段推送，需要打字机把文字铺开才不显得突兀。
-// 10ms/字 ≈ 100 字/秒，肉眼已经跟不上；再快就只是在空转。
-const DOUBAO_CHAR_DELAY_MS = 10;
-
 export function createConversationRunner({
   history,
   getConversationId,
@@ -138,10 +134,7 @@ export function createConversationRunner({
     const visible = conversationId === activeId;
 
     const protocol = history.providerOf(conversationId).protocol;
-    const stream = createAssistantStream({
-      detached: !visible,
-      charDelayMs: protocol === "doubao" ? DOUBAO_CHAR_DELAY_MS : 0,
-    });
+    const stream = createAssistantStream({ detached: !visible });
 
     const interleaved = [];
     let resolveDone;
