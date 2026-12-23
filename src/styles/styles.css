@@ -1728,6 +1728,38 @@ body.is-resizing-composer {
   background: #eef3fa;
 }
 
+.work-quota-badge {
+  margin-left: 6px;
+  padding: 4px 9px;
+  border: 1px solid #eadfc9;
+  border-radius: 7px;
+  color: #95713d;
+  background: #fbf7ef;
+  font-size: 10px;
+  line-height: 1.45;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 140ms ease, border-color 140ms ease, background-color 140ms ease;
+}
+
+.work-quota-badge:hover {
+  border-color: #cfb27f;
+  color: #785624;
+  background: #f8f0e1;
+}
+
+.work-quota-badge.is-loading {
+  border-color: #e3e3e3;
+  color: #aaa;
+  background: transparent;
+}
+
+.work-quota-badge.is-error {
+  border-color: #efd8d8;
+  color: #c25050;
+  background: #fff7f7;
+}
+
 .permission-toggle {
   margin-left: 6px;
 }
@@ -2066,6 +2098,10 @@ body.is-resizing-composer {
   .thinking-toggle { border-color: #3b3c3c; color: #777; }
   .thinking-toggle:hover { border-color: #666; color: #bbb; }
   .thinking-toggle[aria-pressed="true"] { border-color: #4a6fa5; color: #9dc0ea; background: #1b2634; }
+  .work-quota-badge { border-color: #4a4030; color: #d9b06a; background: #241f17; }
+  .work-quota-badge:hover { border-color: #8a6a30; color: #ecc888; background: #2a2013; }
+  .work-quota-badge.is-loading { border-color: #3b3c3c; color: #777; background: transparent; }
+  .work-quota-badge.is-error { border-color: #4a3131; color: #e08585; background: #261c1c; }
   .permission-toggle.is-open-mode { border-color: #8a6a30; color: #d9b06a; background: #2a2013; }
   .skill-toggle.is-open-mode { border-color: #8a6a30; color: #d9b06a; background: #2a2013; }
   .settings-actions .settings-error.is-success { color: #6fbd8b !important; }

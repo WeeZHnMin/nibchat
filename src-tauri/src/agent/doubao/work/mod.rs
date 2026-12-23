@@ -1,5 +1,6 @@
 pub mod body;
 pub mod models;
+pub mod quota;
 pub mod reducer;
 
 use std::time::Duration;
@@ -113,6 +114,16 @@ pub async fn doubao_work_models(app: AppHandle) -> Result<models::WorkModels, St
     let mut chat = Chat::open(identity)?;
     chat.ensure_fresh_token().await;
     models::load(&mut chat, true).await
+}
+
+#[tauri::command]
+pub async fn doubao_work_quota(app: AppHandle) -> Result<quota::WorkQuota, String> {
+    let identity = Identity::load_from_app(&app)?;
+    if !identity.is_logged_in() {
+        return Err("尚未登录豆包，请先登录".into());
+    }
+    let mut chat = Chat::open(identity)?;
+    quota::fetch(&mut chat).await
 }
 
 #[tauri::command]

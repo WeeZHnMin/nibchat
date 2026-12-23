@@ -63,6 +63,7 @@ export function renderShell() {
         <div class="composer-toolbar">
           <button class="icon-button plus-button" id="add-attachment" type="button" aria-label="添加附件" aria-haspopup="menu" aria-expanded="false" title="添加附件">${icon("plus")}</button>
           <button class="thinking-toggle" id="thinking-toggle" type="button" aria-pressed="false" title="开启后模型会先推理再回答">深度思考</button>
+          <button class="work-quota-badge" id="work-quota" type="button" hidden aria-label="豆包可用额度" title="点击刷新豆包可用额度">可用额度 …</button>
           <button class="thinking-toggle permission-toggle" id="permission-toggle" type="button" aria-pressed="false" aria-haspopup="menu" aria-expanded="false" title="工具执行权限">每次询问</button>
           <button class="thinking-toggle skill-toggle" id="skill-toggle" type="button" aria-pressed="false" aria-haspopup="menu" aria-expanded="false" title="技能">技能</button>
           <button class="thinking-toggle workspace-toggle" id="workspace-toggle" type="button" aria-haspopup="menu" aria-expanded="false" title="工作目录">目录</button>

@@ -10,9 +10,11 @@ import { formatFileSize } from "../ui/format";
 import {
   currentWorkEfforts,
   currentWorkModel,
+  currentWorkQuota,
   currentWorkSelection,
   displayWorkModelName,
   loadWorkModels,
+  refreshWorkQuota,
   setWorkEffort,
   setWorkModel,
 } from "./work-selection";
@@ -38,6 +40,7 @@ export function initComposer({
   const attachButton = document.querySelector("#add-attachment");
   const stopButton = document.querySelector("#stop-generation");
   const thinkingToggle = document.querySelector("#thinking-toggle");
+  const quotaEl = document.querySelector("#work-quota");
   const list = document.querySelector("#attachment-list");
   const composer = document.querySelector("#composer");
   const resizeHandle = document.querySelector("#composer-resize");
@@ -611,7 +614,36 @@ export function initComposer({
     return `${name.slice(0, 9)}…${name.slice(-6)}`;
   }
 
+  function renderWorkQuota() {
+    if (!quotaEl) return;
+    if (protocol !== "doubao_work") {
+      quotaEl.hidden = true;
+      return;
+    }
+    quotaEl.hidden = false;
+    const quota = currentWorkQuota();
+    quotaEl.classList.toggle("is-loading", quota.status === "loading" || quota.status === "idle");
+    quotaEl.classList.toggle("is-error", quota.status === "error" && !quota.remaining);
+    if (quota.remaining) {
+      quotaEl.textContent = `可用额度 ${quota.remaining}`;
+    } else if (quota.status === "error") {
+      quotaEl.textContent = "可用额度 --";
+    } else {
+      quotaEl.textContent = "可用额度 …";
+    }
+    const lines = [];
+    if (quota.remaining) lines.push(`可用额度：${quota.remaining}`);
+    for (const item of quota.items) {
+      const title = item.title || "额度";
+      lines.push(`${title}：已用 ${item.used} / 共 ${item.total}`);
+    }
+    if (quota.error) lines.push(`刷新失败：${quota.error}`);
+    lines.push("点击刷新");
+    quotaEl.title = lines.join("\n");
+  }
+
   function renderEffort() {
+    renderWorkQuota();
     if (protocol === "doubao_work") {
       const choice = currentWorkSelection();
       const model = currentWorkModel();
@@ -694,6 +726,7 @@ export function initComposer({
       selectedFiles = [];
       selectedFolder = null;
       renderAttachments();
+      void refreshWorkQuota().catch(() => {});
     }
     renderEffort();
     if (options.persist === false) return;
@@ -718,6 +751,7 @@ export function initComposer({
         : "openai";
     doubaoMode = next?.mode === "expert" ? "expert" : "fast";
     renderEffort();
+    if (protocol === "doubao_work") void refreshWorkQuota().catch(() => {});
   }
 
   function openEffortMenu() {
@@ -931,6 +965,9 @@ export function initComposer({
 
   window.addEventListener("nibchat:work-selection-changed", () => {
     if (protocol === "doubao_work") renderEffort();
+  });
+  quotaEl?.addEventListener("click", () => {
+    if (protocol === "doubao_work") void refreshWorkQuota({ force: true }).catch(() => {});
   });
   void loadWorkModels().catch(() => {});
   renderEffort();

@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { createAssistantStream, rerenderMessageParts } from "./chat";
 import { currentImageModel, currentSkill } from "./skill-toggle";
-import { currentWorkSelection } from "./work-selection";
+import { currentWorkSelection, refreshWorkQuota } from "./work-selection";
 
 export function createConversationRunner({
   history,
@@ -168,6 +168,7 @@ export function createConversationRunner({
       cleanup();
       stream.done(options);
       const parts = stream.parts;
+      if (protocol === "doubao_work") void refreshWorkQuota({ force: true }).catch(() => {});
       if (running.get(conversationId) === entry) {
         running.delete(conversationId);
         onRunningChange?.(conversationId, false);
@@ -195,6 +196,7 @@ export function createConversationRunner({
       const parts = stream.parts;
       cleanup();
       stream.fail(new Error(message));
+      if (protocol === "doubao_work") void refreshWorkQuota({ force: true }).catch(() => {});
       if (running.get(conversationId) === entry) {
         running.delete(conversationId);
         onRunningChange?.(conversationId, false);

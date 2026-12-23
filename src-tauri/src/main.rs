@@ -163,6 +163,7 @@ fn main() {
             agent::doubao::memory::delete_doubao_memory,
             agent::doubao::memory::clear_doubao_memories,
             agent::doubao::work::doubao_work_models,
+            agent::doubao::work::doubao_work_quota,
             agent::doubao::work::doubao_work_send_chat,
         ])
         .run(tauri::generate_context!())

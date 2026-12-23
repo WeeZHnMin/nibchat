@@ -18,6 +18,8 @@ const FALLBACK_MODEL = {
 let catalog = [];
 let defaultKey = FALLBACK_MODEL.key;
 let loading = null;
+let quotaLoading = null;
+let quota = { status: "idle", remaining: "", items: [], error: "", updatedAt: 0 };
 let selected = restore() ?? {
   key: FALLBACK_MODEL.key,
   name: FALLBACK_MODEL.name,
@@ -134,4 +136,46 @@ export function setWorkEffort(level) {
 
 export function displayWorkModelName(model = currentWorkModel()) {
   return model?.key === "9" ? "云电脑" : (model?.name || selected.name);
+}
+
+export function currentWorkQuota() {
+  return { ...quota, items: [...quota.items] };
+}
+
+export async function refreshWorkQuota({ force = false } = {}) {
+  if (quotaLoading) return quotaLoading;
+  if (!force && quota.status === "ready" && Date.now() - quota.updatedAt < 15000) {
+    return currentWorkQuota();
+  }
+  const previousRemaining = quota.remaining;
+  const previousItems = quota.items;
+  quota = { ...quota, status: "loading", error: "" };
+  notify();
+  quotaLoading = invoke("doubao_work_quota")
+    .then((result) => {
+      quota = {
+        status: "ready",
+        remaining: String(result?.remaining ?? ""),
+        items: Array.isArray(result?.items) ? result.items : [],
+        error: "",
+        updatedAt: Date.now(),
+      };
+      notify();
+      return currentWorkQuota();
+    })
+    .catch((error) => {
+      quota = {
+        status: "error",
+        remaining: previousRemaining,
+        items: previousItems,
+        error: String(error),
+        updatedAt: Date.now(),
+      };
+      notify();
+      throw error;
+    })
+    .finally(() => {
+      quotaLoading = null;
+    });
+  return quotaLoading;
 }
