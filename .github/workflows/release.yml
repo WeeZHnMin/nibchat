@@ -86,6 +86,8 @@ jobs:
           Copy-Item "src-tauri/target/release/nibchat.exe" "out/NibChat.exe"
           # 便携版里也要带 PDF 引擎，否则解析 PDF 会报找不到
           Copy-Item "src-tauri/libs/pdfium.dll" "out/pdfium.dll"
+          New-Item -ItemType Directory -Force -Path "out/scripts" | Out-Null
+          Copy-Item "scripts/doubao-login.mjs" "out/scripts/doubao-login.mjs"
           $note = @"
           NibChat $version 便携版
 
@@ -97,6 +99,8 @@ jobs:
           换机器时把这整个目录拷走即可。
 
           需要 PDF 解析时，pdfium.dll 必须和 NibChat.exe 放在同一目录。
+
+          使用豆包登录时还需要本机安装 Node.js 22 或更高版本。
           "@
           Set-Content -Path "out/使用说明.txt" -Value $note -Encoding UTF8
           Compress-Archive -Path "out/*" -DestinationPath "NibChat_${version}_windows_x64_portable.zip" -Force
