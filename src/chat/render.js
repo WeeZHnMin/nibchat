@@ -90,6 +90,68 @@ export function createToolBlock() {
   };
 }
 
+export function createWorkOperationBlock(block) {
+  const wrapper = document.createElement("details");
+  wrapper.className = "work-operation-block";
+  wrapper.open = true;
+  const summary = document.createElement("summary");
+  const title = document.createElement("span");
+  title.className = "work-operation-title";
+  const state = document.createElement("span");
+  state.className = "work-operation-state";
+  summary.append(title, state);
+  const body = document.createElement("div");
+  body.className = "work-operation-body";
+  const command = document.createElement("pre");
+  command.className = "work-operation-command";
+  const result = document.createElement("pre");
+  result.className = "work-operation-result";
+  body.append(command, result);
+  wrapper.append(summary, body);
+
+  function update(next) {
+    const status = next?.status || "running";
+    wrapper.classList.toggle("is-running", status === "running");
+    wrapper.classList.toggle("is-done", status === "done");
+    wrapper.classList.toggle("is-failed", status === "failed");
+    title.textContent = next?.title || (status === "running" ? "正在云电脑执行…" : "云电脑操作");
+    if (status === "running") {
+      state.textContent = "执行中…";
+    } else if (status === "failed") {
+      state.textContent = next?.exitCode != null ? `退出码 ${next.exitCode}` : "失败";
+    } else {
+      state.textContent = next?.exitCode != null && next.exitCode !== 0
+        ? `退出码 ${next.exitCode}`
+        : "完成";
+    }
+    const text = next?.command || "";
+    command.hidden = !text;
+    command.textContent = text ? `$ ${text}` : "";
+    const output = next?.result || "";
+    result.hidden = !output;
+    result.textContent = output;
+    body.hidden = !text && !output;
+  }
+
+  update(block);
+  return { element: wrapper, update };
+}
+
+export function renderWorkElapsedBlock(block) {
+  const element = document.createElement("div");
+  element.className = "work-elapsed-block";
+  const running = block?.status === "running";
+  element.classList.toggle("is-running", running);
+  if (running) {
+    element.textContent = "☁ 云电脑执行中…";
+  } else if (block?.durationSeconds != null) {
+    element.textContent = `☁ 云电脑 · 共用时 ${block.durationSeconds} 秒`;
+  } else {
+    element.textContent = "☁ 云电脑";
+  }
+  return element;
+}
+
 export function renderPart(part, role) {
   if (["markdown", "text"].includes(part.type)) {
     if (role === "user") {
@@ -114,6 +176,8 @@ export function renderPart(part, role) {
     block.setResult(part.result, part.error);
     return block.element;
   }
+  if (part.type === "work-operation") return createWorkOperationBlock(part).element;
+  if (part.type === "work-elapsed") return renderWorkElapsedBlock(part);
   if (part.type === "image") return renderImagePart(part);
   if (part.type === "music") return renderMusicPart(part);
   if (part.type === "file") return renderFilePart(part);

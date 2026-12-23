@@ -197,6 +197,17 @@ impl Chat {
         self.abogus.sign(query, body)
     }
 
+    pub(crate) fn adopt_ms_token(&mut self, token: &str) {
+        if token.is_empty() {
+            return;
+        }
+        self.ms_token = token.to_string();
+        self.token_refreshed_at = Some(now_ms());
+        if let Err(error) = self.identity.save_ms_token(token) {
+            eprintln!("[doubao] 保存服务端轮换的 msToken 失败：{error}");
+        }
+    }
+
     pub fn session(&self) -> &Session {
         &self.session
     }
@@ -455,6 +466,14 @@ impl Chat {
             if let Err(error) = self.identity.merge_set_cookies(&set_cookies) {
                 eprintln!("[doubao] 保存服务端轮换的 Cookie 失败：{error}");
             }
+        }
+        let rotated = response
+            .headers()
+            .get("x-ms-token")
+            .and_then(|value| value.to_str().ok())
+            .map(str::to_string);
+        if let Some(token) = rotated {
+            self.adopt_ms_token(&token);
         }
 
         let status = response.status();

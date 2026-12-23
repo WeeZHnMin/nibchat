@@ -54,22 +54,24 @@ export class HistoryView extends PanelView {
     const row = this.#conversations.find((item) => item.id === id);
     if (!row) return { ...this.#draft };
     return {
-      protocol: row.protocol === "doubao" ? "doubao" : "openai",
+      protocol: normalizeProtocol(row.protocol),
       mode: row.doubao_mode ?? null,
     };
   }
 
   setDraftProvider(provider) {
+    const protocol = normalizeProtocol(provider?.protocol);
     this.#draft = {
-      protocol: provider?.protocol === "doubao" ? "doubao" : "openai",
-      mode: provider?.mode === "expert" ? "expert" : "fast",
+      protocol,
+      mode: protocol === "doubao" ? (provider?.mode === "expert" ? "expert" : "fast") : null,
     };
   }
 
   async setProvider({ conversationId, protocol, mode }) {
+    const nextProtocol = normalizeProtocol(protocol);
     const next = {
-      protocol: protocol === "doubao" ? "doubao" : "openai",
-      mode: protocol === "doubao" ? (mode === "expert" ? "expert" : "fast") : null,
+      protocol: nextProtocol,
+      mode: nextProtocol === "doubao" ? (mode === "expert" ? "expert" : "fast") : null,
     };
     this.#draft = next;
 
@@ -283,6 +285,10 @@ export class HistoryView extends PanelView {
     this.#clearConversation();
     if (this.isOpen) this.manager.close(this);
   }
+}
+
+function normalizeProtocol(value) {
+  return value === "doubao" || value === "doubao_work" ? value : "openai";
 }
 
 export function initHistory(manager, options) {

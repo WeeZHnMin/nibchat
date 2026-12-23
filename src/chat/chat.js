@@ -8,8 +8,10 @@ import { renderCitationsPart, renderImagePart, renderMusicPart } from "../render
 import {
   createReasoningBlock,
   createToolBlock,
+  createWorkOperationBlock,
   messageText,
   normalizeParts,
+  renderWorkElapsedBlock,
   renderPart,
 } from "./render";
 
@@ -497,6 +499,9 @@ function timelineToParts(entries) {
         // 只留本地路径和元数据；音频字节不落 parts，重开时按 path 直接播。
         return { ...entry.part };
       }
+      if (entry.kind === "work-operation" || entry.kind === "work-elapsed") {
+        return { type: entry.kind, ...entry.block };
+      }
       return { type: "tool", ...entry.record };
     })
     .filter(Boolean);
@@ -527,6 +532,7 @@ export function createAssistantStream({ detached = false } = {}) {
   const timeline = [];
   const toolSeq = { value: 0 };
   const toolIndex = new Map();
+  const workIndex = new Map();
   /// 生成出来的图片：key -> { element, part }。同一张图会来两次事件
   /// （先是远端 URL，后是本地 base64），靠这个索引原地更新而不是再插一张。
   const imageIndex = new Map();
@@ -641,6 +647,56 @@ const musicIndex = new Map();
     textEntry.text += chunk;
     textDirty = true;
     queueRender();
+  }
+
+  function pushWorkBlock(block) {
+    if (finished || !block?.id) return;
+    if (block.kind === "text") {
+      hidePlaceholder();
+      closeReasoning();
+      reasoningEntry = null;
+      if (!textEntry) textEntry = newTextEntry();
+      textEntry.text = block.text || "";
+      textDirty = true;
+      queueRender();
+      return;
+    }
+    if (block.kind === "operation") {
+      hidePlaceholder();
+      const existing = workIndex.get(block.id);
+      if (existing) {
+        existing.block = block;
+        existing.handle.update(block);
+        return;
+      }
+      const handle = createWorkOperationBlock(block);
+      content.append(handle.element);
+      const entry = {
+        kind: "work-operation",
+        block,
+        element: handle.element,
+        handle,
+      };
+      workIndex.set(block.id, entry);
+      timeline.push(entry);
+      return;
+    }
+    if (block.kind === "elapsed") {
+      hidePlaceholder();
+      const existing = workIndex.get(block.id);
+      if (existing) {
+        existing.block = block;
+        const next = renderWorkElapsedBlock(block);
+        existing.element.replaceWith(next);
+        existing.element = next;
+        return;
+      }
+      const element = renderWorkElapsedBlock(block);
+      content.append(element);
+      const entry = { kind: "work-elapsed", block, element };
+      workIndex.set(block.id, entry);
+      timeline.push(entry);
+    }
   }
 
   function closeReasoning() {
@@ -1001,6 +1057,7 @@ const musicIndex = new Map();
       if (finished || !chunk) return;
       reasoningChunk(chunk);
     },
+    pushWorkBlock,
     pushCitations(sources) {
       if (finished) return;
 

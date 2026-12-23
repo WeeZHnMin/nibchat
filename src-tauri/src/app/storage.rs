@@ -310,6 +310,7 @@ impl Storage {
 fn normalize_protocol(raw: Option<&str>) -> String {
     match raw.map(str::trim).unwrap_or("") {
         "doubao" => "doubao".to_string(),
+        "doubao_work" => "doubao_work".to_string(),
         _ => "openai".to_string(),
     }
 }
@@ -1048,6 +1049,8 @@ mod tests {
     fn protocol_falls_back_to_openai_for_anything_unknown() {
         assert_eq!(normalize_protocol(Some("doubao")), "doubao");
         assert_eq!(normalize_protocol(Some("  doubao  ")), "doubao");
+        assert_eq!(normalize_protocol(Some("doubao_work")), "doubao_work");
+        assert_eq!(normalize_protocol(Some(" doubao_work ")), "doubao_work");
         assert_eq!(normalize_protocol(Some("openai")), "openai");
         // 老库、拼错、空值都落到 openai——这是历史默认，不能变成其他值。
         assert_eq!(normalize_protocol(None), "openai");

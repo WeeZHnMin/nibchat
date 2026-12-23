@@ -85,7 +85,12 @@ export function currentImageModel() {
 /// 新对话上，否则用户会莫名其妙收到一首歌。同协议内切模型不动它。
 export function syncSkillVisibility(protocol) {
   knownProtocol = protocol;
+  const isWork = protocol === "doubao_work";
   if (buttonEl) buttonEl.hidden = protocol !== "doubao";
+  for (const selector of ["#permission-toggle", "#workspace-toggle", "#add-attachment"]) {
+    const control = document.querySelector(selector);
+    if (control) control.hidden = isWork;
+  }
 
   if (protocol === "doubao" && lastProtocol !== "doubao") choose(null);
   lastProtocol = protocol;

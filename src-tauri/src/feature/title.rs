@@ -161,7 +161,7 @@ pub async fn generate(app: &AppHandle, conversation_id: &str) -> Result<String, 
         .unwrap_or_else(|| "openai".to_string());
 
     let prompt = format!("{PROMPT_HEAD}{content}");
-    let raw = if protocol == "doubao" {
+    let raw = if matches!(protocol.as_str(), "doubao" | "doubao_work") {
         ask_doubao(app, &prompt).await?
     } else {
         ask_openai(app, &prompt).await?

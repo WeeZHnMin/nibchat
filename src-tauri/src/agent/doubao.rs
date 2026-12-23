@@ -11,6 +11,7 @@ pub mod tools;
 pub mod turn;
 pub mod upload;
 pub mod util;
+pub mod work;
 
 use serde::Serialize;
 use std::process::Stdio;
@@ -96,7 +97,7 @@ fn has_session_cookie(identity: &serde_json::Value) -> bool {
         .unwrap_or(false)
 }
 
-fn extract_router_data(html: &str) -> Option<serde_json::Value> {
+pub(crate) fn extract_router_data(html: &str) -> Option<serde_json::Value> {
     const MARKER: &str = "window._ROUTER_DATA = ";
     let start = html.find(MARKER)? + MARKER.len();
     let mut stream = serde_json::Deserializer::from_str(&html[start..]).into_iter::<serde_json::Value>();
@@ -306,6 +307,8 @@ pub fn doubao_logout(app: AppHandle) -> Result<LoginState, String> {
     }
     app.state::<crate::app::storage::Storage>()
         .clear_provider_sessions("doubao")?;
+    app.state::<crate::app::storage::Storage>()
+        .clear_provider_sessions("doubao_work")?;
     Ok(LoginState {
         logged_in: false,
         user_id: String::new(),

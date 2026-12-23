@@ -7,6 +7,15 @@ import { captureScreenshot, pixelsToFile } from "./screenshot";
 import { buildAttachmentPart } from "./attachments";
 import { copyText } from "../ui/clipboard";
 import { formatFileSize } from "../ui/format";
+import {
+  currentWorkEfforts,
+  currentWorkModel,
+  currentWorkSelection,
+  displayWorkModelName,
+  loadWorkModels,
+  setWorkEffort,
+  setWorkModel,
+} from "./work-selection";
 
 function formatCount(value) {
   if (value >= 10000) return `${Math.round(value / 1000)}k`;
@@ -591,6 +600,7 @@ export function initComposer({
   let effort = "off";
   let modelName = "";
   let loadingModels = false;
+  let loadingWorkModels = false;
 
   let protocol = "openai";
 
@@ -602,6 +612,16 @@ export function initComposer({
   }
 
   function renderEffort() {
+    if (protocol === "doubao_work") {
+      const choice = currentWorkSelection();
+      const model = currentWorkModel();
+      thinkingToggle.textContent = `☁ ${displayWorkModelName(model)} · ${choice.effortName || "自动"}`;
+      thinkingToggle.setAttribute("aria-pressed", "false");
+      thinkingToggle.setAttribute("aria-haspopup", "menu");
+      thinkingToggle.setAttribute("aria-expanded", "false");
+      thinkingToggle.title = `豆包云电脑：${choice.name} · 推理强度 ${choice.effortName}`;
+      return;
+    }
     if (protocol === "doubao") {
       thinkingToggle.textContent = doubaoMode === "expert" ? "豆包 · 专家" : "豆包 · 快速";
       thinkingToggle.setAttribute("aria-pressed", "false");
@@ -652,16 +672,29 @@ export function initComposer({
   }
 
   async function applyProvider(nextProtocol, nextMode, options = {}) {
+    const remote = nextProtocol === "doubao"
+      ? "doubao"
+      : nextProtocol === "doubao_work"
+        ? "doubao_work"
+        : "openai";
     const next = {
-      protocol: nextProtocol === "doubao" ? "doubao" : "openai",
-      mode: nextMode === "expert" ? "expert" : "fast",
+      protocol: remote,
+      mode: remote === "doubao" ? (nextMode === "expert" ? "expert" : "fast") : null,
     };
     const previous = { protocol, doubaoMode };
-    if (next.protocol === protocol && (next.protocol === "openai" || next.mode === doubaoMode)) {
+    if (
+      next.protocol === protocol
+      && (next.protocol !== "doubao" || next.mode === doubaoMode)
+    ) {
       return;
     }
     protocol = next.protocol;
     if (next.protocol === "doubao") doubaoMode = next.mode;
+    if (next.protocol === "doubao_work") {
+      selectedFiles = [];
+      selectedFolder = null;
+      renderAttachments();
+    }
     renderEffort();
     if (options.persist === false) return;
     try {
@@ -678,7 +711,11 @@ export function initComposer({
   }
 
   function setProvider(next) {
-    protocol = next?.protocol === "doubao" ? "doubao" : "openai";
+    protocol = next?.protocol === "doubao"
+      ? "doubao"
+      : next?.protocol === "doubao_work"
+        ? "doubao_work"
+        : "openai";
     doubaoMode = next?.mode === "expert" ? "expert" : "fast";
     renderEffort();
   }
@@ -704,6 +741,81 @@ export function initComposer({
     );
     const reset = () => thinkingToggle.setAttribute("aria-expanded", "false");
     window.addEventListener("pointerdown", reset, { once: true });
+  }
+
+  function showWorkCard(items, { searchable = false } = {}) {
+    const rect = thinkingToggle.getBoundingClientRect();
+    thinkingToggle.setAttribute("aria-expanded", "true");
+    showContextMenu(rect.left, rect.top - 8, items, {
+      placement: "above",
+      searchable,
+    });
+    const reset = () => thinkingToggle.setAttribute("aria-expanded", "false");
+    window.addEventListener("pointerdown", reset, { once: true });
+  }
+
+  function openWorkEffortMenu() {
+    const model = currentWorkModel();
+    const choice = currentWorkSelection();
+    const options = currentWorkEfforts();
+    const mark = (active) => (active ? "✓ " : "");
+    showWorkCard([
+      { label: `模型：${choice.name}`, disabled: true },
+      { separator: true },
+      ...options.map((option) => ({
+        label: `${mark(option.level === choice.effortLevel)}${option.name}`,
+        action: () => {
+          if (setWorkEffort(option.level)) renderEffort();
+        },
+      })),
+    ]);
+  }
+
+  async function openWorkModelMenu() {
+    if (loadingWorkModels) return;
+    loadingWorkModels = true;
+    showWorkCard([{ label: "正在获取云电脑模型…", disabled: true }]);
+    let list = [];
+    try {
+      list = await loadWorkModels({ force: true });
+    } catch (error) {
+      loadingWorkModels = false;
+      showWorkCard([
+        { label: `获取模型列表失败：${String(error).slice(0, 120)}`, disabled: true },
+        { label: "重试", action: () => void openWorkModelMenu() },
+      ]);
+      return;
+    }
+    loadingWorkModels = false;
+    if (protocol !== "doubao_work") return;
+    const active = currentWorkSelection();
+    const mark = (selected) => (selected ? "✓ " : "");
+    const items = list.map((model) => {
+      const labelName = model.key === "9" ? "自动" : model.name;
+      const tag = model.tag ? `  ${model.tag}` : "";
+      return {
+        label: `${mark(active.key === model.key)}${labelName}${tag}`,
+        title: `${model.name}${model.tag ? ` · ${model.tag}` : ""}`,
+        action: () => {
+          if (!setWorkModel(model.key)) return;
+          renderEffort();
+          openWorkEffortMenu();
+        },
+      };
+    });
+    items.push({ separator: true });
+    items.push({
+      label: `推理强度：${active.effortName} ›`,
+      title: `当前模型：${active.name}`,
+      action: () => openWorkEffortMenu(),
+    });
+    items.push({ separator: true });
+    items.push({
+      label: "切换到 OpenAI / 豆包对话…",
+      title: "回到通用模型菜单，可切回豆包快速、专家或 OpenAI 兼容模型",
+      action: () => void openModelMenu(),
+    });
+    showWorkCard(items, { searchable: list.length > 8 });
   }
 
   async function openModelMenu() {
@@ -743,6 +855,13 @@ export function initComposer({
       {
         label: `${mark(protocol === "doubao" && doubaoMode === "expert")}豆包 · 专家（深度思考）`,
         action: () => void applyProvider("doubao", "expert"),
+      },
+      {
+        label: `${mark(protocol === "doubao_work")}豆包 · 云电脑（云端 Linux）`,
+        title: "由豆包工作 Agent 在云端沙箱执行，不调用 NibChat 本地工具和本地记忆",
+        action: () => {
+          void applyProvider("doubao_work", null).then(() => openWorkModelMenu());
+        },
       },
     ];
 
@@ -793,6 +912,10 @@ export function initComposer({
       closeContextMenu();
       return;
     }
+    if (protocol === "doubao_work") {
+      void openWorkModelMenu();
+      return;
+    }
     void openModelMenu();
   });
 
@@ -806,6 +929,10 @@ export function initComposer({
     renderEffort();
   }
 
+  window.addEventListener("nibchat:work-selection-changed", () => {
+    if (protocol === "doubao_work") renderEffort();
+  });
+  void loadWorkModels().catch(() => {});
   renderEffort();
   autosize();
 

@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { createAssistantStream, rerenderMessageParts } from "./chat";
 import { currentImageModel, currentSkill } from "./skill-toggle";
+import { currentWorkSelection } from "./work-selection";
 
 export function createConversationRunner({
   history,
@@ -260,10 +261,22 @@ export function createConversationRunner({
     await onStreamEvent("chat://error", (payload) => {
       fail(payload.message);
     });
+    await onStreamEvent("chat://work-block", (payload) => {
+      stream.pushWorkBlock(payload.block);
+    });
 
     try {
-      const command = protocol === "doubao" ? "doubao_send_chat" : "send_chat";
+      const command = protocol === "doubao_work"
+        ? "doubao_work_send_chat"
+        : protocol === "doubao"
+          ? "doubao_send_chat"
+          : "send_chat";
       const args = { conversationId };
+      if (command === "doubao_work_send_chat") {
+        const choice = currentWorkSelection();
+        args.modelKey = choice.key;
+        args.reasoningEffort = choice.effortLevel;
+      }
       // 技能只在豆包链路有意义；OpenAI 链路没有这个概念。
       if (command === "doubao_send_chat") {
         const skill = currentSkill();

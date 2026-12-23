@@ -43,7 +43,8 @@ const manager = new ViewManager({
 });
 /// 豆包会话走远端、本地改了远端还是旧的，所以不提供编辑入口。
 function editsEnabled() {
-  return history.providerOf(history.currentId).protocol !== "doubao";
+  const protocol = history.providerOf(history.currentId).protocol;
+  return protocol !== "doubao" && protocol !== "doubao_work";
 }
 
 function switchVersion(messageId, versionIndex) {
