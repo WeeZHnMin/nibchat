@@ -824,31 +824,33 @@ export function initComposer({
     if (protocol !== "doubao_work") return;
     const active = currentWorkSelection();
     const mark = (selected) => (selected ? "✓ " : "");
-    const items = list.map((model) => {
-      const labelName = model.key === "9" ? "自动" : model.name;
-      const tag = model.tag ? `  ${model.tag}` : "";
-      return {
-        label: `${mark(active.key === model.key)}${labelName}${tag}`,
-        title: `${model.name}${model.tag ? ` · ${model.tag}` : ""}`,
-        action: () => {
-          if (!setWorkModel(model.key)) return;
-          renderEffort();
-          openWorkEffortMenu();
-        },
-      };
-    });
-    items.push({ separator: true });
-    items.push({
-      label: `推理强度：${active.effortName} ›`,
-      title: `当前模型：${active.name}`,
-      action: () => openWorkEffortMenu(),
-    });
-    items.push({ separator: true });
-    items.push({
-      label: "切换到 OpenAI / 豆包对话…",
-      title: "回到通用模型菜单，可切回豆包快速、专家或 OpenAI 兼容模型",
-      action: () => void openModelMenu(),
-    });
+    const items = [
+      {
+        label: "切换到 OpenAI / 豆包对话…",
+        title: "回到通用模型菜单，可切回豆包快速、专家或 OpenAI 兼容模型",
+        action: () => void openModelMenu(),
+      },
+      { separator: true },
+      ...list.map((model) => {
+        const labelName = model.key === "9" ? "自动" : model.name;
+        const tag = model.tag ? `  ${model.tag}` : "";
+        return {
+          label: `${mark(active.key === model.key)}${labelName}${tag}`,
+          title: `${model.name}${model.tag ? ` · ${model.tag}` : ""}`,
+          action: () => {
+            if (!setWorkModel(model.key)) return;
+            renderEffort();
+            openWorkEffortMenu();
+          },
+        };
+      }),
+      { separator: true },
+      {
+        label: `推理强度：${active.effortName} ›`,
+        title: `当前模型：${active.name}`,
+        action: () => openWorkEffortMenu(),
+      },
+    ];
     showWorkCard(items, { searchable: list.length > 8 });
   }
 
