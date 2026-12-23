@@ -95,8 +95,12 @@ const composer = initComposer({
 
   onProviderChange: (provider) => {
     syncSkillVisibility(provider.protocol);
+    const previous = history.providerOf(history.currentId).protocol;
+    const crossingWork = Boolean(history.currentId)
+      && ((previous === "doubao_work") !== (provider.protocol === "doubao_work"));
+    if (crossingWork) resetChat();
     void history
-      .setProvider({ ...provider, conversationId: history.currentId })
+      .setProvider({ ...provider, conversationId: crossingWork ? null : history.currentId })
       .catch((error) => console.error("切换协议失败:", error));
   },
 

@@ -1,4 +1,4 @@
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension};
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::AppHandle;
@@ -301,10 +301,49 @@ impl Storage {
             )
             .map_err(|error| error.to_string())?;
         migrate(&connection)?;
+        repair_work_boundaries(&connection)?;
         Ok(Self {
             connection: std::sync::Mutex::new(connection),
         })
     }
+}
+
+fn repair_work_boundaries(connection: &Connection) -> Result<(), String> {
+    let operation = "%\"type\":\"work-operation\"%";
+    let elapsed = "%\"type\":\"work-elapsed\"%";
+    connection
+        .execute(
+            "UPDATE conversations
+             SET protocol = 'doubao_work', doubao_mode = NULL
+             WHERE id IN (
+                 SELECT DISTINCT conversation_id FROM messages
+                 WHERE role = 'assistant' AND (parts LIKE ?1 OR parts LIKE ?2)
+             )",
+            params![operation, elapsed],
+        )
+        .map_err(|error| error.to_string())?;
+    connection
+        .execute(
+            "UPDATE conversations
+             SET protocol = CASE
+                     WHEN (SELECT provider FROM provider_sessions WHERE conversation_id = conversations.id) = 'doubao'
+                     THEN 'doubao' ELSE 'openai' END,
+                 doubao_mode = CASE
+                     WHEN (SELECT provider FROM provider_sessions WHERE conversation_id = conversations.id) = 'doubao'
+                     THEN 'fast' ELSE NULL END
+             WHERE protocol = 'doubao_work'
+               AND NOT EXISTS (
+                   SELECT 1 FROM messages
+                   WHERE conversation_id = conversations.id AND role = 'assistant'
+                     AND (parts LIKE ?1 OR parts LIKE ?2)
+               )
+               AND COALESCE(
+                   (SELECT provider FROM provider_sessions WHERE conversation_id = conversations.id), ''
+               ) <> 'doubao_work'",
+            params![operation, elapsed],
+        )
+        .map_err(|error| error.to_string())?;
+    Ok(())
 }
 
 fn normalize_protocol(raw: Option<&str>) -> String {
@@ -386,13 +425,26 @@ impl Storage {
         protocol: &str,
         doubao_mode: Option<&str>,
     ) -> Result<(), String> {
-        self.connection
-            .lock()
-            .map_err(|error| error.to_string())?
+        let next = normalize_protocol(Some(protocol));
+        let connection = self.connection.lock().map_err(|error| error.to_string())?;
+        let current = connection
+            .query_row(
+                "SELECT protocol FROM conversations WHERE id = ?1",
+                [conversation_id],
+                |row| row.get::<_, String>(0),
+            )
+            .optional()
+            .map_err(|error| error.to_string())?;
+        if let Some(current) = current {
+            if current != next && (current == "doubao_work" || next == "doubao_work") {
+                return Err("豆包云电脑与其他模式互相隔离，请新建对话后再切换执行环境".into());
+            }
+        }
+        connection
             .execute(
                 "UPDATE conversations SET protocol = ?1, doubao_mode = ?2 WHERE id = ?3",
                 params![
-                    normalize_protocol(Some(protocol)),
+                    next,
                     normalize_doubao_mode(doubao_mode),
                     conversation_id
                 ],
