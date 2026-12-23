@@ -1,16 +1,50 @@
 import { renderMarkdown, renderPlainWithMath } from "../render/markdown";
 import {
+  openResource,
   renderCitationsPart,
   renderFilePart,
   renderFolderPart,
   renderImagePart,
   renderMusicPart,
 } from "../render/media";
+import { copyText } from "../ui/clipboard";
 
 /// 消息内容 → DOM。只负责「把一条 part 变成元素」，不碰流式状态。
 export function normalizeParts(message) {
   if (Array.isArray(message.parts)) return message.parts;
   return [{ type: "markdown", text: message.content ?? message.text ?? "" }];
+}
+
+export function normalizeWorkParts(parts) {
+  const list = Array.isArray(parts) ? parts : [];
+  const workTypes = new Set(["work-elapsed", "work-operation", "work-artifact"]);
+  const work = list.filter((part) => workTypes.has(part?.type));
+  if (!work.length) return list;
+  if (!work.some((part) => part.type === "work-artifact")) {
+    let url = "";
+    let title = "";
+    for (const part of work) {
+      if (part.type !== "work-operation") continue;
+      const result = typeof part.result === "string" ? part.result : "";
+      const found = result.match(/"online_url"\s*:\s*"(https?:\/\/[^"]+)"/);
+      if (found) url = found[1].replace(/\\\//g, "/");
+      if (!title && typeof part.title === "string") {
+        const file = part.title.match(/(?:^|\s)([^\s/\\]+\.(?:html?|xhtml))(?:\s|$)/i);
+        if (file) title = file[1].replace(/\.(?:html?|xhtml)$/i, "");
+      }
+    }
+    if (url) {
+      work.push({
+        type: "work-artifact",
+        id: "legacy-artifact",
+        kind: "artifact",
+        title: title || "云端产物",
+        status: "done",
+        url,
+      });
+    }
+  }
+  return [...work, ...list.filter((part) => !workTypes.has(part?.type))];
 }
 
 export function createReasoningBlock() {
@@ -138,18 +172,87 @@ export function createWorkOperationBlock(block) {
 }
 
 export function renderWorkElapsedBlock(block) {
-  const element = document.createElement("div");
+  const element = document.createElement("button");
+  element.type = "button";
   element.className = "work-elapsed-block";
+  element.setAttribute("aria-expanded", "false");
   const running = block?.status === "running";
   element.classList.toggle("is-running", running);
   if (running) {
-    element.textContent = "☁ 云电脑执行中…";
+    element.textContent = "☁ 云电脑正在执行…";
   } else if (block?.durationSeconds != null) {
-    element.textContent = `☁ 云电脑 · 共用时 ${block.durationSeconds} 秒`;
+    element.textContent = `共用时 ${block.durationSeconds} 秒`;
   } else {
-    element.textContent = "☁ 云电脑";
+    element.textContent = "☁ 云电脑已完成";
   }
+  element.addEventListener("click", () => {
+    const host = element.closest(".message-content");
+    if (!host) return;
+    const expanded = host.classList.toggle("work-trace-expanded");
+    element.setAttribute("aria-expanded", String(expanded));
+  });
   return element;
+}
+
+export function renderWorkArtifactBlock(block) {
+  let href = "";
+  try {
+    const url = new URL(block?.url || "");
+    if (url.protocol === "https:" || url.protocol === "http:") href = url.href;
+  } catch {}
+  if (!href) return null;
+  const title = block?.title || block?.linkName || "云端产物";
+  const card = document.createElement("article");
+  card.className = "work-artifact-block";
+  const header = document.createElement("div");
+  header.className = "work-artifact-head";
+  const mark = document.createElement("span");
+  mark.className = "work-artifact-mark";
+  mark.setAttribute("aria-hidden", "true");
+  const name = document.createElement("span");
+  name.className = "work-artifact-title";
+  name.textContent = title;
+  name.title = title;
+  header.append(mark, name);
+
+  const preview = document.createElement("div");
+  preview.className = "work-artifact-preview";
+  const frame = document.createElement("iframe");
+  frame.src = href;
+  frame.title = `${title} 预览`;
+  frame.loading = "lazy";
+  frame.setAttribute("sandbox", "allow-scripts allow-forms");
+  frame.setAttribute("referrerpolicy", "no-referrer");
+  preview.append(frame);
+
+  const footer = document.createElement("div");
+  footer.className = "work-artifact-foot";
+  const scope = document.createElement("span");
+  scope.className = "work-artifact-scope";
+  scope.textContent = "你可管理";
+  const actions = document.createElement("div");
+  actions.className = "work-artifact-actions";
+  const open = document.createElement("button");
+  open.type = "button";
+  open.className = "work-artifact-action";
+  open.textContent = "打开";
+  open.title = "在浏览器中打开";
+  open.addEventListener("click", () => void openResource(href));
+  const copy = document.createElement("button");
+  copy.type = "button";
+  copy.className = "work-artifact-action";
+  copy.textContent = "复制链接";
+  copy.addEventListener("click", async () => {
+    await copyText(href);
+    copy.textContent = "已复制";
+    window.setTimeout(() => {
+      if (copy.isConnected) copy.textContent = "复制链接";
+    }, 1600);
+  });
+  actions.append(open, copy);
+  footer.append(scope, actions);
+  card.append(header, preview, footer);
+  return card;
 }
 
 export function renderPart(part, role) {
@@ -178,6 +281,7 @@ export function renderPart(part, role) {
   }
   if (part.type === "work-operation") return createWorkOperationBlock(part).element;
   if (part.type === "work-elapsed") return renderWorkElapsedBlock(part);
+  if (part.type === "work-artifact") return renderWorkArtifactBlock(part);
   if (part.type === "image") return renderImagePart(part);
   if (part.type === "music") return renderMusicPart(part);
   if (part.type === "file") return renderFilePart(part);

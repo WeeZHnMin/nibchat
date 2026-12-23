@@ -338,7 +338,7 @@ async fn stream_once(
     let total_deadline = tokio::time::Instant::now() + TOTAL_TIMEOUT;
     let mut idle_deadline = tokio::time::Instant::now() + IDLE_TIMEOUT;
     let mut interrupted = false;
-    'reading: while tokio::time::Instant::now() < total_deadline {
+    while tokio::time::Instant::now() < total_deadline {
         if !should_continue() {
             interrupted = true;
             break;
@@ -358,9 +358,6 @@ async fn stream_once(
         idle_deadline = tokio::time::Instant::now() + IDLE_TIMEOUT;
         for event in parser.feed(&chunk) {
             handle_event(chat, &mut reducer, &event, on_block)?;
-            if reducer.ended() {
-                break 'reading;
-            }
         }
     }
     if tokio::time::Instant::now() >= total_deadline {

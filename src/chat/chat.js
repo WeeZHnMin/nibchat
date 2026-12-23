@@ -11,6 +11,8 @@ import {
   createWorkOperationBlock,
   messageText,
   normalizeParts,
+  normalizeWorkParts,
+  renderWorkArtifactBlock,
   renderWorkElapsedBlock,
   renderPart,
 } from "./render";
@@ -400,7 +402,7 @@ export function appendMessage(
   const content = document.createElement("div");
   content.className = "message-content";
   let tools = null;
-  for (const part of normalizeParts(message)) {
+  for (const part of normalizeWorkParts(normalizeParts(message))) {
     if (part.type === "tool") {
       if (!tools) {
         tools = document.createElement("div");
@@ -499,7 +501,11 @@ function timelineToParts(entries) {
         // 只留本地路径和元数据；音频字节不落 parts，重开时按 path 直接播。
         return { ...entry.part };
       }
-      if (entry.kind === "work-operation" || entry.kind === "work-elapsed") {
+      if (
+        entry.kind === "work-operation"
+        || entry.kind === "work-elapsed"
+        || entry.kind === "work-artifact"
+      ) {
         return { type: entry.kind, ...entry.block };
       }
       return { type: "tool", ...entry.record };
@@ -651,6 +657,14 @@ const musicIndex = new Map();
 
   function pushWorkBlock(block) {
     if (finished || !block?.id) return;
+    const insertWorkEntry = (element, entry) => {
+      const answer = content.querySelector(".markdown-body");
+      if (answer) content.insertBefore(element, answer);
+      else content.append(element);
+      const answerIndex = timeline.findIndex((item) => item.kind === "text");
+      if (answerIndex >= 0) timeline.splice(answerIndex, 0, entry);
+      else timeline.push(entry);
+    };
     if (block.kind === "text") {
       hidePlaceholder();
       closeReasoning();
@@ -670,7 +684,6 @@ const musicIndex = new Map();
         return;
       }
       const handle = createWorkOperationBlock(block);
-      content.append(handle.element);
       const entry = {
         kind: "work-operation",
         block,
@@ -678,7 +691,7 @@ const musicIndex = new Map();
         handle,
       };
       workIndex.set(block.id, entry);
-      timeline.push(entry);
+      insertWorkEntry(handle.element, entry);
       return;
     }
     if (block.kind === "elapsed") {
@@ -692,10 +705,19 @@ const musicIndex = new Map();
         return;
       }
       const element = renderWorkElapsedBlock(block);
-      content.append(element);
       const entry = { kind: "work-elapsed", block, element };
       workIndex.set(block.id, entry);
-      timeline.push(entry);
+      insertWorkEntry(element, entry);
+      return;
+    }
+    if (block.kind === "artifact") {
+      hidePlaceholder();
+      if (workIndex.has(block.id)) return;
+      const element = renderWorkArtifactBlock(block);
+      if (!element) return;
+      const entry = { kind: "work-artifact", block, element };
+      workIndex.set(block.id, entry);
+      insertWorkEntry(element, entry);
     }
   }
 

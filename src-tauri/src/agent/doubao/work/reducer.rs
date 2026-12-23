@@ -25,6 +25,10 @@ pub struct WorkBlock {
     pub exit_code: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub duration_seconds: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub link_name: Option<String>,
 }
 
 impl WorkBlock {
@@ -40,6 +44,8 @@ impl WorkBlock {
             result: None,
             exit_code: None,
             duration_seconds: None,
+            url: None,
+            link_name: None,
         }
     }
 }
@@ -54,8 +60,8 @@ pub struct WorkReducer {
     blocks: HashMap<String, WorkBlock>,
     events: BTreeMap<String, usize>,
     answer: String,
+    last_written_file: Option<String>,
     answer_finished: bool,
-    ended: bool,
     error: Option<String>,
 }
 
@@ -71,14 +77,10 @@ impl WorkReducer {
             blocks: HashMap::new(),
             events: BTreeMap::new(),
             answer: String::new(),
+            last_written_file: None,
             answer_finished: false,
-            ended: false,
             error: None,
         }
-    }
-
-    pub fn ended(&self) -> bool {
-        self.ended
     }
 
     pub fn take_error(&mut self) -> Option<String> {
@@ -99,23 +101,61 @@ impl WorkReducer {
                 let end_type = value.get("end_type").and_then(Value::as_i64);
                 if end_type == Some(1) {
                     self.answer_finished = true;
-                    if self.answer.trim().is_empty() {
-                        if let Some(brief) = value
-                            .pointer("/msg_finish_attr/brief")
-                            .and_then(Value::as_str)
-                            .filter(|text| !text.trim().is_empty())
-                        {
+                    if let Some(brief) = value
+                        .pointer("/msg_finish_attr/brief")
+                        .and_then(Value::as_str)
+                        .filter(|text| !text.trim().is_empty())
+                    {
+                        let current = self.answer.trim();
+                        let current_plain = plain_text(current);
+                        let brief_plain = plain_text(brief);
+                        let recovered = current.is_empty()
+                            || (brief_plain.chars().count() > current_plain.chars().count()
+                                && brief_plain.starts_with(&current_plain));
+                        if recovered {
                             self.answer = brief.to_string();
-                            let mut block = WorkBlock::new("text-brief".into(), "text", "", "done");
+                            let mut block = self
+                                .blocks
+                                .values()
+                                .find(|block| block.kind == "text")
+                                .cloned()
+                                .unwrap_or_else(|| WorkBlock::new("text-brief".into(), "text", "", "done"));
                             block.text = Some(self.answer.clone());
+                            block.status = "done".into();
                             return vec![block];
                         }
                     }
-                }
-                if end_type == Some(3) {
-                    self.ended = true;
+                    if let Some(mut block) = self
+                        .blocks
+                        .values()
+                        .find(|block| block.kind == "text")
+                        .cloned()
+                    {
+                        if block.text.as_deref() == Some(self.answer.as_str())
+                            && block.status == "running"
+                        {
+                            block.status = "done".into();
+                            return self.emit(block).into_iter().collect();
+                        }
+                    }
                 }
                 Vec::new()
+            }
+            "CHUNK_DELTA" => {
+                let Some(delta) = value
+                    .get("text")
+                    .and_then(Value::as_str)
+                    .filter(|text| !text.is_empty())
+                else {
+                    return Vec::new();
+                };
+                let id = self
+                    .blocks
+                    .values()
+                    .find(|block| block.kind == "text")
+                    .map(|block| block.id.clone())
+                    .unwrap_or_else(|| "text-stream".to_string());
+                self.append_text(&id, delta, false).into_iter().collect()
             }
             "STREAM_MSG_NOTIFY" => value
                 .pointer("/content/content_block")
@@ -180,6 +220,7 @@ impl WorkReducer {
             10091 => self.apply_elapsed(block, &id, finish),
             10040 => None,
             10019 => self.apply_operation(block, &id, finish),
+            10051 => self.apply_link(block, &id),
             _ => None,
         }
     }
@@ -189,9 +230,13 @@ impl WorkReducer {
             .pointer("/content/text_block/text")
             .and_then(Value::as_str)
             .unwrap_or("");
-        if delta.is_empty() && !finish {
+        if delta.is_empty() {
             return None;
         }
+        self.append_text(id, delta, finish)
+    }
+
+    fn append_text(&mut self, id: &str, delta: &str, finish: bool) -> Option<WorkBlock> {
         let mut next = self
             .blocks
             .get(id)
@@ -203,9 +248,6 @@ impl WorkReducer {
         }
         if finish {
             next.status = "done".into();
-        }
-        if next.text.is_none() && !finish {
-            return None;
         }
         self.emit(next)
     }
@@ -252,12 +294,30 @@ impl WorkReducer {
         {
             next.parent_id = Some(parent.to_string());
         }
+        if op.get("operation_type").and_then(Value::as_i64) == Some(2) {
+            if let Some(file_name) = op
+                .get("file_name")
+                .and_then(Value::as_str)
+                .filter(|value| !value.is_empty())
+            {
+                self.last_written_file = Some(file_name.to_string());
+            }
+        }
         if let Some(title) = op
             .pointer("/header/summary")
             .and_then(Value::as_str)
             .filter(|value| !value.trim().is_empty())
         {
             next.title = title.trim().to_string();
+        }
+        if op.get("operation_type").and_then(Value::as_i64) == Some(2)
+            && self.last_written_file.is_none()
+        {
+            self.last_written_file = next
+                .title
+                .split_whitespace()
+                .find(|word| word.contains('.') && !word.ends_with('。'))
+                .map(str::to_string);
         }
         if let Some(display) = op.get("display_content") {
             if let Some(command) = display
@@ -291,6 +351,39 @@ impl WorkReducer {
         self.emit(next)
     }
 
+    fn apply_link(&mut self, block: &Value, id: &str) -> Option<WorkBlock> {
+        let link = block.pointer("/content/link_block")?;
+        let url = link
+            .get("url")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|value| value.starts_with("https://") || value.starts_with("http://"))?
+            .to_string();
+        let link_name = link
+            .get("name")
+            .and_then(Value::as_str)
+            .filter(|value| !value.trim().is_empty())
+            .map(str::trim)
+            .map(str::to_string);
+        let title = self
+            .last_written_file
+            .as_deref()
+            .and_then(file_stem)
+            .or_else(|| link_name.clone())
+            .unwrap_or_else(|| "云端产物".into());
+        let mut next = self
+            .blocks
+            .get(id)
+            .cloned()
+            .unwrap_or_else(|| WorkBlock::new(id.to_string(), "artifact", &title, "done"));
+        next.kind = "artifact".into();
+        next.status = "done".into();
+        next.title = title;
+        next.url = Some(url);
+        next.link_name = link_name;
+        self.emit(next)
+    }
+
     pub fn outcome(mut self) -> WorkOutcome {
         WorkOutcome {
             answer: std::mem::take(&mut self.answer),
@@ -307,6 +400,19 @@ fn truncate_result(text: &str) -> String {
     let mut out: String = text.chars().take(MAX_RESULT_CHARS).collect();
     out.push_str("\n…（云电脑输出过长，已截断）");
     out
+}
+
+fn file_stem(name: &str) -> Option<String> {
+    let base = name.rsplit(['/', '\\']).next()?.trim();
+    let stem = match base.rfind('.') {
+        Some(index) if index > 0 => &base[..index],
+        _ => base,
+    };
+    (!stem.is_empty()).then(|| stem.to_string())
+}
+
+fn plain_text(text: &str) -> String {
+    text.chars().filter(|ch| ch.is_alphanumeric()).collect()
 }
 
 #[cfg(test)]
@@ -480,7 +586,6 @@ mod tests {
         assert!(end.is_empty());
         assert!(reducer.answer_finished);
         reducer.apply(&event("SSE_REPLY_END", json!({"end_type": 3})));
-        assert!(reducer.ended());
         let out = reducer.outcome();
         assert_eq!(out.answer, "收到。");
         assert!(out.events["SSE_REPLY_END"] == 2);
@@ -514,5 +619,87 @@ mod tests {
         let error = reducer.take_error().unwrap();
         assert!(error.contains("身份验证"));
         assert!(error.contains("L1"));
+    }
+
+    #[test]
+    fn final_brief_recovers_answer_when_markdown_chunks_stopped_early() {
+        let mut reducer = WorkReducer::new();
+        let partial = reducer.apply(&chunk(vec![json!({
+            "block_type": 10000,
+            "block_id": "answer",
+            "content": {"text_block": {"text": "页面做好了，\n\n**页"}},
+            "is_finish": false
+        })]));
+        assert_eq!(partial[0].text.as_deref(), Some("页面做好了，\n\n**页"));
+        let recovered = reducer.apply(&event(
+            "SSE_REPLY_END",
+            json!({"end_type": 1, "msg_finish_attr": {"brief": "页面做好了，页面包含时钟和计数器。"}}),
+        ));
+        assert_eq!(recovered.len(), 1);
+        assert_eq!(
+            recovered[0].text.as_deref(),
+            Some("页面做好了，页面包含时钟和计数器。")
+        );
+        assert_eq!(recovered[0].status, "done");
+        assert_eq!(reducer.outcome().answer, "页面做好了，页面包含时钟和计数器。");
+    }
+
+    #[test]
+    fn continuation_chunk_delta_appends_and_keeps_accumulated_answer() {
+        let mut reducer = WorkReducer::new();
+        reducer.apply(&chunk(vec![json!({
+            "block_type": 10000,
+            "block_id": "answer",
+            "content": {"text_block": {"text": "第一段，"}},
+            "is_finish": false
+        })]));
+        let update = reducer.apply(&event("CHUNK_DELTA", json!({"text": "第二段。"})));
+        assert_eq!(update.len(), 1);
+        assert_eq!(update[0].text.as_deref(), Some("第一段，第二段。"));
+        let done = reducer.apply(&event(
+            "SSE_REPLY_END",
+            json!({"end_type": 1, "msg_finish_attr": {"brief": "第一段，第二段。"}}),
+        ));
+        assert_eq!(done.len(), 1);
+        assert_eq!(done[0].status, "done");
+        assert_eq!(done[0].text.as_deref(), Some("第一段，第二段。"));
+        assert_eq!(reducer.outcome().answer, "第一段，第二段。");
+    }
+
+    #[test]
+    fn published_link_becomes_artifact_named_after_written_file() {
+        let mut reducer = WorkReducer::new();
+        let write = chunk(vec![json!({
+            "block_type": 10019,
+            "block_id": "write",
+            "content": {"file_operation_block": {
+                "operation_type": 2,
+                "file_type": "diff",
+                "file_name": "simple-page.html",
+                "header": {"summary": "生成网页代码 simple-page.html"},
+                "display_content": {"operation": "Write ..."}
+            }},
+            "is_finish": true
+        })]);
+        reducer.apply(&write);
+        let link = chunk(vec![json!({
+            "block_type": 10051,
+            "block_id": "published",
+            "content": {"link_block": {
+                "url": "https://example.doubao.link/app/demo",
+                "name": "简单网页",
+                "content_type": ""
+            }},
+            "is_finish": true
+        })]);
+        let cards = reducer.apply(&link);
+        assert_eq!(cards.len(), 1);
+        assert_eq!(cards[0].kind, "artifact");
+        assert_eq!(cards[0].title, "simple-page");
+        assert_eq!(
+            cards[0].url.as_deref(),
+            Some("https://example.doubao.link/app/demo")
+        );
+        assert!(reducer.apply(&link).is_empty());
     }
 }
