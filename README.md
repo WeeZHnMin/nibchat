@@ -5,7 +5,7 @@
 [![release](https://img.shields.io/github/v/release/WeeZHnMin/nibchat?color=7ee0b8&label=最新版本)](https://github.com/WeeZHnMin/nibchat/releases)
 [![build](https://github.com/WeeZHnMin/nibchat/actions/workflows/release.yml/badge.svg)](https://github.com/WeeZHnMin/nibchat/actions/workflows/release.yml)
 [![platform](https://img.shields.io/badge/平台-Windows%20%7C%20macOS-8b9dff)](#下载)
-[![license](https://img.shields.io/badge/许可-PolyForm--NC%201.0.0-blue)](LICENSE)
+[![license](https://img.shields.io/badge/许可-MIT-green)](LICENSE)
 
 [**下载安装包**](https://github.com/WeeZHnMin/nibchat/releases) ·
 [官网介绍](https://weezhnmin.github.io/nibchat/) ·
@@ -266,9 +266,9 @@ src-tauri/src/             后端
 
 ## 许可
 
-NibChat 采用 **PolyForm Noncommercial License 1.0.0**（[原文](https://polyformproject.org/licenses/noncommercial/1.0.0)，本地副本见 [LICENSE](LICENSE)）。
+NibChat 采用 **MIT License**（本地副本见 [LICENSE](LICENSE)）。
 
-- ✅ 允许：个人学习、研究、实验、修改、非商业组织（教育/科研/公益/政府）内部使用
-- ❌ 禁止：任何商业用途（含公司生产环境、对外收费服务、集入商业产品）
+- ✅ 允许：任意使用、修改、分发、商用
+- 保留版权声明与许可声明即可
 
 > 豆包网页版相关能力（如启用）会使用你自己的豆包账号登录态，与 www.doubao.com 通讯。启用前请在设置页阅读首次使用提示。

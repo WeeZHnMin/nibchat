@@ -6,7 +6,7 @@
     <title>NibChat — 免费接入网页版豆包的轻量桌面 AI 助手（Windows / macOS）</title>
     <meta
       name="description"
-      content="NibChat 是一个 8 MB 的轻量 AI 助手：不用 API Key，扫码登录豆包网页版就能在电脑上用豆包——读文件、搜代码、改代码、跑命令，默认每次操作都要你确认。也支持任意 OpenAI 兼容接口、MCP、PDF/Word/Excel 解析、中英翻译和图片生成。"
+      content="NibChat 是一个 10.5 MB 的轻量 AI 助手：不用 API Key，扫码登录豆包网页版就能在电脑上用豆包——读文件、搜代码、改代码、跑命令，默认每次操作都要你确认。也支持任意 OpenAI 兼容接口、MCP、PDF/Word/Excel 解析、中英翻译和图片生成。"
     />
     <meta
       name="keywords"
@@ -22,7 +22,7 @@
     <meta property="og:title" content="NibChat — 免费接入网页版豆包的轻量桌面 AI 助手" />
     <meta
       property="og:description"
-      content="8 MB 的桌面 AI 助手，不依赖 Playwright。扫码登录网页版豆包，就能在你本机读文件、跑命令、改代码。"
+      content="10.5 MB 的桌面 AI 助手，不依赖 Playwright。扫码登录网页版豆包，就能在你本机读文件、跑命令、改代码。"
     />
     <meta
       property="og:image"
@@ -37,7 +37,7 @@
     <meta name="twitter:title" content="NibChat — 免费接入网页版豆包的轻量桌面 AI 助手" />
     <meta
       name="twitter:description"
-      content="8 MB 桌面 AI 助手，不用 API Key，扫码登录网页版豆包即可驱动本地文件与命令。"
+      content="10.5 MB 桌面 AI 助手，不用 API Key，扫码登录网页版豆包即可驱动本地文件与命令。"
     />
     <meta
       name="twitter:image"
@@ -56,8 +56,8 @@
         "applicationCategory": "UtilitiesApplication",
         "applicationSubCategory": "AI Assistant",
         "operatingSystem": "Windows 10, Windows 11, macOS",
-        "softwareVersion": "0.2.0",
-        "fileSize": "8.1MB",
+        "softwareVersion": "0.7.0",
+        "fileSize": "10.5MB",
         "inLanguage": "zh-CN",
         "offers": { "@type": "Offer", "price": "0", "priceCurrency": "CNY" },
         "license": "https://github.com/WeeZHnMin/nibchat/blob/master/LICENSE",
@@ -72,7 +72,7 @@
           "内置联网搜索与网页抓取，无需 API Key",
           "支持任意 OpenAI 兼容接口与 MCP 工具",
           "PDF / Word / Excel 解析",
-          "8 MB 轻量安装包，无内置浏览器内核",
+          "10.5 MB 轻量安装包，无内置浏览器内核",
           "聊天记录、密钥、登录态全部保存在本机"
         ],
         "screenshot": [
@@ -131,7 +131,7 @@
             "name": "NibChat 和豆包网页版是什么关系？",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "NibChat 是第三方客户端，不是字节跳动官方产品。它不复制豆包的网页界面，而是直接连接豆包网页版的服务：你在 NibChat 里扫码登录同一个账号，对话仍然走豆包的网页端，只是界面换成了一个 8 MB 的桌面窗口，并且多了读写本地文件、执行命令这些网页版做不到的能力。"
+              "text": "NibChat 是第三方客户端，不是字节跳动官方产品。它不复制豆包的网页界面，而是直接连接豆包网页版的服务：你在 NibChat 里扫码登录同一个账号，对话仍然走豆包的网页端，只是界面换成了一个 10.5 MB 的桌面窗口，并且多了读写本地文件、执行命令这些网页版做不到的能力。"
             }
           },
           {
@@ -163,7 +163,7 @@
             "name": "NibChat 收费吗？",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "个人学习、研究、自用完全免费，采用 PolyForm Noncommercial 1.0.0 许可证。商业用途（包括企业内部商业流程、付费产品或服务）需要单独授权。"
+              "text": "采用 MIT License 开源：个人使用、修改、分发、商用都可以，保留版权声明与许可声明即可。"
             }
           },
           {
@@ -947,6 +947,19 @@
         font-size: 12.5px;
       }
 
+      .download-extra {
+        margin-top: 12px;
+        font-size: 12.5px;
+      }
+
+      .download-extra a {
+        color: var(--mint);
+      }
+
+      #latest-version {
+        color: var(--muted);
+      }
+
       /* ---------- 许可证 ---------- */
       .license {
         display: grid;
@@ -1221,7 +1234,7 @@
             </p>
             <p class="hero-sub">
               换句话说：它是<b>豆包网页版</b>的桌面客户端——不装浏览器内核、不占常驻内存，
-              8 MB 的<b>轻量 AI 助手</b>，在 Windows 和 macOS 上都能用。
+              10.5 MB 的<b>轻量 AI 助手</b>，在 Windows 和 macOS 上都能用。
             </p>
             <div class="actions">
               <a class="btn btn-primary" href="#download">
@@ -1240,7 +1253,7 @@
               <span class="badge">Windows 10 / 11</span>
               <span class="badge">macOS（通用）</span>
               <span class="badge">本地 SQLite</span>
-              <span class="badge">非商业许可</span>
+              <span class="badge">MIT 开源许可</span>
             </div>
           </div>
 
@@ -1334,7 +1347,7 @@
                 </svg>
                 翻译页
               </h3>
-              <p>中英双向自动判断（外文→中文、中文→英文），能贴图。用的是你配的对话模型，模型配置和聊天室各一套。</p>
+              <p>中英双向自动判断，能贴图，支持领域与备选译法、说明；单词级翻译带英文 IPA 音标，复制只取主译文。用的是你配的对话模型，配置和聊天室各一套。</p>
             </article>
 
             <article class="card reveal">
@@ -1355,6 +1368,61 @@
                 生成中可插话
               </h3>
               <p>回复没写完时也能发消息，插在下一段正文之前，不会打断当前输出。</p>
+            </article>
+
+            <article class="card reveal">
+              <h3>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                  <path d="M12 3a9 9 0 1 0 0 18" />
+                  <path d="M12 7v5l3 2" />
+                </svg>
+                个人长期记忆
+              </h3>
+              <p>跨会话记住你的偏好、约定和长期信息，最多 50 条。模型自己决定何时记、改、删；设置页可以手动维护，敏感内容写入前会先问你。</p>
+            </article>
+
+            <article class="card reveal">
+              <h3>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                  <rect x="3" y="4" width="18" height="12" rx="2" />
+                  <path d="M8 20h8M12 16v4" />
+                </svg>
+                豆包云电脑模式
+              </h3>
+              <p>模型菜单切到「豆包 · 云电脑」，可直接看云端产物卡片与折叠的执行过程，并显示账号可用额度；会话历史和本地工具历史互相隔离。</p>
+            </article>
+
+            <article class="card reveal">
+              <h3>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                  <path d="M4 20h4l10-10a2.5 2.5 0 0 0-3.5-3.5L4.5 16.5 4 20Z" />
+                  <path d="M13 7l4 4" />
+                </svg>
+                消息编辑与多版本
+              </h3>
+              <p>发过的用户消息随时可改，改完能通过 <code>‹ 1/3 ›</code> 在各版本间切换，每个版本保留自己的回答；编辑框也支持粘贴和上传附件。</p>
+            </article>
+
+            <article class="card reveal">
+              <h3>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                  <path d="M5 5h14v10H5z" />
+                  <path d="M9 19h6M12 15v4" />
+                </svg>
+                划词翻译与公式复制
+              </h3>
+              <p>任意程序选中文字后双击 Ctrl（150ms 间隔）自动填入翻译页并翻译；回答里复制的数学公式自动还原成 <code>$...$</code> / <code>$$...$$</code> LaTeX 源码。</p>
+            </article>
+
+            <article class="card reveal">
+              <h3>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                  <path d="M4 6h16M4 12h16M4 18h10" />
+                  <path d="M18 16v6M15 19h6" />
+                </svg>
+                输入框自动增高
+              </h3>
+              <p>输入框随内容自动长高（上限 260px / 45vh），也可以直接拖动上边框调整高度，双击恢复默认；Esc 收起窗口不会清掉草稿。</p>
             </article>
 
             <article class="card reveal">
@@ -1395,20 +1463,20 @@
 
           <div class="stat-grid">
             <div class="stat reveal">
-              <b>8.1 MB</b>
+              <b>10.5 MB</b>
               <span>Windows 安装包（NSIS）</span>
             </div>
             <div class="stat reveal">
-              <b>16 MB</b>
-              <span>免安装单文件 exe</span>
+              <b>14.2 MB</b>
+              <span>Windows 便携版 zip</span>
             </div>
             <div class="stat reveal">
               <b>0</b>
               <span>前端框架、运行时 npm 依赖</span>
             </div>
             <div class="stat reveal">
-              <b>1.8 万行</b>
-              <span>全部源码，63 个文件</span>
+              <b>4.1 万行</b>
+              <span>全部源码，103 个文件</span>
             </div>
           </div>
 
@@ -1588,6 +1656,7 @@
                 <li><code>list_tools</code><span>它自己能看到哪些工具</span></li>
                 <li><code>web_search</code><span>联网搜索，多引擎聚合，无需 API Key</span></li>
                 <li><code>web_fetch</code><span>抓网页正文，只放行公网地址</span></li>
+                <li><code>memory_list</code><span>查看个人长期记忆</span></li>
               </ul>
             </div>
 
@@ -1600,6 +1669,7 @@
                 <li><code>delete_files</code><span>删除文件或目录，不可恢复</span></li>
                 <li><code>run_command</code><span>执行 PowerShell，30 秒超时</span></li>
                 <li><code>run_shell</code><span>执行 cmd，30 秒超时</span></li>
+                <li><code>memory_save / update / delete</code><span>维护个人长期记忆；疑似敏感信息时额外确认</span></li>
               </ul>
             </div>
           </div>
@@ -1669,6 +1739,10 @@
               <img src="https://cdn.jsdelivr.net/gh/WeeZHnMin/nibchat@master/docs/screenshots/dark.png" alt="深色主题" loading="lazy" />
               <span>深色主题</span>
             </figure>
+            <figure class="shot reveal" data-src="https://cdn.jsdelivr.net/gh/WeeZHnMin/nibchat@master/docs/screenshots/settings-memory.png" style="margin: 0">
+              <img src="https://cdn.jsdelivr.net/gh/WeeZHnMin/nibchat@master/docs/screenshots/settings-memory.png" alt="个人长期记忆设置" loading="lazy" />
+              <span>个人记忆</span>
+            </figure>
           </div>
         </div>
       </section>
@@ -1702,22 +1776,28 @@ pnpm tauri build</pre>
         <div class="wrap">
           <div class="section-head reveal">
             <h2>下载</h2>
-            <p>发布包由 GitHub Actions 自动构建，全部为未签名构建。</p>
+            <p>
+              发布包由 GitHub Actions 自动构建，全部为未签名构建。
+              <span id="latest-version"></span>
+            </p>
           </div>
           <div class="download">
-            <a class="dl reveal" href="https://github.com/WeeZHnMin/nibchat/releases" target="_blank" rel="noreferrer">
+            <a class="dl reveal" data-download="setup" href="https://github.com/WeeZHnMin/nibchat/releases/latest/download/NibChat_windows_x64_setup.exe" target="_blank" rel="noreferrer">
               <strong>Windows · 安装版</strong>
-              <span>setup.exe，建快捷方式、可卸载</span>
+              <span data-size>setup.exe，建快捷方式、可卸载</span>
             </a>
-            <a class="dl reveal" href="https://github.com/WeeZHnMin/nibchat/releases" target="_blank" rel="noreferrer">
+            <a class="dl reveal" data-download="portable" href="https://github.com/WeeZHnMin/nibchat/releases/latest/download/NibChat_windows_x64_portable.zip" target="_blank" rel="noreferrer">
               <strong>Windows · 便携版</strong>
-              <span>解压即用，不写注册表</span>
+              <span data-size>解压即用，不写注册表</span>
             </a>
-            <a class="dl reveal" href="https://github.com/WeeZHnMin/nibchat/releases" target="_blank" rel="noreferrer">
+            <a class="dl reveal" data-download="dmg" href="https://github.com/WeeZHnMin/nibchat/releases/latest/download/NibChat_universal.dmg" target="_blank" rel="noreferrer">
               <strong>macOS · 通用 dmg</strong>
-              <span>Apple Silicon 与 Intel 通用</span>
+              <span data-size>Apple Silicon 与 Intel 通用</span>
             </a>
           </div>
+          <p class="download-extra" id="download-extra" hidden>
+            <a id="download-msi" href="https://github.com/WeeZHnMin/nibchat/releases/latest/download/NibChat_windows_x64.msi" target="_blank" rel="noreferrer"></a>
+          </p>
           <p style="color: var(--muted); font-size: 13px; margin-top: 18px">
             首次运行可能提示「未知发布者」：Windows 点「更多信息 → 仍要运行」，macOS 右键 →「打开」。
           </p>
@@ -1770,7 +1850,7 @@ pnpm tauri build</pre>
               <p>
                 NibChat 是第三方客户端，不是字节跳动官方产品。它不复制豆包的网页界面，
                 而是直接连接豆包网页版的服务：你在 NibChat 里扫码登录同一个账号，
-                对话仍然走豆包的网页端，只是界面换成了一个 8 MB 的桌面窗口，
+                对话仍然走豆包的网页端，只是界面换成了一个 10.5 MB 的桌面窗口，
                 并且多了读写本地文件、执行命令这些网页版做不到的能力。
               </p>
             </details>
@@ -1780,7 +1860,7 @@ pnpm tauri build</pre>
               <p>
                 不需要。登录那一步只借系统已有的 Chrome 或 Edge 打开一个窗口（走 CDP，脚本零 npm 依赖），
                 之后每次请求都由 Rust 直接构造并签名、自己解析流式响应，
-                安装包（8 MB）里没有任何浏览器内核。
+                安装包（10.5 MB）里没有任何浏览器内核。
               </p>
             </details>
 
@@ -1802,8 +1882,8 @@ pnpm tauri build</pre>
             <details class="reveal">
               <summary>NibChat 收费吗？</summary>
               <p>
-                个人学习、研究、自用完全免费，采用 PolyForm Noncommercial 1.0.0 许可证。
-                商业用途（包括企业内部商业流程、付费产品或服务）需要单独授权。
+                NibChat 是免费开源的，采用 MIT License：个人使用、修改、分发、商用都可以，
+                保留版权声明与许可声明即可。
               </p>
             </details>
 
@@ -1815,6 +1895,23 @@ pnpm tauri build</pre>
                 对话内容会发送给所选模型服务商（豆包或你配置的 OpenAI 兼容接口），这是使用云端模型的必要前提。
               </p>
             </details>
+
+            <details class="reveal">
+              <summary>「个人长期记忆」是什么？会替我记住什么？</summary>
+              <p>
+                跨会话共享的一组用户偏好、约定和长期信息（最多 50 条），存在本机，每次对话都会作为参考提供给模型。
+                模型判断值得记时直接写入并在回答里告知你；设置页「个人记忆」可以手动增删改。
+                密码、密钥、证件号等敏感内容不会自动保存；疑似敏感信息的写入会先弹窗确认。
+              </p>
+            </details>
+
+            <details class="reveal">
+              <summary>「豆包云电脑」模式和普通对话有什么区别？</summary>
+              <p>
+                云电脑模式在模型菜单里选「豆包 · 云电脑」进入，模型在豆包云端环境工作，会展示云端产物卡片与折叠的执行过程，
+                并显示账号可用额度；云电脑会话的历史与本地工具历史互相隔离。目前只支持文字消息。
+              </p>
+            </details>
           </div>
         </div>
       </section>
@@ -1824,10 +1921,9 @@ pnpm tauri build</pre>
         <div class="wrap">
           <div class="license reveal">
             <div>
-              <h2 style="margin: 0; font-size: 21px">PolyForm Noncommercial 1.0.0</h2>
+              <h2 style="margin: 0; font-size: 21px">MIT License</h2>
               <p>
-                个人学习、研究、自用都可以，修改和分发也没问题。<b style="color: #d8bd8a">商业用途需要单独授权</b>，
-                包括内部商业流程、付费产品或服务。
+                个人使用、修改、分发、商用都可以，保留版权声明与许可声明即可。
               </p>
             </div>
             <a class="btn btn-ghost" href="https://github.com/WeeZHnMin/nibchat/blob/master/LICENSE" target="_blank" rel="noreferrer">
@@ -1914,6 +2010,49 @@ pnpm tauri build</pre>
         }
         setTimeout(() => (copyBtn.textContent = "复制"), 1600);
       });
+
+      // 下载链接直接指向 releases/latest/download/<固定文件名>，无需 API、不限流。
+      // 这里只是顺便用 GitHub API 补充文件大小和当前版本号；拿不到就静默跳过。
+      const REPO = "WeeZHnMin/nibchat";
+      function formatSize(bytes) {
+        if (!bytes) return "";
+        const mb = bytes / 1024 / 1024;
+        return mb >= 1 ? `${mb.toFixed(1)} MB` : `${Math.round(bytes / 1024)} KB`;
+      }
+      async function decorateLatestDownloads() {
+        const response = await fetch(
+          `https://api.github.com/repos/${REPO}/releases/latest`,
+          { headers: { Accept: "application/vnd.github+json" } },
+        );
+        if (!response.ok) throw new Error(`GitHub API ${response.status}`);
+        const release = await response.json();
+        const tag = release.tag_name || "";
+        const assets = Array.isArray(release.assets) ? release.assets : [];
+        const pick = (test) => assets.find((asset) => test(asset.name));
+        const sizeOf = (test) => formatSize(pick(test)?.size);
+        const assign = (key, test) => {
+          const hint = document.querySelector(`[data-download="${key}"] [data-size]`);
+          if (!hint) return;
+          const size = sizeOf(test);
+          if (size) {
+            const base = hint.dataset.base || hint.textContent.split(" · ")[0];
+            hint.dataset.base = base;
+            hint.textContent = `${base} · ${size}`;
+          }
+        };
+        assign("setup", (name) => /_x64-setup\.exe$/i.test(name));
+        assign("portable", (name) => /_windows_x64_portable\.zip$/i.test(name));
+        assign("dmg", (name) => /_universal\.dmg$/i.test(name));
+        const msiLink = document.getElementById("download-msi");
+        const msi = pick((name) => /_x64_en-US\.msi$/i.test(name));
+        if (msiLink && msi) {
+          const size = formatSize(msi.size);
+          msiLink.textContent = `MSI 安装包${size ? `（${size}）` : ""}，适合批量部署`;
+        }
+        const badge = document.getElementById("latest-version");
+        if (badge && tag) badge.textContent = `当前最新：${tag}`;
+      }
+      decorateLatestDownloads().catch(() => {});
     </script>
   </body>
 </html>
