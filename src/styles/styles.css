@@ -1032,6 +1032,32 @@ button {
   margin-left: auto;
 }
 
+.account-title-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.account-inline-edit {
+  padding: 0;
+  border: 0;
+  color: #9a9a9a;
+  background: transparent;
+  font-size: 10px;
+  line-height: 1.4;
+  cursor: pointer;
+  transition: color 140ms ease;
+}
+
+.account-inline-edit:hover {
+  color: #222;
+  text-decoration: underline;
+}
+
+.account-inline-edit[hidden] {
+  display: none;
+}
+
 .path-hint {
   margin: 12px 0 0;
   overflow: hidden;
@@ -2303,6 +2329,8 @@ body.is-resizing-composer {
   .account-tab.is-active { border-color: #f1f1f1; color: #191919; background: #f1f1f1; }
   #account-change-form, #account-change-username-form { border-top-color: #2a2b2b; }
   .account-link { color: #888; }
+  .account-inline-edit { color: #8a8a8a; }
+  .account-inline-edit:hover { color: #eee; }
   .account-remember { color: #888; }
   .account-remember:hover { color: #eee; }
   .account-remember input { accent-color: #f1f1f1; }

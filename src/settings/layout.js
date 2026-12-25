@@ -51,7 +51,10 @@ export function settingsViewHtml() {
         <div class="settings-card settings-card--padded" id="account-card">
           <div class="setting-row">
             <div class="setting-copy">
-              <strong id="account-status-title">尚未登录</strong>
+              <div class="account-title-row">
+                <strong id="account-status-title">尚未登录</strong>
+                <button class="account-inline-edit" id="account-change-username-toggle" type="button" hidden>修改用户名</button>
+              </div>
               <span id="account-status-hint">登录后可在对话里使用官方知识库</span>
             </div>
             <span class="setting-status setting-status--off" id="account-status-badge">未登录</span>
@@ -63,7 +66,6 @@ export function settingsViewHtml() {
                 <span class="button-label">刷新状态</span>
                 <span class="button-spinner" aria-hidden="true"></span>
               </button>
-              <button class="plain-button" id="account-change-username-toggle" type="button">修改用户名</button>
               <button class="plain-button" id="account-change-toggle" type="button">修改密码</button>
               <button class="plain-button" id="account-logout" type="button">退出登录</button>
             </div>

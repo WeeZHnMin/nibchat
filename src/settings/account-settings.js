@@ -325,6 +325,7 @@ export function initAccountSettings() {
     const logged = Boolean(state?.loggedIn);
     loggedIn.hidden = !logged;
     loggedOut.hidden = logged;
+    usernameToggle.hidden = !logged;
     if (!logged) {
       changeForm.hidden = true;
       usernameForm.hidden = true;
@@ -334,8 +335,7 @@ export function initAccountSettings() {
       hint.textContent = state.email || "NibChat 官方账号";
       badge.textContent = "已登录";
       badge.className = "setting-status setting-status--on";
-      const expires = state.expiresAt ? ` · 有效期至 ${state.expiresAt}` : "";
-      userLine.textContent = `${state.username || ""}${state.email ? `（${state.email}）` : ""}${expires}`;
+      userLine.textContent = `${state.username || ""}${state.email ? `（${state.email}）` : ""}`;
     } else {
       title.textContent = "尚未登录";
       hint.textContent = "登录后可在对话里使用官方知识库（RAG）存储与查询";
