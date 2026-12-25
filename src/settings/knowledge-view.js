@@ -3,7 +3,22 @@ import { invoke } from "@tauri-apps/api/core";
 import { icon } from "../app/icons";
 import { formatFileSize } from "../ui/format";
 
-const PAGE_SIZE = 50;
+const PAGE_SIZE = 20;
+const SKIP_CONFIRM_KEY = "nibchat.kb.skipDeleteConfirm";
+
+function loadSkipConfirm() {
+  try {
+    return localStorage.getItem(SKIP_CONFIRM_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function saveSkipConfirm(value) {
+  try {
+    localStorage.setItem(SKIP_CONFIRM_KEY, value ? "1" : "0");
+  } catch {}
+}
 
 function formatBytes(value) {
   const number = Number(value) || 0;
@@ -47,12 +62,22 @@ export class KnowledgeView extends PanelView {
   #newButton;
   #detail;
   #editor;
+  #pager;
+  #selectAll;
+  #selectedCount;
+  #deleteSelected;
+  #clearSelection;
+  #skipConfirm;
 
   #documents = [];
+  #selected = new Set();
   #query = "";
   #busy = false;
   #jobsOpen = false;
-  #showAll = false;
+  #page = 1;
+  #skipDeleteConfirm = loadSkipConfirm();
+  #modal = null;
+  #modalFinish = null;
 
   constructor(options) {
     super(options);
@@ -71,6 +96,12 @@ export class KnowledgeView extends PanelView {
     this.#newButton = el.querySelector("#kb-new");
     this.#detail = el.querySelector("#kb-detail");
     this.#editor = el.querySelector("#kb-editor");
+    this.#pager = el.querySelector("#kb-pager");
+    this.#selectAll = el.querySelector("#kb-select-all");
+    this.#selectedCount = el.querySelector("#kb-selected-count");
+    this.#deleteSelected = el.querySelector("#kb-delete-selected");
+    this.#clearSelection = el.querySelector("#kb-clear-selection");
+    this.#skipConfirm = el.querySelector("#kb-skip-confirm");
 
     el.querySelector("#kb-back").addEventListener("click", () => this.manager.close(this));
     el.querySelector("#kb-refresh").addEventListener("click", () => void this.refresh());
@@ -78,9 +109,16 @@ export class KnowledgeView extends PanelView {
     el.querySelector("#kb-upload-button").addEventListener("click", () => this.#uploadInput.click());
     this.#uploadInput.addEventListener("change", () => void this.#handleUpload());
     this.#jobsToggle.addEventListener("click", () => void this.#toggleJobs());
+    this.#selectAll.addEventListener("change", () => this.#toggleSelectAll());
+    this.#deleteSelected.addEventListener("click", () => void this.#removeSelected());
+    this.#clearSelection.addEventListener("click", () => this.#clearSelectionState());
+    this.#skipConfirm.addEventListener("change", () => {
+      this.#skipDeleteConfirm = this.#skipConfirm.checked;
+      saveSkipConfirm(this.#skipDeleteConfirm);
+    });
     this.#searchEl.addEventListener("input", () => {
       this.#query = this.#searchEl.value.trim();
-      this.#showAll = false;
+      this.#page = 1;
       this.#renderDocuments();
     });
     this.#searchEl.addEventListener("keydown", (event) => {
@@ -89,6 +127,7 @@ export class KnowledgeView extends PanelView {
       event.stopPropagation();
       this.#searchEl.value = "";
       this.#query = "";
+      this.#page = 1;
       this.#renderDocuments();
     });
   }
@@ -115,6 +154,7 @@ export class KnowledgeView extends PanelView {
       if (button.id === "kb-jobs-toggle") continue;
       button.disabled = value;
     }
+    this.#syncSelectionUi();
   }
 
   async refresh() {
@@ -127,11 +167,17 @@ export class KnowledgeView extends PanelView {
         invoke("rag_stats"),
       ]);
       this.#documents = documents ?? [];
+      const ids = new Set(this.#documents.map((doc) => doc.id));
+      for (const id of [...this.#selected]) {
+        if (!ids.has(id)) this.#selected.delete(id);
+      }
       this.#renderStats(stats);
       this.#renderDocuments();
+      this.#syncSelectionUi();
     } catch (error) {
       this.#documents = [];
       this.#renderDocuments();
+      this.#syncSelectionUi();
       this.#setError(String(error));
     } finally {
       this.#setBusy(false);
@@ -177,30 +223,123 @@ export class KnowledgeView extends PanelView {
       this.#emptyEl.textContent = total
         ? "没有匹配的文档"
         : "知识库还是空的。可以新建文档、上传文件，或让 Agent 用 rag_create_document 写入。";
+      this.#renderPager(0, 0);
+      this.#syncSelectionUi();
       return;
     }
     this.#emptyEl.hidden = true;
-    const shown = this.#showAll ? filtered : filtered.slice(0, PAGE_SIZE);
+    const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+    if (this.#page > pages) this.#page = pages;
+    if (this.#page < 1) this.#page = 1;
+    const start = (this.#page - 1) * PAGE_SIZE;
+    const shown = filtered.slice(start, start + PAGE_SIZE);
     for (const doc of shown) {
       this.#listEl.append(this.#buildRow(doc));
     }
-    if (filtered.length > shown.length) {
-      const more = document.createElement("button");
-      more.type = "button";
-      more.className = "kb-more";
-      more.textContent = `展开全部（还有 ${filtered.length - shown.length} 篇）`;
-      more.addEventListener("click", () => {
-        this.#showAll = true;
-        this.#renderDocuments();
-      });
-      this.#listEl.append(more);
+    this.#renderPager(this.#page, pages, filtered.length);
+    this.#syncSelectionUi();
+  }
+
+  #renderPager(page, pages, total = 0) {
+    const box = this.#pager;
+    if (!box) return;
+    box.replaceChildren();
+    if (pages <= 1) {
+      box.hidden = true;
+      return;
     }
+    box.hidden = false;
+
+    const info = document.createElement("span");
+    info.className = "kb-pager-info";
+    info.textContent = `第 ${page} / ${pages} 页 · 共 ${total} 篇`;
+
+    const prev = document.createElement("button");
+    prev.type = "button";
+    prev.className = "plain-button";
+    prev.textContent = "上一页";
+    prev.disabled = page <= 1;
+    prev.addEventListener("click", () => {
+      if (this.#page <= 1) return;
+      this.#page -= 1;
+      this.#renderDocuments();
+      this.#listEl.scrollIntoView({ block: "nearest" });
+    });
+
+    const next = document.createElement("button");
+    next.type = "button";
+    next.className = "plain-button";
+    next.textContent = "下一页";
+    next.disabled = page >= pages;
+    next.addEventListener("click", () => {
+      if (this.#page >= pages) return;
+      this.#page += 1;
+      this.#renderDocuments();
+      this.#listEl.scrollIntoView({ block: "nearest" });
+    });
+
+    box.append(prev, info, next);
+  }
+
+  #syncSelectionUi() {
+    const visible = this.#visibleDocuments();
+    const visibleIds = visible.map((doc) => doc.id);
+    const selectedVisible = visibleIds.filter((id) => this.#selected.has(id)).length;
+    if (this.#selectAll) {
+      this.#selectAll.checked = visibleIds.length > 0 && selectedVisible === visibleIds.length;
+      this.#selectAll.indeterminate = selectedVisible > 0 && selectedVisible < visibleIds.length;
+      this.#selectAll.disabled = visibleIds.length === 0 || this.#busy;
+    }
+    if (this.#selectedCount) {
+      this.#selectedCount.textContent = `已选 ${this.#selected.size} 篇`;
+    }
+    if (this.#deleteSelected) {
+      this.#deleteSelected.disabled = this.#selected.size === 0 || this.#busy;
+    }
+    if (this.#clearSelection) {
+      this.#clearSelection.hidden = this.#selected.size === 0;
+    }
+    if (this.#skipConfirm) {
+      this.#skipConfirm.checked = this.#skipDeleteConfirm;
+    }
+    for (const row of this.#listEl.querySelectorAll(".kb-row")) {
+      const id = Number(row.dataset.id);
+      const box = row.querySelector(".kb-check");
+      if (box) box.checked = this.#selected.has(id);
+      row.classList.toggle("is-selected", this.#selected.has(id));
+    }
+  }
+
+  #toggleSelectAll() {
+    const ids = this.#visibleDocuments().map((doc) => doc.id);
+    if (this.#selectAll.checked) {
+      for (const id of ids) this.#selected.add(id);
+    } else {
+      for (const id of ids) this.#selected.delete(id);
+    }
+    this.#syncSelectionUi();
+  }
+
+  #clearSelectionState() {
+    this.#selected.clear();
+    this.#syncSelectionUi();
   }
 
   #buildRow(doc) {
     const row = document.createElement("div");
     row.className = "kb-row";
     row.dataset.id = String(doc.id);
+
+    const check = document.createElement("input");
+    check.type = "checkbox";
+    check.className = "kb-check";
+    check.checked = this.#selected.has(doc.id);
+    check.setAttribute("aria-label", `选择 ${doc.title || `文档 ${doc.id}`}`);
+    check.addEventListener("change", () => {
+      if (check.checked) this.#selected.add(doc.id);
+      else this.#selected.delete(doc.id);
+      this.#syncSelectionUi();
+    });
 
     const copy = document.createElement("div");
     copy.className = "kb-row-copy";
@@ -232,7 +371,7 @@ export class KnowledgeView extends PanelView {
     remove.addEventListener("click", () => void this.#remove(doc));
 
     actions.append(view, edit, remove);
-    row.append(copy, actions);
+    row.append(check, copy, actions);
     return row;
   }
 
@@ -242,6 +381,10 @@ export class KnowledgeView extends PanelView {
   }
 
   handleEscape() {
+    if (this.#modal) {
+      this.#modalFinish?.({ ok: false, skip: false });
+      return true;
+    }
     if (!this.#detail.hidden) {
       this.#closeDetail();
       return true;
@@ -493,14 +636,86 @@ export class KnowledgeView extends PanelView {
     titleInput.focus();
   }
 
+  #confirm({ title, message, withSkip = false }) {
+    return new Promise((resolve) => {
+      const backdrop = document.createElement("div");
+      backdrop.className = "kb-modal-backdrop";
+      const card = document.createElement("div");
+      card.className = "kb-modal-card";
+      card.setAttribute("role", "dialog");
+      card.setAttribute("aria-modal", "true");
+      card.setAttribute("aria-label", title);
+
+      const heading = document.createElement("strong");
+      heading.textContent = title;
+      const body = document.createElement("p");
+      body.textContent = message;
+      card.append(heading, body);
+
+      let skipBox = null;
+      if (withSkip) {
+        const label = document.createElement("label");
+        label.className = "kb-check-label kb-modal-skip";
+        skipBox = document.createElement("input");
+        skipBox.type = "checkbox";
+        skipBox.checked = this.#skipDeleteConfirm;
+        label.append(skipBox, document.createTextNode("以后单条删除不再确认"));
+        card.append(label);
+      }
+
+      const actions = document.createElement("div");
+      actions.className = "kb-modal-actions";
+      const cancel = document.createElement("button");
+      cancel.type = "button";
+      cancel.className = "plain-button";
+      cancel.textContent = "取消";
+      const confirm = document.createElement("button");
+      confirm.type = "button";
+      confirm.className = "primary-button kb-modal-danger";
+      confirm.textContent = "删除";
+      actions.append(cancel, confirm);
+      card.append(actions);
+      backdrop.append(card);
+      document.body.append(backdrop);
+
+      const finish = (value) => {
+        if (this.#modal !== backdrop) return;
+        backdrop.remove();
+        this.#modal = null;
+        this.#modalFinish = null;
+        resolve(value);
+      };
+      this.#modal = backdrop;
+      this.#modalFinish = finish;
+      cancel.addEventListener("click", () => finish({ ok: false, skip: false }));
+      confirm.addEventListener("click", () =>
+        finish({ ok: true, skip: Boolean(skipBox?.checked) }),
+      );
+      backdrop.addEventListener("click", (event) => {
+        if (event.target === backdrop) finish({ ok: false, skip: false });
+      });
+      cancel.focus();
+    });
+  }
+
   async #remove(doc) {
     const label = doc.title || `文档 ${doc.id}`;
-    const ok = window.confirm(
-      `确定删除知识库文档「${label}」吗？\n\n它和全部分块会一起删除，不可恢复。`,
-    );
-    if (!ok) return;
+    if (!this.#skipDeleteConfirm) {
+      const result = await this.#confirm({
+        title: "删除知识库文档？",
+        message: `「${label}」和全部分块会一起删除，不可恢复。`,
+        withSkip: true,
+      });
+      if (!result.ok) return;
+      if (result.skip) {
+        this.#skipDeleteConfirm = true;
+        saveSkipConfirm(true);
+        this.#syncSelectionUi();
+      }
+    }
     try {
       await invoke("rag_delete_document", { id: doc.id });
+      this.#selected.delete(doc.id);
       this.#setNote(`已删除「${label}」`);
       this.#setError("");
       this.#closeDetail();
@@ -508,6 +723,38 @@ export class KnowledgeView extends PanelView {
     } catch (error) {
       this.#setError(String(error));
     }
+  }
+
+  async #removeSelected() {
+    const ids = [...this.#selected];
+    if (!ids.length || this.#busy) return;
+    const result = await this.#confirm({
+      title: `删除 ${ids.length} 篇文档？`,
+      message: "选中的文档和全部分块会一起删除，不可恢复。",
+    });
+    if (!result.ok) return;
+    this.#setBusy(true);
+    this.#setError("");
+    this.#setNote("");
+    const errors = [];
+    let removed = 0;
+    let index = 0;
+    for (const id of ids) {
+      index += 1;
+      this.#setNote(`正在删除 ${index} / ${ids.length}…`);
+      try {
+        await invoke("rag_delete_document", { id });
+        this.#selected.delete(id);
+        removed += 1;
+      } catch (error) {
+        errors.push(`#${id}：${error}`);
+      }
+    }
+    this.#setBusy(false);
+    if (removed) this.#setNote(`已删除 ${removed} 篇文档`);
+    if (errors.length) this.#setError(errors.join("；"));
+    this.#closeDetail();
+    await this.refresh();
   }
 
   async #handleUpload() {
@@ -622,6 +869,14 @@ export function knowledgeViewHtml() {
           <button class="plain-button" id="kb-jobs-toggle" type="button" aria-expanded="false">任务记录</button>
         </div>
 
+        <div class="kb-selection">
+          <label class="kb-check-label"><input type="checkbox" id="kb-select-all" /> 全选</label>
+          <span class="kb-selected-count" id="kb-selected-count">已选 0 篇</span>
+          <button class="plain-button kb-danger" id="kb-delete-selected" type="button" disabled>删除选中</button>
+          <button class="plain-button" id="kb-clear-selection" type="button" hidden>取消选择</button>
+          <label class="kb-check-label kb-skip-confirm" title="勾选后，单条删除直接执行，不再弹确认"><input type="checkbox" id="kb-skip-confirm" /> 单条删除不再确认</label>
+        </div>
+
         <p class="settings-error" id="kb-error" role="status" hidden></p>
         <p class="settings-note" id="kb-note" role="status" hidden></p>
 
@@ -629,6 +884,7 @@ export function knowledgeViewHtml() {
         <div class="kb-detail" id="kb-detail" hidden></div>
 
         <div class="kb-list" id="kb-list" role="list"></div>
+        <div class="kb-pager" id="kb-pager" hidden></div>
         <p class="history-hint" id="kb-empty" hidden></p>
         <div class="kb-jobs" id="kb-jobs" hidden></div>
       </div>

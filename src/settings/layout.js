@@ -107,7 +107,10 @@ export function settingsViewHtml() {
             <div id="account-login-form" class="account-form">
               <div class="setting-field">
                 <label for="account-login-email">邮箱</label>
-                <input id="account-login-email" type="email" spellcheck="false" autocomplete="username" placeholder="注册邮箱" />
+                <div class="key-row account-email-row">
+                  <input id="account-login-email" type="email" spellcheck="false" autocomplete="username" placeholder="注册邮箱" />
+                  <button class="plain-button" id="account-switch" type="button" hidden aria-haspopup="menu" aria-expanded="false">已保存账号</button>
+                </div>
               </div>
               <div class="setting-field">
                 <label for="account-login-password">密码</label>

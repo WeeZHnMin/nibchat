@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { showContextMenu } from "../ui/context-menu";
 
 export function initAccountSettings({ onOpenKnowledge } = {}) {
   const title = document.querySelector("#account-status-title");
@@ -30,6 +31,7 @@ export function initAccountSettings({ onOpenKnowledge } = {}) {
   const loginPassword = document.querySelector("#account-login-password");
   const loginSubmit = document.querySelector("#account-login-submit");
   const rememberCheckbox = document.querySelector("#account-remember-password");
+  const switchButton = document.querySelector("#account-switch");
   const forgotButton = document.querySelector("#account-forgot");
   const registerUsername = document.querySelector("#account-register-username");
   const registerEmail = document.querySelector("#account-register-email");
@@ -50,6 +52,7 @@ export function initAccountSettings({ onOpenKnowledge } = {}) {
   let busy = false;
   let mode = "login";
   let collapsed = false;
+  let savedAccounts = [];
 
   const fieldErrors = new Map();
 
@@ -348,15 +351,76 @@ export function initAccountSettings({ onOpenKnowledge } = {}) {
     if (state?.problem) setError(state.problem);
   }
 
-  async function syncRemembered() {
+  function savedFor(email) {
+    const key = email.trim().toLowerCase();
+    return savedAccounts.find((item) => item.email.toLowerCase() === key) ?? null;
+  }
+
+  function renderSwitcher() {
+    if (!switchButton) return;
+    switchButton.hidden = savedAccounts.length === 0;
+  }
+
+  async function refreshSaved() {
     try {
-      const saved = await invoke("get_remembered_login");
-      const active = Boolean(saved?.remember && saved?.password);
-      if (!active) return;
-      if (!loginEmail.value.trim()) loginEmail.value = saved.username || saved.email || "";
-      if (!loginPassword.value) loginPassword.value = saved.password || "";
+      savedAccounts = (await invoke("get_remembered_accounts")) ?? [];
+    } catch {
+      savedAccounts = [];
+    }
+    renderSwitcher();
+  }
+
+  function fillSaved(entry) {
+    if (!entry) return;
+    loginEmail.value = entry.email;
+    loginPassword.value = entry.remember ? entry.password || "" : "";
+    rememberCheckbox.checked = Boolean(entry.remember && entry.password);
+    clearFieldErrors();
+    setError("");
+  }
+
+  async function syncRemembered() {
+    await refreshSaved();
+    if (savedAccounts.length === 0) return;
+    const current = savedFor(loginEmail.value) ?? savedAccounts[savedAccounts.length - 1];
+    if (!current) return;
+    if (!loginEmail.value.trim()) fillSaved(current);
+    else if (!loginPassword.value && current.remember && current.password) {
+      loginPassword.value = current.password;
       rememberCheckbox.checked = true;
-    } catch {}
+    }
+  }
+
+  function openSwitcher() {
+    if (!switchButton || savedAccounts.length === 0) return;
+    const rect = switchButton.getBoundingClientRect();
+    const current = loginEmail.value.trim().toLowerCase();
+    const items = savedAccounts
+      .slice()
+      .reverse()
+      .map((entry) => ({
+        label: entry.remember && entry.password ? `${entry.email}（已保存密码）` : entry.email,
+        checked: entry.email.toLowerCase() === current,
+        action: () => fillSaved(entry),
+        onRemove: () => void forgetSaved(entry),
+        removeLabel: `移除 ${entry.email}`,
+        removeTitle: "从已保存账号中移除",
+      }));
+    switchButton.setAttribute("aria-expanded", "true");
+    showContextMenu(rect.left, rect.bottom + 4, items, { placement: "below" });
+  }
+
+  async function forgetSaved(entry) {
+    try {
+      savedAccounts = (await invoke("forget_account", { email: entry.email })) ?? [];
+    } catch (error) {
+      setError(String(error));
+    }
+    renderSwitcher();
+    if (entry.email.toLowerCase() === loginEmail.value.trim().toLowerCase()) {
+      loginPassword.value = "";
+      rememberCheckbox.checked = false;
+    }
   }
 
   function minutesOf(result) {
@@ -365,12 +429,13 @@ export function initAccountSettings({ onOpenKnowledge } = {}) {
 
   async function autoLogin() {
     try {
-      const saved = await invoke("get_remembered_login");
-      const account = saved?.username || saved?.email || "";
-      if (!saved?.remember || !saved?.password || !account) return null;
+      const typed = loginEmail.value.trim();
+      const entry = savedFor(typed) ?? (await invoke("get_remembered_login"));
+      const account = entry?.email || "";
+      if (!entry?.remember || !entry?.password || !account) return null;
       const state = await invoke("account_login", {
         username: account,
-        password: saved.password,
+        password: entry.password,
       });
       render(state);
       return state;
@@ -383,10 +448,7 @@ export function initAccountSettings({ onOpenKnowledge } = {}) {
     try {
       const state = await invoke("get_account_state");
       render(state);
-      if (!state?.loggedIn) {
-        const next = await autoLogin();
-        if (next?.loggedIn) setNote("已用记住的账号自动登录");
-      }
+      if (!state?.loggedIn) await syncRemembered();
     } catch (reason) {
       setError(String(reason));
     }
@@ -438,11 +500,11 @@ export function initAccountSettings({ onOpenKnowledge } = {}) {
         password,
       });
       if (rememberCheckbox.checked) {
-        await invoke("save_remembered_login", { username: email, password }).catch(() => {});
+        await invoke("remember_account", { email, password }).catch(() => {});
       } else {
-        await invoke("clear_remembered_login").catch(() => {});
+        await invoke("record_account", { email }).catch(() => {});
       }
-      await syncRemembered();
+      await refreshSaved();
       render(state);
       loginPassword.value = "";
       setNote("登录成功，登录态已保存到本机");
@@ -603,6 +665,7 @@ export function initAccountSettings({ onOpenKnowledge } = {}) {
     try {
       const state = await invoke("account_logout");
       render(state);
+      await syncRemembered();
       setNote("已退出登录");
     } catch (reason) {
       setError(String(reason));
@@ -664,9 +727,23 @@ export function initAccountSettings({ onOpenKnowledge } = {}) {
   });
   changeSubmit.addEventListener("click", () => void changePassword());
   rememberCheckbox?.addEventListener("change", async () => {
-    if (!rememberCheckbox.checked) {
-      await invoke("clear_remembered_login").catch(() => {});
+    const email = loginEmail.value.trim();
+    const password = loginPassword.value;
+    if (!email) return;
+    if (rememberCheckbox.checked) {
+      if (!password) {
+        rememberCheckbox.checked = false;
+        return;
+      }
+      savedAccounts = (await invoke("remember_account", { email, password }).catch(() => savedAccounts)) ?? savedAccounts;
+    } else {
+      await invoke("record_account", { email }).catch(() => {});
     }
+    renderSwitcher();
+  });
+  switchButton?.addEventListener("click", (event) => {
+    event.stopPropagation();
+    openSwitcher();
   });
   refreshButton.addEventListener("click", () => void refresh());
   logoutButton.addEventListener("click", () => void logout());

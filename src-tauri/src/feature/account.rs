@@ -43,10 +43,30 @@ pub struct AccountState {
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
-pub struct RememberedLogin {
-    pub username: String,
+pub struct RememberedAccount {
+    pub email: String,
     pub password: String,
+    #[serde(default)]
     pub remember: bool,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+struct SavedLogin {
+    email: String,
+    password: String,
+    remember: bool,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+struct SavedAccounts {
+    #[serde(alias = "username")]
+    email: String,
+    password: String,
+    remember: bool,
+    #[serde(default)]
+    accounts: Vec<SavedLogin>,
 }
 
 fn account_path(app: &AppHandle) -> Result<PathBuf, String> {
@@ -57,36 +77,62 @@ fn remembered_path(app: &AppHandle) -> Result<PathBuf, String> {
     crate::app::paths::config_dir(app).map(|dir| dir.join(REMEMBERED_FILE))
 }
 
-fn load_remembered_file(app: &AppHandle) -> Option<RememberedLogin> {
-    remembered_path(app)
+fn read_saved_accounts(app: &AppHandle) -> SavedAccounts {
+    let mut raw = remembered_path(app)
         .ok()
-        .and_then(|path| crate::app::paths::read_json::<RememberedLogin>(&path))
-        .filter(|saved| saved.remember && !saved.password.is_empty())
-}
-
-fn clear_remembered_file(app: &AppHandle) {
-    if let Ok(path) = remembered_path(app) {
-        match std::fs::remove_file(path) {
-            Ok(()) => {}
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(_) => {}
+        .and_then(|path| crate::app::paths::read_json::<SavedAccounts>(&path))
+        .unwrap_or_default();
+    if !raw.email.trim().is_empty() {
+        let login = SavedLogin {
+            email: raw.email.trim().to_string(),
+            password: raw.password.clone(),
+            remember: raw.remember,
+        };
+        let exists = raw
+            .accounts
+            .iter()
+            .any(|item| item.email.eq_ignore_ascii_case(&login.email));
+        if !exists {
+            raw.accounts.push(login);
         }
     }
+    raw.accounts
+        .retain(|item| !item.email.trim().is_empty() && !item.password.is_empty());
+    raw
 }
 
-fn update_remembered_username(app: &AppHandle, old_username: &str, new_username: &str) {
-    let Some(mut saved) = load_remembered_file(app) else {
+fn write_saved_accounts(app: &AppHandle, accounts: &[SavedLogin]) {
+    let Ok(path) = remembered_path(app) else {
         return;
     };
-    if saved.username.eq_ignore_ascii_case(old_username) {
-        saved.username = new_username.to_string();
-        if let Ok(path) = remembered_path(app) {
-            let _ = std::fs::write(
-                path,
-                serde_json::to_vec_pretty(&saved).unwrap_or_default(),
-            );
-        }
+    let Some(last) = accounts.last() else {
+        let _ = std::fs::remove_file(&path);
+        return;
+    };
+    let payload = SavedAccounts {
+        email: last.email.clone(),
+        password: last.password.clone(),
+        remember: last.remember,
+        accounts: accounts.to_vec(),
+    };
+    if let Some(directory) = path.parent() {
+        let _ = std::fs::create_dir_all(directory);
     }
+    if let Ok(bytes) = serde_json::to_vec_pretty(&payload) {
+        let _ = std::fs::write(path, bytes);
+    }
+}
+
+fn public_accounts(app: &AppHandle) -> Vec<RememberedAccount> {
+    read_saved_accounts(app)
+        .accounts
+        .into_iter()
+        .map(|item| RememberedAccount {
+            email: item.email,
+            password: item.password,
+            remember: item.remember,
+        })
+        .collect()
 }
 
 fn default_server() -> String {
@@ -312,34 +358,73 @@ fn decode_auth(stored: &StoredAccount, body: &Value) -> Result<StoredAccount, St
 }
 
 #[tauri::command]
-pub fn get_remembered_login(app: AppHandle) -> RememberedLogin {
-    load_remembered_file(&app).unwrap_or_default()
+pub fn get_remembered_accounts(app: AppHandle) -> Vec<RememberedAccount> {
+    public_accounts(&app)
 }
 
 #[tauri::command]
-pub fn save_remembered_login(
+pub fn record_account(app: AppHandle, email: String) -> Result<Vec<RememberedAccount>, String> {
+    let email = email.trim().to_string();
+    if email.is_empty() {
+        return Err("邮箱不能为空".into());
+    }
+    let mut accounts = read_saved_accounts(&app).accounts;
+    let existing = accounts
+        .iter_mut()
+        .find(|item| item.email.eq_ignore_ascii_case(&email));
+    match existing {
+        Some(item) => {
+            item.email = email;
+            item.remember = false;
+            item.password.clear();
+        }
+        None => accounts.push(SavedLogin {
+            email,
+            password: String::new(),
+            remember: false,
+        }),
+    }
+    write_saved_accounts(&app, &accounts);
+    Ok(public_accounts(&app))
+}
+
+#[tauri::command]
+pub fn remember_account(
     app: AppHandle,
-    username: String,
+    email: String,
     password: String,
-) -> Result<RememberedLogin, String> {
-    let saved = RememberedLogin {
-        username: username.trim().to_string(),
+) -> Result<Vec<RememberedAccount>, String> {
+    let email = email.trim().to_string();
+    if email.is_empty() || password.is_empty() {
+        return Err("账号和密码不能为空".into());
+    }
+    let mut accounts = read_saved_accounts(&app).accounts;
+    accounts.retain(|item| !item.email.eq_ignore_ascii_case(&email));
+    accounts.push(SavedLogin {
+        email,
         password,
         remember: true,
-    };
-    let path = remembered_path(&app)?;
-    if let Some(directory) = path.parent() {
-        std::fs::create_dir_all(directory).map_err(|error| error.to_string())?;
-    }
-    let bytes = serde_json::to_vec_pretty(&saved).map_err(|error| error.to_string())?;
-    std::fs::write(path, bytes).map_err(|error| error.to_string())?;
-    Ok(saved)
+    });
+    write_saved_accounts(&app, &accounts);
+    Ok(public_accounts(&app))
 }
 
 #[tauri::command]
-pub fn clear_remembered_login(app: AppHandle) -> RememberedLogin {
-    clear_remembered_file(&app);
-    RememberedLogin::default()
+pub fn forget_account(app: AppHandle, email: String) -> Result<Vec<RememberedAccount>, String> {
+    let email = email.trim().to_string();
+    let mut accounts = read_saved_accounts(&app).accounts;
+    accounts.retain(|item| !item.email.eq_ignore_ascii_case(&email));
+    write_saved_accounts(&app, &accounts);
+    Ok(public_accounts(&app))
+}
+
+#[tauri::command]
+pub fn get_remembered_login(app: AppHandle) -> RememberedAccount {
+    public_accounts(&app)
+        .into_iter()
+        .filter(|item| item.remember && !item.password.is_empty())
+        .last()
+        .unwrap_or_default()
 }
 
 pub(crate) fn session(app: &AppHandle) -> Result<(String, String), String> {
@@ -558,7 +643,6 @@ pub async fn account_change_password(
         next.expires_at = expires_at.to_string();
     }
     save_stored(&app, &next)?;
-    clear_remembered_file(&app);
     Ok(state_from(&next, None))
 }
 
@@ -603,7 +687,6 @@ pub async fn account_change_username(
         next.email = email.to_string();
     }
     save_stored(&app, &next)?;
-    update_remembered_username(&app, &stored.username, &next.username);
     Ok(state_from(&next, None))
 }
 
@@ -667,7 +750,6 @@ pub async fn account_reset_password_verify(
         return Err(failure_for(&reply, "new_password"));
     }
     clear_stored(&app);
-    clear_remembered_file(&app);
     let cleared = StoredAccount {
         server: stored.server.clone(),
         ..Default::default()
