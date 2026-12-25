@@ -2018,6 +2018,11 @@ body.is-resizing-composer {
   background: #242424;
 }
 
+.account-form {
+  overflow: hidden;
+  transition: height 180ms cubic-bezier(0.22, 0.61, 0.36, 1), opacity 180ms ease, margin-top 180ms ease;
+}
+
 #account-card .setting-row {
   padding-right: 0;
   padding-left: 0;

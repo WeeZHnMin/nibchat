@@ -165,7 +165,62 @@ export function initAccountSettings() {
     refreshButton?.classList.toggle("is-testing", value);
   }
 
-  function setMode(next) {
+  const forms = [
+    ["login", loginForm],
+    ["register", registerForm],
+    ["reset", resetForm],
+  ];
+  let animating = false;
+
+  function switchForm(from, target) {
+    if (animating || from === target) return;
+    animating = true;
+    const OPEN_MS = 180;
+    const fromHeight = from ? from.getBoundingClientRect().height : 0;
+    let targetHeight = 0;
+    target.hidden = false;
+    target.style.height = "auto";
+    target.style.opacity = "1";
+    target.style.marginTop = "";
+    targetHeight = target.getBoundingClientRect().height;
+    target.style.height = "0px";
+    target.style.opacity = "0";
+    target.style.marginTop = "0px";
+    void target.offsetHeight;
+
+    if (from) {
+      from.style.height = `${fromHeight}px`;
+      from.style.opacity = "1";
+      void from.offsetHeight;
+      from.style.height = "0px";
+      from.style.opacity = "0";
+    }
+    target.style.height = `${targetHeight}px`;
+    target.style.opacity = "1";
+    target.style.marginTop = "";
+
+    const finish = () => {
+      animating = false;
+      if (from) {
+        from.hidden = true;
+        from.style.height = "";
+        from.style.opacity = "";
+      }
+      target.style.height = "";
+      target.style.opacity = "";
+      target.style.marginTop = "";
+    };
+    const timer = setTimeout(finish, OPEN_MS + 80);
+    target.addEventListener("transitionend", function onEnd(event) {
+      if (event.target !== target || event.propertyName !== "height") return;
+      target.removeEventListener("transitionend", onEnd);
+      clearTimeout(timer);
+      finish();
+    });
+  }
+
+  function setMode(next, { animate = true } = {}) {
+    const prev = mode;
     mode = next;
     for (const [tab, name] of [
       [tabLogin, "login"],
@@ -175,9 +230,15 @@ export function initAccountSettings() {
       tab.classList.toggle("is-active", mode === name);
       tab.setAttribute("aria-selected", String(mode === name));
     }
-    loginForm.hidden = mode !== "login";
-    registerForm.hidden = mode !== "register";
-    resetForm.hidden = mode !== "reset";
+    const from = forms.find(([name]) => name === prev)?.[1];
+    const target = forms.find(([name]) => name === mode)?.[1];
+    if (animate && prev !== mode && target) {
+      switchForm(from, target);
+    } else {
+      loginForm.hidden = mode !== "login";
+      registerForm.hidden = mode !== "register";
+      resetForm.hidden = mode !== "reset";
+    }
     clearFieldErrors();
     setError("");
     setNote("");

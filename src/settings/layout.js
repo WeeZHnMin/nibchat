@@ -43,13 +43,11 @@ export function settingsViewHtml() {
         <h1>设置</h1>
       </header>
 
-      <section class="settings-section">
-        <details class="settings-fold" open>
-          <summary class="settings-section-head">
-            <h2>NibChat 官方账号</h2>
+      <section class="settings-section" id="account-section">
+        <div class="settings-section-head">
+          <h2>NibChat 官方账号</h2>
           <p>登录后可使用 NibChat 官方的知识库（RAG）存储与查询功能。账号密码之外的大模型 API 密钥等敏感信息仍只保存在本机，不会上传。</p>
-          </summary>
-          <div class="settings-fold-body">
+        </div>
         <div class="settings-card settings-card--padded" id="account-card">
           <div class="setting-row">
             <div class="setting-copy">
@@ -92,7 +90,7 @@ export function settingsViewHtml() {
               <button class="account-tab" id="account-tab-register" type="button" role="tab" aria-selected="false">注册</button>
               <button class="account-tab" id="account-tab-reset" type="button" role="tab" aria-selected="false">找回密码</button>
             </div>
-            <div id="account-login-form">
+            <div id="account-login-form" class="account-form">
               <div class="setting-field">
                 <label for="account-login-username">用户名或邮箱</label>
                 <input id="account-login-username" type="text" spellcheck="false" autocomplete="username" placeholder="用户名或邮箱" />
@@ -106,7 +104,7 @@ export function settingsViewHtml() {
                 <button class="primary-button" id="account-login-submit" type="button">登录</button>
               </div>
             </div>
-            <div id="account-register-form" hidden>
+            <div id="account-register-form" class="account-form" hidden>
               <div class="setting-field">
                 <label for="account-register-username">用户名（可选）</label>
                 <input id="account-register-username" type="text" spellcheck="false" autocomplete="username" placeholder="留空将按邮箱自动生成" />
@@ -130,7 +128,7 @@ export function settingsViewHtml() {
                 <button class="primary-button" id="account-register-submit" type="button">注册并登录</button>
               </div>
             </div>
-            <div id="account-reset-form" hidden>
+            <div id="account-reset-form" class="account-form" hidden>
               <div class="setting-field">
                 <label for="account-reset-email">注册邮箱</label>
                 <div class="key-row">
@@ -154,8 +152,6 @@ export function settingsViewHtml() {
           <p class="settings-error" id="account-error" role="status" hidden></p>
           <p class="settings-note" id="account-note" role="status" hidden></p>
         </div>
-          </div>
-        </details>
       </section>
 
       <section class="settings-section">
@@ -513,6 +509,13 @@ for line in sys.stdin:
           </summary>
           <div class="settings-fold-body">
         <div class="settings-card">
+          <div class="setting-row">
+            <div class="setting-copy">
+              <strong>当前版本</strong>
+              <span>NibChat</span>
+            </div>
+            <span class="setting-status" id="app-version">—</span>
+          </div>
           <div class="setting-row">
             <div class="setting-copy">
               <strong>系统托盘</strong>

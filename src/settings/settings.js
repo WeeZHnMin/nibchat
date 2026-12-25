@@ -60,6 +60,19 @@ export class SettingsView extends PanelView {
     };
     this.#memoryEls.refresh?.addEventListener("click", () => void this.#loadMemory());
     this.#initFolds();
+    this.#loadVersion();
+  }
+
+  async #loadVersion() {
+    const label = document.querySelector("#app-version");
+    if (!label) return;
+    try {
+      const { getVersion } = await import("@tauri-apps/api/app");
+      const version = await getVersion();
+      if (version) label.textContent = `v${version}`;
+    } catch {
+      label.textContent = "—";
+    }
   }
 
   #initFolds() {
@@ -72,6 +85,7 @@ export class SettingsView extends PanelView {
       const summary = fold.querySelector("summary");
       const body = fold.querySelector(".settings-fold-body");
       if (!summary || !body) continue;
+      const group = folds;
       body.style.height = fold.open ? "auto" : "0px";
       body.style.opacity = fold.open ? "1" : "0";
       body.style.marginTop = fold.open ? "" : "0px";
@@ -82,7 +96,7 @@ export class SettingsView extends PanelView {
         if (fold.open) {
           this.#animateFold(fold, body, false, ANIM_MS);
         } else {
-          for (const other of folds) {
+          for (const other of group) {
             if (other === fold || !other.open || other.dataset.animating === "1") continue;
             const otherBody = other.querySelector(".settings-fold-body");
             if (otherBody) this.#animateFold(other, otherBody, false, ANIM_MS);
