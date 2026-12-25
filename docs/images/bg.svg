@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1000" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="base" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#080c11" />
+      <stop offset="0.45" stop-color="#0e1720" />
+      <stop offset="1" stop-color="#080c11" />
+    </linearGradient>
+    <radialGradient id="mint" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#7ee0b8" stop-opacity="0.26" />
+      <stop offset="0.45" stop-color="#7ee0b8" stop-opacity="0.09" />
+      <stop offset="1" stop-color="#7ee0b8" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="cyan" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#4aa8ff" stop-opacity="0.22" />
+      <stop offset="0.5" stop-color="#4aa8ff" stop-opacity="0.07" />
+      <stop offset="1" stop-color="#4aa8ff" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="amber" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#f0b262" stop-opacity="0.18" />
+      <stop offset="0.5" stop-color="#f0b262" stop-opacity="0.05" />
+      <stop offset="1" stop-color="#f0b262" stop-opacity="0" />
+    </radialGradient>
+    <pattern id="dots" width="40" height="40" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1.1" fill="#ffffff" opacity="0.09" />
+    </pattern>
+    <filter id="grain" x="0" y="0" width="100%" height="100%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.85" numOctaves="2" stitchTiles="stitch" />
+      <feColorMatrix type="saturate" values="0" />
+    </filter>
+  </defs>
+
+  <rect width="1600" height="1000" fill="url(#base)" />
+  <ellipse cx="300" cy="220" rx="820" ry="620" fill="url(#mint)" />
+  <ellipse cx="1360" cy="180" rx="760" ry="560" fill="url(#cyan)" />
+  <ellipse cx="820" cy="1020" rx="900" ry="460" fill="url(#amber)" />
+  <rect width="1600" height="1000" fill="url(#dots)" />
+
+  <g fill="none" stroke="#ffffff" stroke-width="1.2">
+    <circle cx="800" cy="430" r="190" opacity="0.06" />
+    <circle cx="800" cy="430" r="320" opacity="0.05" />
+    <circle cx="800" cy="430" r="470" opacity="0.045" />
+    <circle cx="800" cy="430" r="640" opacity="0.04" />
+    <circle cx="800" cy="430" r="830" opacity="0.03" />
+  </g>
+  <circle cx="800" cy="430" r="320" fill="none" stroke="#7ee0b8" stroke-width="1.2" stroke-dasharray="2 14" opacity="0.28" stroke-linecap="round" />
+
+  <g fill="none" stroke="#7ee0b8" stroke-width="2">
+    <rect x="150" y="380" width="320" height="212" rx="56" opacity="0.18" />
+    <path d="M270 592 L246 656 L340 592" opacity="0.18" stroke-linejoin="round" />
+  </g>
+  <g fill="#7ee0b8" opacity="0.28">
+    <circle cx="246" cy="486" r="9" />
+    <circle cx="310" cy="486" r="9" />
+    <circle cx="374" cy="486" r="9" />
+  </g>
+
+  <g fill="none" stroke="#ffffff" stroke-width="2" opacity="0.12">
+    <rect x="1140" y="300" width="300" height="196" rx="52" />
+    <path d="M1340 496 L1366 556 L1272 496" stroke-linejoin="round" />
+  </g>
+  <g fill="#ffffff" opacity="0.16">
+    <rect x="1196" y="366" width="188" height="12" rx="6" />
+    <rect x="1196" y="400" width="140" height="12" rx="6" />
+    <rect x="1196" y="434" width="92" height="12" rx="6" />
+  </g>
+
+  <rect width="1600" height="1000" filter="url(#grain)" opacity="0.05" style="mix-blend-mode:overlay" />
+  <linearGradient id="shade" x1="0" y1="0.45" x2="0" y2="1">
+    <stop offset="0" stop-color="#080c11" stop-opacity="0" />
+    <stop offset="1" stop-color="#080c11" stop-opacity="0.72" />
+  </linearGradient>
+  <rect width="1600" height="1000" fill="url(#shade)" />
+</svg>
