@@ -1,5 +1,4 @@
 import { invoke } from "@tauri-apps/api/core";
-import { showContextMenu } from "../ui/context-menu";
 
 export function initAccountSettings({ onOpenKnowledge } = {}) {
   const title = document.querySelector("#account-status-title");
@@ -328,6 +327,7 @@ export function initAccountSettings({ onOpenKnowledge } = {}) {
 
   function render(state) {
     const logged = Boolean(state?.loggedIn);
+    if (logged) closeSwitcher();
     loggedIn.hidden = !logged;
     loggedOut.hidden = logged;
     usernameToggle.hidden = !logged;
@@ -391,23 +391,105 @@ export function initAccountSettings({ onOpenKnowledge } = {}) {
     }
   }
 
+  let switcherEl = null;
+
+  function closeSwitcher() {
+    if (!switcherEl) return;
+    switcherEl.remove();
+    switcherEl = null;
+    switchButton?.setAttribute("aria-expanded", "false");
+    document.removeEventListener("pointerdown", onOutsidePointer, true);
+    document.removeEventListener("keydown", onSwitcherKey, true);
+  }
+
+  function onOutsidePointer(event) {
+    if (!switcherEl || switcherEl.contains(event.target) || switchButton?.contains(event.target)) {
+      return;
+    }
+    closeSwitcher();
+  }
+
+  function onSwitcherKey(event) {
+    if (event.key === "Escape" && switcherEl) {
+      event.preventDefault();
+      event.stopPropagation();
+      closeSwitcher();
+      switchButton?.focus();
+    }
+  }
+
+  function buildAvatar(email) {
+    const avatar = document.createElement("span");
+    avatar.className = "account-option-avatar";
+    avatar.textContent = (email.trim()[0] || "?").toUpperCase();
+    return avatar;
+  }
+
+  function renderSwitcherList(current) {
+    if (!switcherEl) return;
+    switcherEl.replaceChildren();
+    for (const entry of savedAccounts.slice().reverse()) {
+      const row = document.createElement("div");
+      row.className = "account-option-row";
+      const isCurrent = entry.email.toLowerCase() === current;
+      row.classList.toggle("is-current", isCurrent);
+
+      const option = document.createElement("button");
+      option.type = "button";
+      option.className = "account-option";
+      option.setAttribute("role", "menuitem");
+      const email = document.createElement("span");
+      email.className = "account-option-email";
+      email.textContent = entry.email;
+      email.title = entry.email;
+      option.append(buildAvatar(entry.email), email);
+
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "account-option-remove";
+      remove.setAttribute("aria-label", `移除 ${entry.email}`);
+      remove.title = "从已保存账号中移除";
+      remove.textContent = "×";
+
+      option.addEventListener("click", () => {
+        fillSaved(entry);
+        closeSwitcher();
+      });
+      remove.addEventListener("click", (event) => {
+        event.stopPropagation();
+        void forgetSaved(entry);
+      });
+      row.append(option, remove);
+      switcherEl.append(row);
+    }
+  }
+
   function openSwitcher() {
     if (!switchButton || savedAccounts.length === 0) return;
-    const rect = switchButton.getBoundingClientRect();
-    const current = loginEmail.value.trim().toLowerCase();
-    const items = savedAccounts
-      .slice()
-      .reverse()
-      .map((entry) => ({
-        label: entry.remember && entry.password ? `${entry.email}（已保存密码）` : entry.email,
-        checked: entry.email.toLowerCase() === current,
-        action: () => fillSaved(entry),
-        onRemove: () => void forgetSaved(entry),
-        removeLabel: `移除 ${entry.email}`,
-        removeTitle: "从已保存账号中移除",
-      }));
+    closeSwitcher();
+    const field = loginEmail.closest(".setting-field");
+    const anchor = loginEmail.closest(".account-email-wrap") ?? loginEmail;
+    const rect = anchor.getBoundingClientRect();
+    const list = document.createElement("div");
+    list.className = "account-dropdown";
+    list.setAttribute("role", "menu");
+    list.setAttribute("aria-label", "已保存的账号");
+    const margin = 8;
+    const width = Math.max(rect.width, 200);
+    const left = Math.min(rect.left, window.innerWidth - width - margin);
+    list.style.left = `${Math.max(margin, left)}px`;
+    list.style.top = `${rect.bottom + 4}px`;
+    list.style.width = `${width}px`;
+    const maxHeight = Math.max(120, Math.min(260, window.innerHeight - rect.bottom - margin - 4));
+    list.style.maxHeight = `${maxHeight}px`;
+    document.body.append(list);
+    switcherEl = list;
     switchButton.setAttribute("aria-expanded", "true");
-    showContextMenu(rect.left, rect.bottom + 4, items, { placement: "below" });
+    const current = loginEmail.value.trim().toLowerCase();
+    renderSwitcherList(current);
+    document.addEventListener("pointerdown", onOutsidePointer, true);
+    document.addEventListener("keydown", onSwitcherKey, true);
+    if (field) void field;
   }
 
   async function forgetSaved(entry) {
@@ -420,6 +502,10 @@ export function initAccountSettings({ onOpenKnowledge } = {}) {
     if (entry.email.toLowerCase() === loginEmail.value.trim().toLowerCase()) {
       loginPassword.value = "";
       rememberCheckbox.checked = false;
+    }
+    if (switcherEl) {
+      if (savedAccounts.length === 0) closeSwitcher();
+      else renderSwitcherList(loginEmail.value.trim().toLowerCase());
     }
   }
 
@@ -812,6 +898,10 @@ export function initAccountSettings({ onOpenKnowledge } = {}) {
   });
   switchButton?.addEventListener("click", (event) => {
     event.stopPropagation();
+    if (switcherEl) {
+      closeSwitcher();
+      return;
+    }
     openSwitcher();
   });
   refreshButton.addEventListener("click", () => void refresh());

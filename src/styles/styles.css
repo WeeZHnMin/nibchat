@@ -1103,6 +1103,89 @@ button {
   display: none;
 }
 
+.account-dropdown {
+  position: fixed;
+  z-index: 70;
+  display: flex;
+  flex-direction: column;
+  padding: 4px;
+  overflow-y: auto;
+  border: 1px solid #ececec;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 10px 30px rgb(0 0 0 / 12%);
+}
+
+.account-option-row {
+  display: flex;
+  align-items: center;
+  border-radius: 8px;
+}
+
+.account-option-row:hover {
+  background: #f4f4f4;
+}
+
+.account-option {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #171717;
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.account-option-avatar {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: #424242;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.account-option-email {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.account-option-remove {
+  flex: 0 0 auto;
+  width: 24px;
+  height: 24px;
+  margin-right: 4px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #9a9a9a;
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.account-option-remove:hover {
+  background: #e8e8e8;
+  color: #444;
+}
+
+
 
 .path-hint {
   margin: 12px 0 0;
@@ -2379,6 +2462,15 @@ body.is-resizing-composer {
   .account-inline-edit:hover { color: #eee; }
   .account-switch { color: #8a8a8a; }
   .account-switch:hover { color: #eee; background: #242525; }
+  .account-dropdown {
+    border-color: #2a2b2b;
+    background: #1b1c1c;
+    box-shadow: 0 10px 30px rgb(0 0 0 / 45%);
+  }
+  .account-option-row:hover { background: #262727; }
+  .account-option { color: #e6e6e6; }
+  .account-option-avatar { background: #5a5b5b; }
+  .account-option-remove:hover { background: #2f3030; color: #ddd; }
   .account-remember { color: #888; }
   .account-remember:hover { color: #eee; }
   .account-remember input { accent-color: #f1f1f1; }
