@@ -18,3 +18,14 @@
 - `NibChat_universal.dmg`
 
 改发布流程时不要删掉这些「复制固定文件名」的步骤，也不要改官网链接里的固定文件名，除非同步改三处（workflow 的复制步骤、workflow 的 `files:` 列表、`docs/index.html` 的四个 `href`）。
+
+## 官网内容同步（强制）
+
+每次发布新版本（打 tag / 触发 release）时，必须同步更新 `docs/index.html`，至少包括：
+
+- 版本号（首页主图 `.date` 的 `vX.Y.Z`，以及 JSON-LD 里的 `softwareVersion`）
+- 新功能的文案 / 截图：截图放进 `docs/screenshots/`，页面引用用相对路径（如 `screenshots/chat.png`），**不要用 CDN 加速链接**
+- 下载按钮仍指向 `releases/latest/download/<固定文件名>`，无需改为带版本号的链接
+
+`docs/` 下所有 HTML 里的图片一律使用相对路径（`screenshots/...`、`images/...`），包括 OG / Twitter / JSON-LD 里的截图字段；禁止再引入 `cdn.jsdelivr.net` 等 CDN 图片地址或站点域名的绝对图片地址。
+
