@@ -11,6 +11,7 @@ use tauri::AppHandle;
 
 const DEFAULT_SERVER: &str = "http://104.208.88.161:8080";
 const ACCOUNT_FILE: &str = "account.json";
+const REMEMBERED_FILE: &str = "remembered-login.json";
 const REQUEST_TIMEOUT_SECS: u64 = 20;
 const CONNECT_TIMEOUT_SECS: u64 = 8;
 
@@ -40,8 +41,52 @@ pub struct AccountState {
     pub problem: Option<String>,
 }
 
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct RememberedLogin {
+    pub username: String,
+    pub password: String,
+    pub remember: bool,
+}
+
 fn account_path(app: &AppHandle) -> Result<PathBuf, String> {
     crate::app::paths::config_dir(app).map(|dir| dir.join(ACCOUNT_FILE))
+}
+
+fn remembered_path(app: &AppHandle) -> Result<PathBuf, String> {
+    crate::app::paths::config_dir(app).map(|dir| dir.join(REMEMBERED_FILE))
+}
+
+fn load_remembered_file(app: &AppHandle) -> Option<RememberedLogin> {
+    remembered_path(app)
+        .ok()
+        .and_then(|path| crate::app::paths::read_json::<RememberedLogin>(&path))
+        .filter(|saved| saved.remember && !saved.password.is_empty())
+}
+
+fn clear_remembered_file(app: &AppHandle) {
+    if let Ok(path) = remembered_path(app) {
+        match std::fs::remove_file(path) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(_) => {}
+        }
+    }
+}
+
+fn update_remembered_username(app: &AppHandle, old_username: &str, new_username: &str) {
+    let Some(mut saved) = load_remembered_file(app) else {
+        return;
+    };
+    if saved.username.eq_ignore_ascii_case(old_username) {
+        saved.username = new_username.to_string();
+        if let Ok(path) = remembered_path(app) {
+            let _ = std::fs::write(
+                path,
+                serde_json::to_vec_pretty(&saved).unwrap_or_default(),
+            );
+        }
+    }
 }
 
 fn default_server() -> String {
@@ -267,6 +312,37 @@ fn decode_auth(stored: &StoredAccount, body: &Value) -> Result<StoredAccount, St
 }
 
 #[tauri::command]
+pub fn get_remembered_login(app: AppHandle) -> RememberedLogin {
+    load_remembered_file(&app).unwrap_or_default()
+}
+
+#[tauri::command]
+pub fn save_remembered_login(
+    app: AppHandle,
+    username: String,
+    password: String,
+) -> Result<RememberedLogin, String> {
+    let saved = RememberedLogin {
+        username: username.trim().to_string(),
+        password,
+        remember: true,
+    };
+    let path = remembered_path(&app)?;
+    if let Some(directory) = path.parent() {
+        std::fs::create_dir_all(directory).map_err(|error| error.to_string())?;
+    }
+    let bytes = serde_json::to_vec_pretty(&saved).map_err(|error| error.to_string())?;
+    std::fs::write(path, bytes).map_err(|error| error.to_string())?;
+    Ok(saved)
+}
+
+#[tauri::command]
+pub fn clear_remembered_login(app: AppHandle) -> RememberedLogin {
+    clear_remembered_file(&app);
+    RememberedLogin::default()
+}
+
+#[tauri::command]
 pub fn get_account_state(app: AppHandle) -> AccountState {
     let stored = load_stored(&app);
     state_from(&stored, None)
@@ -466,6 +542,7 @@ pub async fn account_change_password(
         next.expires_at = expires_at.to_string();
     }
     save_stored(&app, &next)?;
+    clear_remembered_file(&app);
     Ok(state_from(&next, None))
 }
 
@@ -510,6 +587,7 @@ pub async fn account_change_username(
         next.email = email.to_string();
     }
     save_stored(&app, &next)?;
+    update_remembered_username(&app, &stored.username, &next.username);
     Ok(state_from(&next, None))
 }
 
@@ -573,6 +651,7 @@ pub async fn account_reset_password_verify(
         return Err(failure_for(&reply, "new_password"));
     }
     clear_stored(&app);
+    clear_remembered_file(&app);
     let cleared = StoredAccount {
         server: stored.server.clone(),
         ..Default::default()

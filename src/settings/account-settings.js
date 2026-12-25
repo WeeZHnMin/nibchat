@@ -28,6 +28,7 @@ export function initAccountSettings() {
   const loginUsername = document.querySelector("#account-login-username");
   const loginPassword = document.querySelector("#account-login-password");
   const loginSubmit = document.querySelector("#account-login-submit");
+  const rememberCheckbox = document.querySelector("#account-remember-password");
   const forgotButton = document.querySelector("#account-forgot");
   const registerUsername = document.querySelector("#account-register-username");
   const registerEmail = document.querySelector("#account-register-email");
@@ -345,6 +346,17 @@ export function initAccountSettings() {
     if (state?.problem) setError(state.problem);
   }
 
+  async function syncRemembered() {
+    try {
+      const saved = await invoke("get_remembered_login");
+      const active = Boolean(saved?.remember && saved?.password);
+      if (!active) return;
+      if (!loginUsername.value.trim()) loginUsername.value = saved.username || "";
+      if (!loginPassword.value) loginPassword.value = saved.password || "";
+      rememberCheckbox.checked = true;
+    } catch {}
+  }
+
   function minutesOf(result) {
     return Math.max(1, Math.round(Number(result?.expiresIn) || 600) / 60);
   }
@@ -387,6 +399,14 @@ export function initAccountSettings() {
         username: loginUsername.value.trim(),
         password: loginPassword.value,
       });
+      const username = loginUsername.value.trim();
+      const password = loginPassword.value;
+      if (rememberCheckbox.checked) {
+        await invoke("save_remembered_login", { username, password }).catch(() => {});
+      } else {
+        await invoke("clear_remembered_login").catch(() => {});
+      }
+      await syncRemembered();
       render(state);
       loginPassword.value = "";
       setNote("登录成功，登录态已保存到本机");
@@ -607,6 +627,11 @@ export function initAccountSettings() {
     if (!changeForm.hidden) changeOld.focus();
   });
   changeSubmit.addEventListener("click", () => void changePassword());
+  rememberCheckbox?.addEventListener("change", async () => {
+    if (!rememberCheckbox.checked) {
+      await invoke("clear_remembered_login").catch(() => {});
+    }
+  });
   refreshButton.addEventListener("click", () => void refresh());
   logoutButton.addEventListener("click", () => void logout());
 
@@ -654,5 +679,5 @@ export function initAccountSettings() {
     if (!view.hidden) void refresh({ quiet: true });
   }).observe(view, { attributes: true, attributeFilter: ["hidden"] });
 
-  void load();
+  void syncRemembered().then(() => load());
 }

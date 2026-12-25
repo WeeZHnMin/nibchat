@@ -111,7 +111,13 @@ export function settingsViewHtml() {
                 <input id="account-login-password" type="password" autocomplete="current-password" placeholder="密码" />
               </div>
               <div class="model-actions account-login-actions">
-                <button class="account-link" id="account-forgot" type="button">忘记密码？</button>
+                <div class="account-login-tools">
+                  <label class="account-remember">
+                    <input type="checkbox" id="account-remember-password" />
+                    <span>记住密码</span>
+                  </label>
+                  <button class="account-link" id="account-forgot" type="button">忘记密码？</button>
+                </div>
                 <button class="primary-button" id="account-login-submit" type="button">登录</button>
               </div>
             </div>

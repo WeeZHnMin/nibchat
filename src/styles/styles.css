@@ -2074,6 +2074,34 @@ body.is-resizing-composer {
   margin-left: auto;
 }
 
+.account-login-tools {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.account-remember {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #888;
+  font-size: 10px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.account-remember input {
+  width: 12px;
+  height: 12px;
+  margin: 0;
+  accent-color: #242424;
+  cursor: pointer;
+}
+
+.account-remember:hover {
+  color: #222;
+}
+
 .account-link {
   padding: 0;
   border: 0;
@@ -2275,6 +2303,9 @@ body.is-resizing-composer {
   .account-tab.is-active { border-color: #f1f1f1; color: #191919; background: #f1f1f1; }
   #account-change-form, #account-change-username-form { border-top-color: #2a2b2b; }
   .account-link { color: #888; }
+  .account-remember { color: #888; }
+  .account-remember:hover { color: #eee; }
+  .account-remember input { accent-color: #f1f1f1; }
   .account-link:hover { color: #eee; }
   .setting-field input.is-invalid { border-color: #a05252; background: #241c1c; }
   .primary-button:hover { background: #d8d8d8; }
