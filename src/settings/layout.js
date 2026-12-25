@@ -107,9 +107,11 @@ export function settingsViewHtml() {
             <div id="account-login-form" class="account-form">
               <div class="setting-field">
                 <label for="account-login-email">邮箱</label>
-                <div class="key-row account-email-row">
+                <div class="account-email-wrap">
                   <input id="account-login-email" type="email" spellcheck="false" autocomplete="username" placeholder="注册邮箱" />
-                  <button class="plain-button" id="account-switch" type="button" hidden aria-haspopup="menu" aria-expanded="false">已保存账号</button>
+                  <button class="account-switch" id="account-switch" type="button" hidden aria-label="已保存账号" title="已保存账号" aria-haspopup="menu" aria-expanded="false">
+                    <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6" /></svg>
+                  </button>
                 </div>
               </div>
               <div class="setting-field">

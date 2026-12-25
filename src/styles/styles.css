@@ -1058,6 +1058,52 @@ button {
   display: none;
 }
 
+.account-email-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.account-email-wrap input {
+  width: 100%;
+  min-width: 0;
+  padding-right: 34px;
+}
+
+.account-switch {
+  position: absolute;
+  top: 50%;
+  right: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  color: #999;
+  background: transparent;
+  cursor: pointer;
+  transform: translateY(-50%);
+  transition: color 140ms ease, background-color 140ms ease;
+}
+
+.account-switch:hover {
+  color: #333;
+  background: #f0f0f0;
+}
+
+.account-switch svg {
+  width: 14px;
+  height: 14px;
+}
+
+.account-switch[hidden] {
+  display: none;
+}
+
+
 .path-hint {
   margin: 12px 0 0;
   overflow: hidden;
@@ -2331,6 +2377,8 @@ body.is-resizing-composer {
   .account-link { color: #888; }
   .account-inline-edit { color: #8a8a8a; }
   .account-inline-edit:hover { color: #eee; }
+  .account-switch { color: #8a8a8a; }
+  .account-switch:hover { color: #eee; background: #242525; }
   .account-remember { color: #888; }
   .account-remember:hover { color: #eee; }
   .account-remember input { accent-color: #f1f1f1; }
