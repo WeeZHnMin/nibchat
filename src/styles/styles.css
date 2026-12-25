@@ -2021,7 +2021,7 @@ body.is-resizing-composer {
 .account-forms {
   position: relative;
   overflow: hidden;
-  transition: height 200ms cubic-bezier(0.22, 0.61, 0.36, 1);
+  transition: height 200ms cubic-bezier(0.22, 0.61, 0.36, 1), opacity 180ms ease, margin-top 200ms cubic-bezier(0.22, 0.61, 0.36, 1);
 }
 
 .account-form {

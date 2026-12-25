@@ -43,6 +43,7 @@ export function initAccountSettings() {
 
   let busy = false;
   let mode = "login";
+  let collapsed = false;
 
   const fieldErrors = new Map();
 
@@ -190,8 +191,63 @@ export function initAccountSettings() {
     const timer = setTimeout(run, ms + 80);
   }
 
+  function setCollapsed(next, { animate = true } = {}) {
+    if (collapsed === next) return;
+    collapsed = next;
+    for (const tab of [tabLogin, tabRegister, tabReset]) {
+      tab?.setAttribute("aria-expanded", String(!collapsed));
+    }
+    if (!formsBox) return;
+    if (!animate) {
+      formsBox.style.height = collapsed ? "0px" : "";
+      formsBox.style.opacity = collapsed ? "0" : "";
+      formsBox.style.marginTop = collapsed ? "0px" : "";
+      formsBox.style.pointerEvents = collapsed ? "none" : "";
+      if (collapsed) formsBox.setAttribute("inert", "");
+      else formsBox.removeAttribute("inert");
+      return;
+    }
+    const fromHeight = formsBox.getBoundingClientRect().height;
+    formsBox.style.transition = "none";
+    formsBox.style.height = `${fromHeight}px`;
+    formsBox.style.opacity = collapsed ? "1" : "0";
+    formsBox.style.marginTop = collapsed ? "" : "0px";
+    formsBox.style.pointerEvents = "";
+    formsBox.removeAttribute("inert");
+    void formsBox.offsetHeight;
+    formsBox.style.transition = "";
+    if (collapsed) {
+      formsBox.style.height = "0px";
+      formsBox.style.opacity = "0";
+      formsBox.style.marginTop = "0px";
+    } else {
+      formsBox.style.height = "auto";
+      const targetHeight = formsBox.getBoundingClientRect().height;
+      formsBox.style.height = `${fromHeight}px`;
+      void formsBox.offsetHeight;
+      formsBox.style.height = `${targetHeight}px`;
+      formsBox.style.opacity = "1";
+      formsBox.style.marginTop = "";
+    }
+    finishAfter(formsBox, 200, () => {
+      if (collapsed) {
+        formsBox.style.height = "0px";
+        formsBox.style.opacity = "0";
+        formsBox.style.marginTop = "0px";
+        formsBox.style.pointerEvents = "none";
+        formsBox.setAttribute("inert", "");
+      } else {
+        formsBox.style.height = "";
+        formsBox.style.opacity = "";
+        formsBox.style.marginTop = "";
+        formsBox.style.pointerEvents = "";
+        formsBox.removeAttribute("inert");
+      }
+    });
+  }
+
   function switchForm(from, target) {
-    if (animating || from === target || !formsBox) return;
+    if (animating || from === target || !formsBox || collapsed) return;
     animating = true;
     const MS = 200;
     const fromHeight = formsBox.getBoundingClientRect().height;
@@ -465,12 +521,25 @@ export function initAccountSettings() {
     }
   }
 
-  tabLogin.addEventListener("click", () => setMode("login"));
-  tabRegister.addEventListener("click", () => setMode("register"));
-  tabReset.addEventListener("click", () => setMode("reset"));
+  function pickMode(next) {
+    if (collapsed) {
+      setMode(next, { animate: false });
+      setCollapsed(false);
+      return;
+    }
+    if (mode === next) {
+      setCollapsed(true);
+      return;
+    }
+    setMode(next);
+  }
+
+  tabLogin.addEventListener("click", () => pickMode("login"));
+  tabRegister.addEventListener("click", () => pickMode("register"));
+  tabReset.addEventListener("click", () => pickMode("reset"));
   forgotButton.addEventListener("click", () => {
     resetEmail.value = loginUsername.value.trim();
-    setMode("reset");
+    pickMode("reset");
   });
   loginSubmit.addEventListener("click", () => void login());
   registerSend.addEventListener("click", () => void sendCode());

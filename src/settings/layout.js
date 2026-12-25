@@ -86,9 +86,9 @@ export function settingsViewHtml() {
           </div>
           <div id="account-logged-out">
             <div class="account-tabs" role="tablist" aria-label="账号">
-              <button class="account-tab is-active" id="account-tab-login" type="button" role="tab" aria-selected="true">登录</button>
-              <button class="account-tab" id="account-tab-register" type="button" role="tab" aria-selected="false">注册</button>
-              <button class="account-tab" id="account-tab-reset" type="button" role="tab" aria-selected="false">找回密码</button>
+              <button class="account-tab is-active" id="account-tab-login" type="button" role="tab" aria-selected="true" aria-controls="account-forms" aria-expanded="true">登录</button>
+              <button class="account-tab" id="account-tab-register" type="button" role="tab" aria-selected="false" aria-controls="account-forms" aria-expanded="true">注册</button>
+              <button class="account-tab" id="account-tab-reset" type="button" role="tab" aria-selected="false" aria-controls="account-forms" aria-expanded="true">找回密码</button>
             </div>
             <div class="account-forms" id="account-forms">
             <div id="account-login-form" class="account-form">
