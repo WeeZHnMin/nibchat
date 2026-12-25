@@ -59,6 +59,98 @@ export class SettingsView extends PanelView {
       refresh: document.querySelector("#memory-refresh"),
     };
     this.#memoryEls.refresh?.addEventListener("click", () => void this.#loadMemory());
+    this.#initFolds();
+  }
+
+  #initFolds() {
+    const view = this.element;
+    const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    const folds = [...view.querySelectorAll("details.settings-fold")];
+    const ANIM_MS = 200;
+
+    for (const fold of folds) {
+      const summary = fold.querySelector("summary");
+      const body = fold.querySelector(".settings-fold-body");
+      if (!summary || !body) continue;
+      body.style.height = fold.open ? "auto" : "0px";
+      body.style.opacity = fold.open ? "1" : "0";
+      body.style.marginTop = fold.open ? "" : "0px";
+      summary.addEventListener("click", (event) => {
+        if (reduceMotion) return;
+        event.preventDefault();
+        if (fold.dataset.animating === "1") return;
+        if (fold.open) {
+          this.#animateFold(fold, body, false, ANIM_MS);
+        } else {
+          for (const other of folds) {
+            if (other === fold || !other.open || other.dataset.animating === "1") continue;
+            const otherBody = other.querySelector(".settings-fold-body");
+            if (otherBody) this.#animateFold(other, otherBody, false, ANIM_MS);
+          }
+          this.#animateFold(fold, body, true, ANIM_MS);
+        }
+      });
+    }
+  }
+
+  #animateFold(fold, body, opening, ms) {
+    const startHeight = opening ? 0 : body.getBoundingClientRect().height;
+    const startMargin = opening ? 0 : (parseFloat(getComputedStyle(body).marginTop) || 0);
+    const startOpacity = opening ? 0 : (parseFloat(getComputedStyle(body).opacity) || 1);
+
+    if (opening) {
+      fold.open = true;
+      body.style.height = "auto";
+      body.style.marginTop = "";
+      body.style.opacity = "1";
+      var targetHeight = body.getBoundingClientRect().height;
+      var targetMargin = parseFloat(getComputedStyle(body).marginTop) || 0;
+    }
+
+    fold.dataset.animating = "1";
+    body.style.transition = "none";
+    body.style.height = `${startHeight}px`;
+    body.style.marginTop = `${startMargin}px`;
+    body.style.opacity = String(startOpacity);
+    void body.offsetHeight;
+
+    const endHeight = opening ? targetHeight : 0;
+    const endMargin = opening ? targetMargin : 0;
+    const endOpacity = opening ? 1 : 0;
+
+    body.style.transition = `height ${ms}ms cubic-bezier(0.22, 0.61, 0.36, 1), margin-top ${ms}ms cubic-bezier(0.22, 0.61, 0.36, 1), opacity ${ms}ms ease`;
+    requestAnimationFrame(() => {
+      body.style.height = `${endHeight}px`;
+      body.style.marginTop = `${endMargin}px`;
+      body.style.opacity = String(endOpacity);
+    });
+
+    const finish = () => {
+      if (fold.dataset.animating !== "1") return;
+      delete fold.dataset.animating;
+      body.style.transition = "";
+      if (opening) {
+        body.style.height = "auto";
+        body.style.marginTop = "";
+        body.style.opacity = "1";
+      } else {
+        fold.open = false;
+        body.style.height = "0px";
+        body.style.marginTop = "0px";
+        body.style.opacity = "0";
+      }
+    };
+    const onEnd = (event) => {
+      if (event.target !== body || event.propertyName !== "height") return;
+      body.removeEventListener("transitionend", onEnd);
+      clearTimeout(timer);
+      finish();
+    };
+    body.addEventListener("transitionend", onEnd);
+    const timer = setTimeout(() => {
+      body.removeEventListener("transitionend", onEnd);
+      finish();
+    }, ms + 80);
   }
 
   async #loadMemory() {

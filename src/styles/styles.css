@@ -307,11 +307,9 @@ button {
 }
 
 .settings-fold > .settings-fold-body {
+  overflow: hidden;
   margin-top: 8px;
-}
-
-.settings-fold:not([open]) > .settings-fold-body {
-  display: none;
+  transition: height 180ms ease, opacity 180ms ease, margin-top 180ms ease;
 }
 
 .settings-section h2 {
