@@ -21,11 +21,80 @@ export function initDoubaoMemorySettings() {
   const list = document.querySelector("#doubao-memory-list");
   const errorLabel = document.querySelector("#doubao-memory-error");
   const noteLabel = document.querySelector("#doubao-memory-note");
+  const trigger = document.querySelector("#doubao-memory-trigger");
+  const panel = document.querySelector("#doubao-memory-panel");
   if (!view || !list) return { reload() {} };
 
   let state = null;
   let busy = false;
   let expanded = false;
+  let open = false;
+  let animating = false;
+
+  function finishAfter(el, ms, cleanup) {
+    let done = false;
+    const run = () => {
+      if (done) return;
+      done = true;
+      el.removeEventListener("transitionend", onEnd);
+      clearTimeout(timer);
+      cleanup();
+    };
+    const onEnd = (event) => {
+      if (event.target !== el || event.propertyName !== "height") return;
+      run();
+    };
+    el.addEventListener("transitionend", onEnd);
+    const timer = setTimeout(run, ms + 80);
+  }
+
+  function togglePanel() {
+    if (!panel || animating) return;
+    animating = true;
+    const next = !open;
+    open = next;
+    trigger.setAttribute("aria-expanded", String(next));
+    trigger.classList.toggle("is-active", next);
+    const fromHeight = panel.getBoundingClientRect().height;
+    const fromMargin = parseFloat(getComputedStyle(panel).marginTop) || 0;
+    panel.style.transition = "none";
+    panel.style.height = `${fromHeight}px`;
+    panel.style.marginTop = `${fromMargin}px`;
+    panel.style.opacity = next ? "0" : "1";
+    panel.removeAttribute("inert");
+    void panel.offsetHeight;
+    panel.style.transition = "";
+    const targetMargin = 10;
+    if (next) {
+      panel.style.height = "auto";
+      panel.style.marginTop = `${targetMargin}px`;
+      const autoHeight = panel.getBoundingClientRect().height;
+      const targetHeight = Math.max(0, autoHeight - targetMargin);
+      panel.style.height = `${fromHeight}px`;
+      panel.style.marginTop = `${fromMargin}px`;
+      void panel.offsetHeight;
+      panel.style.height = `${targetHeight}px`;
+      panel.style.marginTop = `${targetMargin}px`;
+      panel.style.opacity = "1";
+    } else {
+      panel.style.height = "0px";
+      panel.style.marginTop = "0px";
+      panel.style.opacity = "0";
+    }
+    finishAfter(panel, 200, () => {
+      animating = false;
+      if (open) {
+        panel.style.height = "";
+        panel.style.marginTop = "";
+        panel.style.opacity = "";
+      } else {
+        panel.style.height = "";
+        panel.style.marginTop = "";
+        panel.style.opacity = "";
+        panel.setAttribute("inert", "");
+      }
+    });
+  }
 
   function setError(text) {
     errorLabel.hidden = !text;
@@ -199,6 +268,7 @@ export function initDoubaoMemorySettings() {
     }
   });
 
+  trigger?.addEventListener("click", togglePanel);
   refreshButton.addEventListener("click", () => void refresh());
   clearButton.addEventListener("click", () => void clearAll());
 

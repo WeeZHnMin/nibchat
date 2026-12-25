@@ -168,7 +168,8 @@ export function settingsViewHtml() {
             </div>
             <span class="setting-status" id="doubao-status-badge">未登录</span>
           </div>
-          <div class="model-actions">
+          <div class="model-actions doubao-actions">
+            <button class="plain-button doubao-memory-trigger" id="doubao-memory-trigger" type="button" aria-expanded="false" aria-controls="doubao-memory-panel">豆包记忆</button>
             <button class="primary-button" id="doubao-login" type="button">
               <span class="button-label">登录豆包</span>
               <span class="button-spinner" aria-hidden="true"></span>
@@ -183,6 +184,7 @@ export function settingsViewHtml() {
           <p class="settings-note" id="doubao-note" role="status" hidden></p>
           <p class="path-hint" id="doubao-identity-path"></p>
         </div>
+        <div class="doubao-memory-panel" id="doubao-memory-panel" inert>
         <div class="settings-card settings-card--padded doubao-memory-card" id="doubao-memory-card">
           <div class="doubao-memory-head">
             <div class="setting-copy">
@@ -204,6 +206,7 @@ export function settingsViewHtml() {
           <p class="settings-error" id="doubao-memory-error" role="status" hidden></p>
           <p class="settings-note" id="doubao-memory-note" role="status" hidden></p>
           <p class="field-hint doubao-memory-foot">豆包账号里的记忆，与下方 NibChat 本地记忆分开存储。这里可以查看和删除；新增或修改请在豆包对话里让它记住。</p>
+        </div>
         </div>
       </section>
 
