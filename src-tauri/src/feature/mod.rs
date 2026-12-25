@@ -7,3 +7,4 @@ pub mod translate;
 pub mod translate_config;
 pub mod skills;
 pub mod account;
+pub mod cloud;

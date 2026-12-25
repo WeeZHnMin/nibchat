@@ -4,7 +4,7 @@ pub const SERVER: &str = "shell";
 
 /// 提示词里列出的工具。仅用于生成清单文字与测试，权限判断以运行时工具表为准。
 #[cfg(test)]
-pub const EXPOSED: [&str; 25] = [
+pub const EXPOSED: [&str; 37] = [
     "read_file",
     "list_dir",
     "search",
@@ -32,6 +32,18 @@ pub const EXPOSED: [&str; 25] = [
     "memory_save",
     "memory_update",
     "memory_delete",
+    "rag_search",
+    "rag_create_document",
+    "rag_list_documents",
+    "rag_get_document",
+    "rag_update_document",
+    "rag_delete_document",
+    "rag_get_document_chunks",
+    "rag_preview_chunks",
+    "rag_stats",
+    "rag_storage",
+    "rag_get_job",
+    "rag_list_jobs",
 ];
 
 pub const MAX_TOTAL_RESULT_CHARS: usize = 60_000;
@@ -85,6 +97,18 @@ pub fn manifest() -> String {
 - memory_save(content, kind?)      保存到 NibChat 本地长期记忆；kind 可选 fact / preference / instruction
 - memory_update(id, content)       更新 NibChat 本地记忆内容，id 先用 memory_list 查
 - memory_delete(id)                删除 NibChat 本地记忆条目
+- rag_search(query, top_k?, document_id?)          在用户 NibChat 官方知识库里语义检索，返回相关片段和所属文档
+- rag_create_document(title, content)              向官方知识库提交新文档（异步，返回任务 id）
+- rag_list_documents()                             列出官方知识库里的全部文档
+- rag_get_document(id)                             读取某篇知识库文档全文
+- rag_update_document(id, title?, content)         替换更新某篇知识库文档（异步）
+- rag_delete_document(id)                          删除某篇知识库文档及其分块（不可恢复）
+- rag_get_document_chunks(id)                      查看某篇知识库文档的全部分块
+- rag_preview_chunks(content, size?, overlap?)     只预览切片效果，不写入
+- rag_stats()                                      官方知识库文档数、分块数与用量
+- rag_storage()                                    官方知识库存储配额（已用/剩余/上限）
+- rag_get_job(id)                                  查询知识库异步任务状态
+- rag_list_jobs(limit?)                            列出最近的知识库异步任务
 
 NibChat 本地长期记忆已经自动附在每轮对话里（仅作参考，和本次用户指令冲突时以本次为准）；它不是豆包账号里的云端记忆。
 需要保存、修改或删除 NibChat 本地长期记忆时，按「关于 NibChat 本地记忆」的规则直接输出 nibchat-tool 块调用 memory_save / memory_update / memory_delete。只有 memory_* 工具读写的是 NibChat 本地库；不要说成写入或修改了豆包云端记忆。

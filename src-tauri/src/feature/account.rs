@@ -342,6 +342,22 @@ pub fn clear_remembered_login(app: AppHandle) -> RememberedLogin {
     RememberedLogin::default()
 }
 
+pub(crate) fn session(app: &AppHandle) -> Result<(String, String), String> {
+    let stored = load_stored(app);
+    if stored.token.trim().is_empty() {
+        return Err("请先登录 NibChat 官方账号".into());
+    }
+    Ok((stored.server, stored.token))
+}
+
+pub(crate) fn logged_in(app: &AppHandle) -> bool {
+    !load_stored(app).token.trim().is_empty()
+}
+
+pub(crate) fn invalidate(app: &AppHandle) {
+    clear_stored(app);
+}
+
 #[tauri::command]
 pub fn get_account_state(app: AppHandle) -> AccountState {
     let stored = load_stored(&app);

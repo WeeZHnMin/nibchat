@@ -1,5 +1,6 @@
 import { icon } from "./icons";
 import { settingsViewHtml } from "../settings/layout";
+import { knowledgeViewHtml } from "../settings/knowledge-view";
 
 export function renderShell() {
   document.querySelector("#app").innerHTML = `
@@ -56,6 +57,7 @@ export function renderShell() {
         </div>
       </section>
       ${settingsViewHtml()}
+      ${knowledgeViewHtml()}
       <section class="composer" id="composer" aria-label="消息输入区">
         <div class="composer-resize" id="composer-resize" role="separator" aria-orientation="horizontal" aria-label="拖动调整输入框高度" title="拖动调整高度，双击恢复默认"></div>
         <div class="attachment-list" id="attachment-list" hidden></div>

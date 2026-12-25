@@ -2340,6 +2340,53 @@ body.is-resizing-composer {
   .settings-header { background: #050606; }
   .settings-header::after { background: linear-gradient(#1d1e1e, transparent); }
 
+  .kb-stats-card,
+  .kb-detail,
+  .kb-editor,
+  .kb-jobs {
+    border-color: #2a2b2b;
+    background: #121313;
+  }
+  .kb-stats { color: #aaa; }
+  .kb-bar { background: #1e1f1f; }
+  .kb-bar-fill { background: #f1f1f1; }
+  .kb-bar-fill.is-warn { background: #d9b06a; }
+  .kb-row,
+  .kb-chunk {
+    border-color: #2a2b2b;
+    background: #1b1c1c;
+  }
+  .kb-row-copy strong,
+  .kb-chunk p,
+  .kb-detail-content,
+  .kb-editor-textarea,
+  .kb-job-text,
+  .kb-detail-head strong {
+    color: #e2e2e2;
+  }
+  .kb-detail-content,
+  .kb-editor-textarea {
+    border-color: #2a2b2b;
+    background: #1b1c1c;
+  }
+  .kb-detail-tab {
+    border-color: #3b3c3c;
+    color: #ccc;
+    background: #242525;
+  }
+  .kb-detail-tab.is-active {
+    border-color: #f1f1f1;
+    color: #191919;
+    background: #f1f1f1;
+  }
+  .kb-danger:hover {
+    border-color: #6a3a3a;
+    color: #e08585;
+    background: #261c1c;
+  }
+  .kb-more { color: #9db4d8; }
+
+
   #message-input {
     color: #f1f1f1;
   }
@@ -2385,4 +2432,330 @@ body.is-resizing-composer {
   .risk-banner-close:hover {
     background: rgba(255, 255, 255, 0.08);
   }
+}
+
+/* ---- NibChat 知识库页面 ---- */
+
+.kb-view[hidden] {
+  display: none;
+}
+
+.kb-header-action {
+  margin-left: auto;
+  font-size: 15px;
+}
+
+.kb-stats-card {
+  margin-top: 16px;
+  padding: 12px 14px;
+  border: 1px solid #ececec;
+  border-radius: 12px;
+  background: #fcfcfc;
+}
+
+.kb-stats-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+.kb-stats {
+  color: #555;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.kb-bar {
+  height: 5px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #ececec;
+}
+
+.kb-bar-fill {
+  width: 0;
+  height: 100%;
+  border-radius: 999px;
+  background: #242424;
+  transition: width 240ms ease, background-color 140ms ease;
+}
+
+.kb-bar-fill.is-warn {
+  background: #c98a2e;
+}
+
+.kb-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.kb-toolbar .history-search-input {
+  flex: 1;
+  min-width: 120px;
+  height: 32px;
+}
+
+.kb-toolbar .plain-button {
+  height: 32px;
+}
+
+.kb-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 12px;
+}
+
+.kb-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 11px;
+  border: 1px solid #efefef;
+  border-radius: 10px;
+  background: #fff;
+}
+
+.kb-row-copy {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.kb-row-copy strong {
+  overflow: hidden;
+  color: #333;
+  font-size: 12px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kb-row-copy span {
+  color: #9a9a9a;
+  font-size: 10px;
+}
+
+.kb-row-actions {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 4px;
+}
+
+.kb-row-actions .plain-button {
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 6px;
+  font-size: 10px;
+}
+
+.kb-danger:hover {
+  border-color: #d6a5a5;
+  color: #c25050;
+  background: #fff6f6;
+}
+
+.kb-more {
+  margin: 2px 0;
+  padding: 4px 0;
+  border: 0;
+  background: transparent;
+  color: #5b6b8c;
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.kb-more:hover {
+  text-decoration: underline;
+}
+
+.kb-detail,
+.kb-editor {
+  margin-top: 12px;
+  padding: 14px;
+  border: 1px solid #ececec;
+  border-radius: 12px;
+  background: #fcfcfc;
+}
+
+.kb-detail-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.kb-detail-head strong {
+  overflow: hidden;
+  color: #2c2c2c;
+  font-size: 13px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kb-detail-tabs {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.kb-detail-tab {
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid #ddd;
+  border-radius: 7px;
+  color: #666;
+  background: #fafafa;
+  font: inherit;
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.kb-detail-tab.is-active {
+  border-color: #242424;
+  color: #fff;
+  background: #242424;
+}
+
+.kb-detail-content {
+  max-height: 300px;
+  margin: 0;
+  padding: 10px;
+  overflow: auto;
+  border: 1px solid #efefef;
+  border-radius: 8px;
+  background: #fff;
+  color: #333;
+  font-family: inherit;
+  font-size: 11px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.kb-detail-loading {
+  margin: 4px 0;
+  color: #999;
+  font-size: 11px;
+}
+
+.kb-chunk-list {
+  display: flex;
+  max-height: 300px;
+  flex-direction: column;
+  gap: 6px;
+  overflow-y: auto;
+}
+
+.kb-chunk {
+  padding: 8px 9px;
+  border: 1px solid #efefef;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.kb-chunk-label {
+  display: block;
+  margin-bottom: 4px;
+  color: #9a9a9a;
+  font-size: 10px;
+}
+
+.kb-chunk p {
+  margin: 0;
+  color: #333;
+  font-size: 11px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.kb-editor .setting-field {
+  margin-top: 10px;
+}
+
+.kb-editor-textarea {
+  width: 100%;
+  min-height: 160px;
+  padding: 8px 10px;
+  border: 1px solid #ddd;
+  border-radius: 8px;
+  background: #fff;
+  color: #333;
+  font: inherit;
+  font-size: 11px;
+  line-height: 1.6;
+  resize: vertical;
+}
+
+.kb-editor-textarea:focus {
+  border-color: #999;
+  outline: none;
+}
+
+.kb-preview {
+  display: flex;
+  max-height: 260px;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 10px;
+  overflow-y: auto;
+}
+
+.kb-preview-head {
+  margin: 0;
+  color: #777;
+  font-size: 10px;
+}
+
+.kb-jobs {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 12px;
+  padding: 10px 12px;
+  border: 1px solid #ececec;
+  border-radius: 10px;
+  background: #fcfcfc;
+}
+
+.kb-job {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+  font-size: 11px;
+}
+
+.kb-job-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: #444;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kb-job-state {
+  flex: 0 0 auto;
+  color: #999;
+  font-size: 10px;
+}
+
+.kb-job-state.is-done {
+  color: #4b8a62;
+}
+
+.kb-job-state.is-failed {
+  color: #c25050;
 }

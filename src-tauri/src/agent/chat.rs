@@ -165,6 +165,11 @@ pub async fn send_chat(
         system.push_str("\n\n");
         system.push_str(&skills);
     }
+    let knowledge = crate::feature::cloud::context_hint(&app);
+    if !knowledge.is_empty() {
+        system.push_str("\n\n");
+        system.push_str(&knowledge);
+    }
     let messages = build_messages_with(stored, &system);
     let stream_id = uuid::Uuid::new_v4().to_string();
     {

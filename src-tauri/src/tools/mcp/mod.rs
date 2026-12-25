@@ -208,6 +208,7 @@ impl McpManager {
         all.extend(parse_local_tools(files::tools()));
         all.extend(parse_local_tools(crate::tools::web::tools()));
         all.extend(parse_local_tools(crate::feature::memory::tools()));
+        all.extend(parse_local_tools(crate::feature::cloud::tools()));
         all
     }
 
@@ -417,6 +418,9 @@ impl McpManager {
         if crate::feature::memory::tool_names().contains(&tool) {
             return crate::feature::memory::call(app, tool, &arguments);
         }
+        if crate::feature::cloud::tool_names().contains(&tool) {
+            return crate::feature::cloud::call(app, tool, &arguments).await;
+        }
         builtin::call(tool, &arguments, &self.workspace(), cancel).await
     }
 
@@ -515,6 +519,7 @@ mod tests {
                 + files::tool_names().len()
                 + crate::tools::web::tool_names().len()
                 + crate::feature::memory::tool_names().len()
+                + crate::feature::cloud::tool_names().len()
         );
         manager.set_configs(vec![]);
         assert_eq!(manager.builtin_tools().len(), tools.len());
@@ -553,6 +558,7 @@ mod tests {
                 + files::tool_names().len()
                 + crate::tools::web::tool_names().len()
                 + crate::feature::memory::tool_names().len()
+                + crate::feature::cloud::tool_names().len()
         );
     }
 

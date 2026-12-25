@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 
-export function initAccountSettings() {
+export function initAccountSettings({ onOpenKnowledge } = {}) {
   const title = document.querySelector("#account-status-title");
   const hint = document.querySelector("#account-status-hint");
   const badge = document.querySelector("#account-status-badge");
@@ -9,6 +9,7 @@ export function initAccountSettings() {
   const userLine = document.querySelector("#account-user-line");
   const refreshButton = document.querySelector("#account-refresh");
   const logoutButton = document.querySelector("#account-logout");
+  const knowledgeButton = document.querySelector("#account-knowledge");
   const usernameToggle = document.querySelector("#account-change-username-toggle");
   const usernameForm = document.querySelector("#account-change-username-form");
   const usernameInput = document.querySelector("#account-change-username-input");
@@ -162,6 +163,7 @@ export function initAccountSettings() {
       changeSubmit,
       usernameToggle,
       usernameSubmit,
+      knowledgeButton,
       loginSubmit,
       registerSend,
       registerSubmit,
@@ -361,9 +363,30 @@ export function initAccountSettings() {
     return Math.max(1, Math.round(Number(result?.expiresIn) || 600) / 60);
   }
 
+  async function autoLogin() {
+    try {
+      const saved = await invoke("get_remembered_login");
+      const account = saved?.username || saved?.email || "";
+      if (!saved?.remember || !saved?.password || !account) return null;
+      const state = await invoke("account_login", {
+        username: account,
+        password: saved.password,
+      });
+      render(state);
+      return state;
+    } catch {
+      return null;
+    }
+  }
+
   async function load() {
     try {
-      render(await invoke("get_account_state"));
+      const state = await invoke("get_account_state");
+      render(state);
+      if (!state?.loggedIn) {
+        const next = await autoLogin();
+        if (next?.loggedIn) setNote("已用记住的账号自动登录");
+      }
     } catch (reason) {
       setError(String(reason));
     }
@@ -377,8 +400,13 @@ export function initAccountSettings() {
     try {
       const state = await invoke("account_refresh");
       render(state);
-      if (state?.problem) setError(state.problem);
-      else if (!quiet) setNote("登录状态有效");
+      if (state?.problem) {
+        if (!state?.loggedIn && state.problem.includes("过期")) {
+          const next = await autoLogin();
+          if (next?.loggedIn) return next;
+        }
+        setError(state.problem);
+      } else if (!quiet) setNote("登录状态有效");
       return state;
     } catch (reason) {
       setError(String(reason));
@@ -642,6 +670,7 @@ export function initAccountSettings() {
   });
   refreshButton.addEventListener("click", () => void refresh());
   logoutButton.addEventListener("click", () => void logout());
+  knowledgeButton?.addEventListener("click", () => onOpenKnowledge?.());
 
   for (const input of [loginEmail, loginPassword]) {
     input.addEventListener("keydown", (event) => {

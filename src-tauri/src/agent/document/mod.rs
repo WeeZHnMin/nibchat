@@ -64,6 +64,14 @@ fn is_text_ext(ext: &str) -> bool {
 }
 
 pub fn extract(name: &str, bytes: &[u8]) -> Result<Extracted, String> {
+    extract_with_limit(name, bytes, MAX_TEXT_CHARS)
+}
+
+pub fn extract_full(name: &str, bytes: &[u8]) -> Result<Extracted, String> {
+    extract_with_limit(name, bytes, usize::MAX)
+}
+
+fn extract_with_limit(name: &str, bytes: &[u8], limit: usize) -> Result<Extracted, String> {
     let ext = name
         .rsplit_once('.')
         .map(|(_, ext)| ext.to_ascii_lowercase())
@@ -74,23 +82,23 @@ pub fn extract(name: &str, bytes: &[u8]) -> Result<Extracted, String> {
     }
 
     match ext.as_str() {
-        "xlsx" | "xls" | "xlsm" | "ods" => read_spreadsheet(name, bytes),
-        "pdf" => read_pdf(name, bytes),
-        "docx" => read_docx(name, bytes),
+        "xlsx" | "xls" | "xlsm" | "ods" => read_spreadsheet(name, bytes, limit),
+        "pdf" => read_pdf(name, bytes, limit),
+        "docx" => read_docx(name, bytes, limit),
         "ppt" | "pptx" => Err(format!(
             "{name}：暂不支持 PPT 解析，请另存为 PDF 或导出文字后再上传"
         )),
-        ext if is_text_ext(ext) => read_plain(name, bytes),
+        ext if is_text_ext(ext) => read_plain(name, bytes, limit),
         "" => {
             if looks_like_text(bytes) {
-                read_plain(name, bytes)
+                read_plain(name, bytes, limit)
             } else {
                 Err(format!("{name}：无法识别文件类型"))
             }
         }
         _ => {
             if looks_like_text(bytes) {
-                read_plain(name, bytes)
+                read_plain(name, bytes, limit)
             } else {
                 Err(format!(
                     "{name}：暂不支持 .{ext} 格式，目前可读 txt / 代码 / cmd / Excel / PDF / Word"
@@ -105,7 +113,7 @@ fn looks_like_text(bytes: &[u8]) -> bool {
     !sample.contains(&0) && std::str::from_utf8(sample).is_ok()
 }
 
-fn read_plain(name: &str, bytes: &[u8]) -> Result<Extracted, String> {
+fn read_plain(name: &str, bytes: &[u8], limit: usize) -> Result<Extracted, String> {
     let mut result = Extracted::new("文本");
 
     let text = match std::str::from_utf8(bytes) {
@@ -113,12 +121,12 @@ fn read_plain(name: &str, bytes: &[u8]) -> Result<Extracted, String> {
         Err(_) => decode_ansi(bytes)
             .ok_or_else(|| format!("{name}：不是有效的文本文件（编码无法识别）"))?,
     };
-    let (kept, cut) = truncate_chars(text, MAX_TEXT_CHARS);
+    let (kept, cut) = truncate_chars(text, limit);
     result.text = kept;
     if cut {
         result
             .notes
-            .push(format!("（内容过长，仅显示前 {MAX_TEXT_CHARS} 个字符）"));
+            .push(format!("（内容过长，仅显示前 {limit} 个字符）"));
     }
     Ok(result)
 }
@@ -172,7 +180,7 @@ fn decode_ansi(_bytes: &[u8]) -> Option<String> {
     None
 }
 
-fn read_spreadsheet(name: &str, bytes: &[u8]) -> Result<Extracted, String> {
+fn read_spreadsheet(name: &str, bytes: &[u8], limit: usize) -> Result<Extracted, String> {
     use calamine::{open_workbook_from_rs, Data, Reader, Sheets};
 
     let cursor = std::io::Cursor::new(bytes.to_vec());
@@ -224,12 +232,12 @@ fn read_spreadsheet(name: &str, bytes: &[u8]) -> Result<Extracted, String> {
         blocks.push(format!("— 工作表「{sheet}」—\n{}", lines.join("\n")));
     }
 
-    let (kept, cut) = truncate_chars(blocks.join("\n\n"), MAX_TEXT_CHARS);
+    let (kept, cut) = truncate_chars(blocks.join("\n\n"), limit);
     result.text = kept;
     if cut {
         result
             .notes
-            .push(format!("（表格内容过长，仅显示前 {MAX_TEXT_CHARS} 个字符）"));
+            .push(format!("（表格内容过长，仅显示前 {limit} 个字符）"));
     }
     Ok(result)
 }
@@ -242,7 +250,7 @@ fn format_number(value: f64) -> String {
     }
 }
 
-fn read_pdf(name: &str, bytes: &[u8]) -> Result<Extracted, String> {
+fn read_pdf(name: &str, bytes: &[u8], limit: usize) -> Result<Extracted, String> {
     let pages = pdf_text::extract_text(bytes)
         .map_err(|error| format!("{name}：{error}"))?;
 
@@ -275,13 +283,13 @@ fn read_pdf(name: &str, bytes: &[u8]) -> Result<Extracted, String> {
         joined.push_str(trimmed);
     }
 
-    let (kept, cut) = truncate_chars(joined, MAX_TEXT_CHARS);
+    let (kept, cut) = truncate_chars(joined, limit);
     result.text = kept;
     result.kind = format!("PDF，{} 页", pages.len());
     if cut {
         result
             .notes
-            .push(format!("（PDF 内容过长，仅显示前 {MAX_TEXT_CHARS} 个字符）"));
+            .push(format!("（PDF 内容过长，仅显示前 {limit} 个字符）"));
     }
 
     if contains_image_objects(bytes) {
@@ -299,7 +307,7 @@ fn contains_image_objects(bytes: &[u8]) -> bool {
         .any(|needle| bytes.windows(needle.len()).any(|window| window == *needle))
 }
 
-fn read_docx(name: &str, bytes: &[u8]) -> Result<Extracted, String> {
+fn read_docx(name: &str, bytes: &[u8], limit: usize) -> Result<Extracted, String> {
     let cursor = std::io::Cursor::new(bytes);
     let mut archive = zip::ZipArchive::new(cursor)
         .map_err(|error| format!("{name}：Word 文件损坏或不是 docx（{error}）"))?;
@@ -311,12 +319,12 @@ fn read_docx(name: &str, bytes: &[u8]) -> Result<Extracted, String> {
         .map_err(|error| format!("{name}：读取正文失败（{error}）"))?;
 
     let mut result = Extracted::new("Word");
-    let (kept, cut) = truncate_chars(xml_to_text(&xml), MAX_TEXT_CHARS);
+    let (kept, cut) = truncate_chars(xml_to_text(&xml), limit);
     result.text = kept;
     if cut {
         result
             .notes
-            .push(format!("（文档内容过长，仅显示前 {MAX_TEXT_CHARS} 个字符）"));
+            .push(format!("（文档内容过长，仅显示前 {limit} 个字符）"));
     }
     Ok(result)
 }

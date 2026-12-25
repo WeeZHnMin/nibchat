@@ -66,6 +66,7 @@ export function settingsViewHtml() {
                 <span class="button-label">刷新状态</span>
                 <span class="button-spinner" aria-hidden="true"></span>
               </button>
+              <button class="plain-button" id="account-knowledge" type="button">知识库</button>
               <button class="plain-button" id="account-change-toggle" type="button">修改密码</button>
               <button class="plain-button" id="account-logout" type="button">退出登录</button>
             </div>

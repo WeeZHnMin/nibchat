@@ -24,6 +24,7 @@ import { initSkillsSettings } from "./settings/skills-settings";
 import { initModelSettings } from "./settings/model-settings";
 import { initDoubaoSettings } from "./settings/doubao-settings";
 import { initAccountSettings } from "./settings/account-settings";
+import { KnowledgeView } from "./settings/knowledge-view";
 import { initDoubaoMemorySettings } from "./settings/doubao-memory-settings";
 import { initSettings } from "./settings/settings";
 import { initTranslate } from "./translate/view";
@@ -167,6 +168,13 @@ history.onEnter = (conversationId) => {
   syncSkillVisibility(provider.protocol);
 };
 const settings = initSettings(manager);
+const knowledge = new KnowledgeView({
+  name: "knowledge",
+  manager,
+  element: document.querySelector("#knowledge-view"),
+  initialFocus: document.querySelector("#kb-search"),
+  returnFocus: document.querySelector("#message-input"),
+});
 const translate = initTranslate(manager);
 const translateHistory = initTranslateHistory(manager);
 // 历史是独立一页，不是塞在翻译页里的一块。
@@ -177,6 +185,7 @@ translateHistory.onPick((row) => translate.fill(row));
 manager
   .register(history)
   .register(settings)
+  .register(knowledge)
   .register(translate)
   .register(translateHistory);
 manager.setBaseline(
@@ -196,7 +205,7 @@ modelSettings = initModelSettings({
   onModelChange: (name) => composer.setModel(name),
 });
 initDoubaoSettings();
-initAccountSettings();
+initAccountSettings({ onOpenKnowledge: () => manager.open(knowledge) });
 initDoubaoMemorySettings();
 initMcpSettings();
 initWorkspaceSettings();

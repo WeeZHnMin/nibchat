@@ -270,6 +270,11 @@ async fn run(request: TurnRequest) -> Result<(), String> {
         prompt.push_str(&skills);
         prompt.push_str("\n\n");
     }
+    let knowledge = crate::feature::cloud::context_hint(&app);
+    if !knowledge.is_empty() {
+        prompt.push_str(&knowledge);
+        prompt.push_str("\n\n");
+    }
     if !attachment_note.is_empty() {
         prompt.push_str(&attachment_note);
         prompt.push_str("\n\n");
