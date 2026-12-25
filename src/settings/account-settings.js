@@ -7,7 +7,6 @@ export function initAccountSettings() {
   const loggedIn = document.querySelector("#account-logged-in");
   const loggedOut = document.querySelector("#account-logged-out");
   const userLine = document.querySelector("#account-user-line");
-  const serverLine = document.querySelector("#account-server-line");
   const refreshButton = document.querySelector("#account-refresh");
   const logoutButton = document.querySelector("#account-logout");
   const tabLogin = document.querySelector("#account-tab-login");
@@ -66,7 +65,6 @@ export function initAccountSettings() {
     const logged = Boolean(state?.loggedIn);
     loggedIn.hidden = !logged;
     loggedOut.hidden = logged;
-    if (serverLine) serverLine.textContent = state?.server ? `服务器：${state.server}` : "";
     if (logged) {
       title.textContent = state.username ? `已登录 · ${state.username}` : "已登录";
       hint.textContent = state.email || "NibChat 官方账号";

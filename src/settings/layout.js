@@ -135,7 +135,6 @@ export function settingsViewHtml() {
           </div>
           <p class="settings-error" id="account-error" role="status" hidden></p>
           <p class="settings-note" id="account-note" role="status" hidden></p>
-          <p class="path-hint" id="account-server-line"></p>
         </div>
       </section>
 
