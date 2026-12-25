@@ -2,34 +2,37 @@
 
 ; 安装前清理旧版本。
 ;
-; 如果当前安装目录里已经有卸载器，说明是同版本的覆盖安装/升级，
-; 交给 Tauri 自己的流程即可——不能在这里卸，否则会把安装器正要写入
-; 的目录整个删掉（实测会导致安装失败、目录被清空）。
-; 只有在旧版装在别处（比如以前 currentUser 装在 AppData、或 MSI 版）
-; 时才扫描注册表把它卸掉。
+; Tauri 自带的 NSIS 模板在向导页里已经处理同一目录旧版的卸载，但静默/升级
+; 场景下可能不卸；这里统一：先 taskkill 结束旧进程，再扫描 HKCU/HKLM 的
+; Uninstall 注册表把旧版 NibChat（NSIS 或 MSI）静默卸载，然后才继续安装。
 !macro NibChatUninstallOld
-  ; $INSTDIR\uninstall.exe 存在 = 同一份安装在覆盖，跳过。
-  ${IfNot} ${FileExists} "$INSTDIR\uninstall.exe"
-    StrCpy $R0 0
-    ${Do}
-      EnumRegKey $R1 HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall" $R0
-      ${If} $R1 == ""
-        ${ExitDo}
-      ${EndIf}
-      IntOp $R0 $R0 + 1
-      Call NibChatTryUninstallHKCU
-    ${Loop}
+  ; 安装前先结束旧版进程，再卸载所有旧版本（当前目录或别处的 NSIS/MSI），
+  ; 然后才继续安装——避免旧文件和旧卸载项残留。
+  nsExec::Exec 'taskkill /F /IM nibchat.exe'
+  Pop $0
 
-    StrCpy $R0 0
-    ${Do}
-      EnumRegKey $R1 HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall" $R0
-      ${If} $R1 == ""
-        ${ExitDo}
-      ${EndIf}
-      IntOp $R0 $R0 + 1
-      Call NibChatTryUninstallHKLM
-    ${Loop}
-  ${EndIf}
+  StrCpy $R0 0
+  ${Do}
+    EnumRegKey $R1 HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall" $R0
+    ${If} $R1 == ""
+      ${ExitDo}
+    ${EndIf}
+    IntOp $R0 $R0 + 1
+    Call NibChatTryUninstallHKCU
+  ${Loop}
+
+  StrCpy $R0 0
+  ${Do}
+    EnumRegKey $R1 HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall" $R0
+    ${If} $R1 == ""
+      ${ExitDo}
+    ${EndIf}
+    IntOp $R0 $R0 + 1
+    Call NibChatTryUninstallHKLM
+  ${Loop}
+
+  ; 卸载完成后目录可能被删掉，确保安装目录存在。
+  CreateDirectory "$INSTDIR"
 !macroend
 
 Function NibChatTryUninstallHKCU
@@ -57,17 +60,15 @@ Function NibChatTryUninstallHKLM
 FunctionEnd
 
 Function NibChatDoUninstall
-  ; 先关掉旧版进程，否则文件被占用、卸载会失败。
-  nsExec::Exec 'taskkill /F /IM nibchat.exe'
-  Pop $0
-
   ; MSI 卸载串是 MsiExec.exe /X{GUID}，补 /qn 静默；NSIS 的卸载串自带引号，补 /S。
+  ; _?= 让卸载器原地运行（不把自己拷到临时目录），目录和卸载器随后由安装器重建。
   StrCpy $R5 $R4 9
   ${If} $R5 == "MsiExec.e"
     ExecWait '$R4 /qn /norestart'
   ${Else}
-    ExecWait '$R4 /S'
+    ExecWait '$R4 /S _?=$INSTDIR'
   ${EndIf}
+  Sleep 300
 FunctionEnd
 
 !macro NSIS_HOOK_PREINSTALL
