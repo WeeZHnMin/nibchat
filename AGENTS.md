@@ -29,3 +29,28 @@
 
 `docs/` 下所有 HTML 里的图片一律使用相对路径（`screenshots/...`、`images/...`），包括 OG / Twitter / JSON-LD 里的截图字段；禁止再引入 `cdn.jsdelivr.net` 等 CDN 图片地址或站点域名的绝对图片地址。
 
+## 官网线上发布（强制，花生壳托管）
+
+官网线上地址是 `https://gicp.fun/s/aa8cw2`（花生壳 file-hosting，资源 ID `1798123192910572558`，永久有效、无口令），内容来自仓库 `docs/` 目录。
+
+**每次修改 `docs/`（尤其是 `docs/index.html`）并推送到远程后，必须同步更新到花生壳，否则线上还是旧页面。**
+
+`hsk-cli file-hosting update` 不支持直接传目录（会报「不支持的文件类型：(无扩展名)」），必须先打包成 zip 再更新：
+
+```powershell
+# 1) 把 docs 全部内容（含隐藏文件 .nojekyll，index.html 在 zip 根目录）打成 zip
+Compress-Archive -Path "docs\*" -DestinationPath "$env:TEMP\nibchat-docs-update.zip" -Force
+# 确认 .nojekyll 等隐藏文件也在包里（如不在，手动加入后再压缩）
+
+# 2) 用 zip 更新同一个资源（不要改 --resource-id，短链保持不变）
+hsk-cli file-hosting update "$env:TEMP\nibchat-docs-update.zip" --resource-id 1798123192910572558 --yes --format json
+
+# 3) 验证线上已生效（可稍等缓存刷新后重试）
+curl.exe -s https://gicp.fun/s/aa8cw2/ -o "$env:TEMP\nibchat-live.html"
+fc.exe /b "$env:TEMP\nibchat-live.html" "docs\index.html"
+```
+
+- 首次发布（资源不存在时）才用 `hsk-cli file-hosting <docs 目录>`；已有资源一律走上面的 zip 更新流程。
+- 只更新 file-hosting 资源，不要动账号里的隧道映射等其他配置。
+- 临时 zip 用完可删。
+
