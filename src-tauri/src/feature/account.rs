@@ -1,0 +1,481 @@
+//! NibChat 官方账号：登录后使用官方知识库（RAG）的存储与查询。
+//!
+//! 登录态（token 与用户信息）只写在本机的 `account.json`；
+//! 大模型 API 密钥等敏感信息仍由 `models.json` 单独保存在本机，不会上传。
+
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::path::PathBuf;
+use std::time::Duration;
+use tauri::AppHandle;
+
+const DEFAULT_SERVER: &str = "http://104.208.88.161:8080";
+const ACCOUNT_FILE: &str = "account.json";
+const REQUEST_TIMEOUT_SECS: u64 = 20;
+const CONNECT_TIMEOUT_SECS: u64 = 8;
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+struct StoredAccount {
+    server: String,
+    token: String,
+    user_id: i64,
+    username: String,
+    email: String,
+    created_at: String,
+    expires_at: String,
+}
+
+#[derive(Clone, Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AccountState {
+    pub server: String,
+    pub logged_in: bool,
+    pub user_id: i64,
+    pub username: String,
+    pub email: String,
+    pub created_at: String,
+    pub expires_at: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub problem: Option<String>,
+}
+
+fn account_path(app: &AppHandle) -> Result<PathBuf, String> {
+    crate::app::paths::config_dir(app).map(|dir| dir.join(ACCOUNT_FILE))
+}
+
+fn default_server() -> String {
+    std::env::var("NIBCHAT_SERVER_URL")
+        .ok()
+        .map(|value| value.trim().trim_end_matches('/').to_string())
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| DEFAULT_SERVER.to_string())
+}
+
+fn load_stored(app: &AppHandle) -> StoredAccount {
+    let mut stored = account_path(app)
+        .ok()
+        .and_then(|path| crate::app::paths::read_json::<StoredAccount>(&path))
+        .unwrap_or_default();
+    if stored.server.trim().is_empty() {
+        stored.server = default_server();
+    } else {
+        stored.server = stored.server.trim().trim_end_matches('/').to_string();
+    }
+    stored
+}
+
+fn save_stored(app: &AppHandle, stored: &StoredAccount) -> Result<(), String> {
+    let path = account_path(app)?;
+    if let Some(directory) = path.parent() {
+        std::fs::create_dir_all(directory).map_err(|error| error.to_string())?;
+    }
+    let bytes = serde_json::to_vec_pretty(stored).map_err(|error| error.to_string())?;
+    std::fs::write(path, bytes).map_err(|error| error.to_string())
+}
+
+fn clear_stored(app: &AppHandle) {
+    if let Ok(path) = account_path(app) {
+        match std::fs::remove_file(path) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(_) => {}
+        }
+    }
+}
+
+fn state_from(stored: &StoredAccount, problem: Option<String>) -> AccountState {
+    AccountState {
+        server: stored.server.clone(),
+        logged_in: !stored.token.trim().is_empty(),
+        user_id: stored.user_id,
+        username: stored.username.clone(),
+        email: stored.email.clone(),
+        created_at: stored.created_at.clone(),
+        expires_at: stored.expires_at.clone(),
+        problem,
+    }
+}
+
+fn http_client() -> Result<reqwest::Client, String> {
+    reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(CONNECT_TIMEOUT_SECS))
+        .timeout(Duration::from_secs(REQUEST_TIMEOUT_SECS))
+        .build()
+        .map_err(|error| format!("无法初始化网络客户端：{error}"))
+}
+
+fn network_error(error: reqwest::Error) -> String {
+    if error.is_timeout() {
+        "连接服务器超时，请检查网络后重试".into()
+    } else if error.is_connect() {
+        "无法连接 NibChat 服务器，请检查网络后重试".into()
+    } else {
+        format!("请求服务器失败：{error}")
+    }
+}
+
+struct ApiReply {
+    status: u16,
+    body: Value,
+    retry_after: Option<u64>,
+}
+
+async fn read_reply(response: reqwest::Response) -> Result<ApiReply, String> {
+    let status = response.status().as_u16();
+    let retry_after = response
+        .headers()
+        .get("retry-after")
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.trim().parse::<u64>().ok());
+    let text = response
+        .text()
+        .await
+        .map_err(|error| format!("读取服务器响应失败：{error}"))?;
+    let body = serde_json::from_str(&text).unwrap_or(Value::Null);
+    Ok(ApiReply {
+        status,
+        body,
+        retry_after,
+    })
+}
+
+async fn post_json(
+    client: &reqwest::Client,
+    url: &str,
+    body: Value,
+    token: Option<&str>,
+) -> Result<ApiReply, String> {
+    let mut request = client.post(url).json(&body);
+    if let Some(token) = token {
+        request = request.bearer_auth(token);
+    }
+    let response = request.send().await.map_err(network_error)?;
+    read_reply(response).await
+}
+
+fn describe_failure(reply: &ApiReply) -> String {
+    let raw = reply
+        .body
+        .get("error")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    let mapped = match raw {
+        "invalid username or password" => "用户名或密码错误".to_string(),
+        "username already exists" => "用户名已被占用".to_string(),
+        "email already exists" => "邮箱已被注册".to_string(),
+        "verification code expired or not found" => "验证码已过期或不存在，请重新获取".to_string(),
+        "verification code is incorrect" => "验证码不正确".to_string(),
+        "too many incorrect attempts" => "验证码错误次数过多，请重新获取".to_string(),
+        "verification code requested too frequently" => "验证码发送过于频繁，请稍后再试".to_string(),
+        "too many failed attempts" => "登录失败次数过多，请稍后再试".to_string(),
+        "missing or invalid Authorization header" | "invalid or expired token" => {
+            "登录已失效，请重新登录".to_string()
+        }
+        "internal server error" => "服务器内部错误，请稍后再试".to_string(),
+        "invalid JSON body" => "请求格式错误".to_string(),
+        other => match other.strip_prefix("invalid input: ") {
+            Some("username must be 3-32 characters of letters, digits or underscore") => {
+                "用户名需为 3–32 位字母、数字或下划线".to_string()
+            }
+            Some("invalid email address") => "邮箱格式不正确".to_string(),
+            Some("password must be at least 8 characters") => "密码至少 8 位".to_string(),
+            Some("password must be at most 72 bytes") => "密码过长（最多 72 字节）".to_string(),
+            Some(message) if !message.is_empty() => message.to_string(),
+            _ if !other.is_empty() => other.to_string(),
+            _ if reply.status == 401 => "登录已失效，请重新登录".to_string(),
+            _ if reply.status == 429 => "请求过于频繁，请稍后再试".to_string(),
+            _ => format!("服务器返回错误（HTTP {}）", reply.status),
+        },
+    };
+    match reply.retry_after {
+        Some(seconds) => format!("{mapped}（{seconds} 秒后可重试）"),
+        None => mapped,
+    }
+}
+
+fn ok_reply(reply: &ApiReply) -> bool {
+    (200..300).contains(&reply.status)
+}
+
+fn decode_auth(stored: &StoredAccount, body: &Value) -> Result<StoredAccount, String> {
+    let token = body
+        .get("token")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    let user = body.get("user").cloned().unwrap_or(Value::Null);
+    if token.is_empty() || !user.is_object() {
+        return Err("服务器返回的登录数据不完整".into());
+    }
+    Ok(StoredAccount {
+        server: stored.server.clone(),
+        token,
+        user_id: user.get("id").and_then(Value::as_i64).unwrap_or(0),
+        username: user
+            .get("username")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string(),
+        email: user
+            .get("email")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string(),
+        created_at: user
+            .get("created_at")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string(),
+        expires_at: body
+            .get("expires_at")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string(),
+    })
+}
+
+#[tauri::command]
+pub fn get_account_state(app: AppHandle) -> AccountState {
+    let stored = load_stored(&app);
+    state_from(&stored, None)
+}
+
+#[tauri::command]
+pub async fn account_refresh(app: AppHandle) -> Result<AccountState, String> {
+    let stored = load_stored(&app);
+    if stored.token.trim().is_empty() {
+        return Ok(state_from(&stored, None));
+    }
+    let client = http_client()?;
+    let url = format!("{}/api/auth/me", stored.server);
+    let response = client
+        .get(&url)
+        .bearer_auth(&stored.token)
+        .send()
+        .await
+        .map_err(network_error)?;
+    let reply = read_reply(response).await?;
+    if !ok_reply(&reply) {
+        if reply.status == 401 {
+            clear_stored(&app);
+            let cleared = StoredAccount {
+                server: stored.server.clone(),
+                ..Default::default()
+            };
+            return Ok(state_from(&cleared, Some("登录已过期，请重新登录".into())));
+        }
+        return Ok(state_from(&stored, Some(describe_failure(&reply))));
+    }
+    let user = reply.body.get("user").cloned().unwrap_or(Value::Null);
+    if !user.is_object() {
+        return Ok(state_from(&stored, Some("服务器返回的用户信息不完整".into())));
+    }
+    let mut next = stored.clone();
+    next.user_id = user.get("id").and_then(Value::as_i64).unwrap_or(next.user_id);
+    if let Some(username) = user.get("username").and_then(Value::as_str) {
+        next.username = username.to_string();
+    }
+    if let Some(email) = user.get("email").and_then(Value::as_str) {
+        next.email = email.to_string();
+    }
+    if let Some(created_at) = user.get("created_at").and_then(Value::as_str) {
+        next.created_at = created_at.to_string();
+    }
+    if let Some(expires_at) = reply.body.get("expires_at").and_then(Value::as_str) {
+        next.expires_at = expires_at.to_string();
+    }
+    let _ = save_stored(&app, &next);
+    Ok(state_from(&next, None))
+}
+
+#[tauri::command]
+pub async fn account_login(
+    app: AppHandle,
+    username: String,
+    password: String,
+) -> Result<AccountState, String> {
+    let username = username.trim().to_string();
+    if username.is_empty() {
+        return Err("请输入用户名".into());
+    }
+    if password.is_empty() {
+        return Err("请输入密码".into());
+    }
+    let stored = load_stored(&app);
+    let client = http_client()?;
+    let reply = post_json(
+        &client,
+        &format!("{}/api/auth/login", stored.server),
+        json!({ "username": username, "password": password }),
+        None,
+    )
+    .await?;
+    if !ok_reply(&reply) {
+        return Err(describe_failure(&reply));
+    }
+    let next = decode_auth(&stored, &reply.body)?;
+    save_stored(&app, &next)?;
+    Ok(state_from(&next, None))
+}
+
+#[tauri::command]
+pub async fn account_register_request_code(
+    app: AppHandle,
+    username: String,
+    email: String,
+    password: String,
+) -> Result<Value, String> {
+    let username = username.trim().to_string();
+    let email = email.trim().to_string();
+    if username.is_empty() || email.is_empty() || password.is_empty() {
+        return Err("请填写用户名、邮箱和密码".into());
+    }
+    let stored = load_stored(&app);
+    let client = http_client()?;
+    let reply = post_json(
+        &client,
+        &format!("{}/api/auth/register/request-code", stored.server),
+        json!({ "username": username, "email": email, "password": password }),
+        None,
+    )
+    .await?;
+    if !ok_reply(&reply) {
+        return Err(describe_failure(&reply));
+    }
+    let expires_in = reply
+        .body
+        .get("expires_in")
+        .and_then(Value::as_u64)
+        .unwrap_or(600);
+    Ok(json!({ "expiresIn": expires_in }))
+}
+
+#[tauri::command]
+pub async fn account_register_verify(
+    app: AppHandle,
+    email: String,
+    code: String,
+) -> Result<AccountState, String> {
+    let email = email.trim().to_string();
+    let code = code.trim().to_string();
+    if email.is_empty() {
+        return Err("请填写邮箱".into());
+    }
+    if code.is_empty() {
+        return Err("请输入验证码".into());
+    }
+    let stored = load_stored(&app);
+    let client = http_client()?;
+    let reply = post_json(
+        &client,
+        &format!("{}/api/auth/register/verify", stored.server),
+        json!({ "email": email, "code": code }),
+        None,
+    )
+    .await?;
+    if !ok_reply(&reply) {
+        return Err(describe_failure(&reply));
+    }
+    let next = decode_auth(&stored, &reply.body)?;
+    save_stored(&app, &next)?;
+    Ok(state_from(&next, None))
+}
+
+#[tauri::command]
+pub async fn account_logout(app: AppHandle) -> Result<AccountState, String> {
+    let stored = load_stored(&app);
+    if !stored.token.trim().is_empty() {
+        if let Ok(client) = http_client() {
+            let _ = post_json(
+                &client,
+                &format!("{}/api/auth/logout", stored.server),
+                json!({}),
+                Some(&stored.token),
+            )
+            .await;
+        }
+    }
+    clear_stored(&app);
+    let cleared = StoredAccount {
+        server: stored.server.clone(),
+        ..Default::default()
+    };
+    Ok(state_from(&cleared, None))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn reply(status: u16, error: &str) -> ApiReply {
+        ApiReply {
+            status,
+            body: json!({ "error": error }),
+            retry_after: None,
+        }
+    }
+
+    #[test]
+    fn server_errors_are_translated() {
+        assert_eq!(
+            describe_failure(&reply(401, "invalid username or password")),
+            "用户名或密码错误"
+        );
+        assert_eq!(
+            describe_failure(&reply(409, "email already exists")),
+            "邮箱已被注册"
+        );
+        assert_eq!(
+            describe_failure(&reply(400, "invalid input: password must be at least 8 characters")),
+            "密码至少 8 位"
+        );
+        assert_eq!(
+            describe_failure(&reply(400, "invalid input: username must be 3-32 characters of letters, digits or underscore")),
+            "用户名需为 3–32 位字母、数字或下划线"
+        );
+        let mut rate = reply(429, "too many failed attempts");
+        rate.retry_after = Some(30);
+        assert_eq!(
+            describe_failure(&rate),
+            "登录失败次数过多，请稍后再试（30 秒后可重试）"
+        );
+    }
+
+    #[test]
+    fn auth_response_is_decoded_into_local_account() {
+        let stored = StoredAccount {
+            server: "http://example.test".into(),
+            ..Default::default()
+        };
+        let body = json!({
+            "user": {"id": 3, "username": "alice", "email": "alice@example.com", "created_at": "2026-12-24T10:00:00Z"},
+            "token": "abc123",
+            "expires_at": "2027-01-23T10:00:00Z"
+        });
+        let account = decode_auth(&stored, &body).unwrap();
+        assert_eq!(account.token, "abc123");
+        assert_eq!(account.user_id, 3);
+        assert_eq!(account.username, "alice");
+        assert_eq!(account.email, "alice@example.com");
+        assert_eq!(account.expires_at, "2027-01-23T10:00:00Z");
+        assert!(decode_auth(&stored, &json!({"user": {}})).is_err());
+    }
+
+    #[test]
+    fn state_reports_logged_in_only_with_token() {
+        let stored = StoredAccount {
+            server: "http://example.test".into(),
+            token: "tok".into(),
+            username: "alice".into(),
+            ..Default::default()
+        };
+        assert!(state_from(&stored, None).logged_in);
+        let cleared = StoredAccount {
+            server: stored.server.clone(),
+            ..Default::default()
+        };
+        assert!(!state_from(&cleared, None).logged_in);
+    }
+}

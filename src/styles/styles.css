@@ -1948,6 +1948,41 @@ body.is-resizing-composer {
   cursor: default;
 }
 
+.account-tabs {
+  display: flex;
+  gap: 6px;
+  margin-top: 12px;
+}
+
+.account-tab {
+  height: 28px;
+  padding: 0 12px;
+  border: 1px solid #ddd;
+  border-radius: 8px;
+  color: #666;
+  background: #fafafa;
+  font-size: 11px;
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease;
+}
+
+.account-tab:hover {
+  border-color: #999;
+  color: #222;
+}
+
+.account-tab.is-active {
+  border-color: #242424;
+  color: #fff;
+  background: #242424;
+}
+
+#account-card .setting-row {
+  padding-right: 0;
+  padding-left: 0;
+}
+
+
 @media (prefers-color-scheme: dark) {
   :root {
     color: #f4f4f4;
@@ -2106,6 +2141,9 @@ body.is-resizing-composer {
   .skill-toggle.is-open-mode { border-color: #8a6a30; color: #d9b06a; background: #2a2013; }
   .settings-actions .settings-error.is-success { color: #6fbd8b !important; }
   .primary-button { color: #191919; background: #f1f1f1; }
+  .account-tab { border-color: #3b3c3c; color: #ccc; background: #242525; }
+  .account-tab:hover { border-color: #777; background: #303131; }
+  .account-tab.is-active { border-color: #f1f1f1; color: #191919; background: #f1f1f1; }
   .primary-button:hover { background: #d8d8d8; }
   .settings-header { background: #050606; }
   .settings-header::after { background: linear-gradient(#1d1e1e, transparent); }

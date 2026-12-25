@@ -6,3 +6,4 @@ pub mod title;
 pub mod translate;
 pub mod translate_config;
 pub mod skills;
+pub mod account;

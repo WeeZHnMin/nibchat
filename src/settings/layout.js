@@ -69,6 +69,78 @@ export function settingsViewHtml() {
 
       <section class="settings-section">
         <div class="settings-section-head">
+          <h2>NibChat 官方账号</h2>
+          <p>登录后可使用 NibChat 官方的知识库（RAG）存储与查询功能。账号密码之外的大模型 API 密钥等敏感信息仍只保存在本机，不会上传。</p>
+        </div>
+        <div class="settings-card settings-card--padded" id="account-card">
+          <div class="setting-row">
+            <div class="setting-copy">
+              <strong id="account-status-title">尚未登录</strong>
+              <span id="account-status-hint">登录后可在对话里使用官方知识库</span>
+            </div>
+            <span class="setting-status setting-status--off" id="account-status-badge">未登录</span>
+          </div>
+          <div id="account-logged-in" hidden>
+            <p class="path-hint" id="account-user-line"></p>
+            <div class="model-actions">
+              <button class="plain-button test-button" id="account-refresh" type="button">
+                <span class="button-label">刷新状态</span>
+                <span class="button-spinner" aria-hidden="true"></span>
+              </button>
+              <button class="plain-button" id="account-logout" type="button">退出登录</button>
+            </div>
+          </div>
+          <div id="account-logged-out">
+            <div class="account-tabs" role="tablist" aria-label="账号">
+              <button class="account-tab is-active" id="account-tab-login" type="button" role="tab" aria-selected="true">登录</button>
+              <button class="account-tab" id="account-tab-register" type="button" role="tab" aria-selected="false">注册</button>
+            </div>
+            <div id="account-login-form">
+              <div class="setting-field">
+                <label for="account-login-username">用户名</label>
+                <input id="account-login-username" type="text" spellcheck="false" autocomplete="username" placeholder="用户名" />
+              </div>
+              <div class="setting-field">
+                <label for="account-login-password">密码</label>
+                <input id="account-login-password" type="password" autocomplete="current-password" placeholder="密码" />
+              </div>
+              <div class="model-actions">
+                <button class="primary-button" id="account-login-submit" type="button">登录</button>
+              </div>
+            </div>
+            <div id="account-register-form" hidden>
+              <div class="setting-field">
+                <label for="account-register-username">用户名</label>
+                <input id="account-register-username" type="text" spellcheck="false" autocomplete="username" placeholder="3–32 位字母、数字或下划线" />
+              </div>
+              <div class="setting-field">
+                <label for="account-register-email">邮箱</label>
+                <input id="account-register-email" type="email" spellcheck="false" autocomplete="email" placeholder="用于接收验证码" />
+              </div>
+              <div class="setting-field">
+                <label for="account-register-password">密码</label>
+                <input id="account-register-password" type="password" autocomplete="new-password" placeholder="至少 8 位" />
+              </div>
+              <div class="model-actions">
+                <button class="plain-button" id="account-register-send" type="button">发送验证码</button>
+              </div>
+              <div class="setting-field">
+                <label for="account-register-code">邮箱验证码</label>
+                <input id="account-register-code" type="text" inputmode="numeric" autocomplete="one-time-code" placeholder="6 位数字" />
+              </div>
+              <div class="model-actions">
+                <button class="primary-button" id="account-register-submit" type="button">注册并登录</button>
+              </div>
+            </div>
+          </div>
+          <p class="settings-error" id="account-error" role="status" hidden></p>
+          <p class="settings-note" id="account-note" role="status" hidden></p>
+          <p class="path-hint" id="account-server-line"></p>
+        </div>
+      </section>
+
+      <section class="settings-section">
+        <div class="settings-section-head">
           <h2>豆包登录</h2>
           <p>登录会在本机打开一个浏览器窗口，登录态只保存在本地。</p>
         </div>
