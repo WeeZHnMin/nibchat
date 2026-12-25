@@ -1982,6 +1982,34 @@ body.is-resizing-composer {
   padding-left: 0;
 }
 
+#account-change-form {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid #f0f0f0;
+}
+
+.account-login-actions {
+  justify-content: space-between;
+}
+
+.account-login-actions .primary-button {
+  margin-left: auto;
+}
+
+.account-link {
+  padding: 0;
+  border: 0;
+  color: #888;
+  background: transparent;
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.account-link:hover {
+  color: #222;
+  text-decoration: underline;
+}
+
 
 @media (prefers-color-scheme: dark) {
   :root {
@@ -2144,6 +2172,9 @@ body.is-resizing-composer {
   .account-tab { border-color: #3b3c3c; color: #ccc; background: #242525; }
   .account-tab:hover { border-color: #777; background: #303131; }
   .account-tab.is-active { border-color: #f1f1f1; color: #191919; background: #f1f1f1; }
+  #account-change-form { border-top-color: #2a2b2b; }
+  .account-link { color: #888; }
+  .account-link:hover { color: #eee; }
   .primary-button:hover { background: #d8d8d8; }
   .settings-header { background: #050606; }
   .settings-header::after { background: linear-gradient(#1d1e1e, transparent); }

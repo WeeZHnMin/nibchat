@@ -45,30 +45,6 @@ export function settingsViewHtml() {
 
       <section class="settings-section">
         <div class="settings-section-head">
-          <h2>全局快捷键</h2>
-          <p>NibChat 在后台或托盘时同样有效。点一下开始录制，按 ESC 清空该项。</p>
-        </div>
-        <div class="settings-card">${shortcutRows}</div>
-        <p class="settings-error" id="shortcut-error" role="status" hidden></p>
-      </section>
-
-      <section class="settings-section">
-        <div class="settings-section-head">
-          <h2>启动</h2>
-          <p>登录系统后自动打开 NibChat，窗口默认收在托盘里，按快捷键随时唤出。</p>
-        </div>
-        <div class="settings-card settings-card--padded">
-          <label class="setting-switch">
-            <input type="checkbox" id="autostart-toggle" />
-            <span class="setting-switch-track" aria-hidden="true"></span>
-            <span class="setting-switch-label">开机自动启动</span>
-          </label>
-          <p class="settings-error" id="autostart-error" role="status" hidden></p>
-        </div>
-      </section>
-
-      <section class="settings-section">
-        <div class="settings-section-head">
           <h2>NibChat 官方账号</h2>
           <p>登录后可使用 NibChat 官方的知识库（RAG）存储与查询功能。账号密码之外的大模型 API 密钥等敏感信息仍只保存在本机，不会上传。</p>
         </div>
@@ -87,31 +63,51 @@ export function settingsViewHtml() {
                 <span class="button-label">刷新状态</span>
                 <span class="button-spinner" aria-hidden="true"></span>
               </button>
+              <button class="plain-button" id="account-change-toggle" type="button">修改密码</button>
               <button class="plain-button" id="account-logout" type="button">退出登录</button>
+            </div>
+            <div id="account-change-form" hidden>
+              <div class="setting-field">
+                <label for="account-change-old">当前密码</label>
+                <input id="account-change-old" type="password" autocomplete="current-password" placeholder="当前密码" />
+              </div>
+              <div class="setting-field">
+                <label for="account-change-new">新密码</label>
+                <input id="account-change-new" type="password" autocomplete="new-password" placeholder="至少 8 位" />
+              </div>
+              <div class="setting-field">
+                <label for="account-change-confirm">确认新密码</label>
+                <input id="account-change-confirm" type="password" autocomplete="new-password" placeholder="再输入一次新密码" />
+              </div>
+              <div class="model-actions">
+                <button class="primary-button" id="account-change-submit" type="button">保存新密码</button>
+              </div>
             </div>
           </div>
           <div id="account-logged-out">
             <div class="account-tabs" role="tablist" aria-label="账号">
               <button class="account-tab is-active" id="account-tab-login" type="button" role="tab" aria-selected="true">登录</button>
               <button class="account-tab" id="account-tab-register" type="button" role="tab" aria-selected="false">注册</button>
+              <button class="account-tab" id="account-tab-reset" type="button" role="tab" aria-selected="false">找回密码</button>
             </div>
             <div id="account-login-form">
               <div class="setting-field">
-                <label for="account-login-username">用户名</label>
-                <input id="account-login-username" type="text" spellcheck="false" autocomplete="username" placeholder="用户名" />
+                <label for="account-login-username">用户名或邮箱</label>
+                <input id="account-login-username" type="text" spellcheck="false" autocomplete="username" placeholder="用户名或邮箱" />
               </div>
               <div class="setting-field">
                 <label for="account-login-password">密码</label>
                 <input id="account-login-password" type="password" autocomplete="current-password" placeholder="密码" />
               </div>
-              <div class="model-actions">
+              <div class="model-actions account-login-actions">
+                <button class="account-link" id="account-forgot" type="button">忘记密码？</button>
                 <button class="primary-button" id="account-login-submit" type="button">登录</button>
               </div>
             </div>
             <div id="account-register-form" hidden>
               <div class="setting-field">
-                <label for="account-register-username">用户名</label>
-                <input id="account-register-username" type="text" spellcheck="false" autocomplete="username" placeholder="3–32 位字母、数字或下划线" />
+                <label for="account-register-username">用户名（可选）</label>
+                <input id="account-register-username" type="text" spellcheck="false" autocomplete="username" placeholder="留空将按邮箱自动生成" />
               </div>
               <div class="setting-field">
                 <label for="account-register-email">邮箱</label>
@@ -132,9 +128,53 @@ export function settingsViewHtml() {
                 <button class="primary-button" id="account-register-submit" type="button">注册并登录</button>
               </div>
             </div>
+            <div id="account-reset-form" hidden>
+              <div class="setting-field">
+                <label for="account-reset-email">注册邮箱</label>
+                <input id="account-reset-email" type="email" spellcheck="false" autocomplete="email" placeholder="注册时使用的邮箱" />
+              </div>
+              <div class="model-actions">
+                <button class="plain-button" id="account-reset-send" type="button">发送验证码</button>
+              </div>
+              <div class="setting-field">
+                <label for="account-reset-code">邮箱验证码</label>
+                <input id="account-reset-code" type="text" inputmode="numeric" autocomplete="one-time-code" placeholder="6 位数字" />
+              </div>
+              <div class="setting-field">
+                <label for="account-reset-password">新密码</label>
+                <input id="account-reset-password" type="password" autocomplete="new-password" placeholder="至少 8 位" />
+              </div>
+              <div class="model-actions">
+                <button class="primary-button" id="account-reset-submit" type="button">重置密码</button>
+              </div>
+            </div>
           </div>
           <p class="settings-error" id="account-error" role="status" hidden></p>
           <p class="settings-note" id="account-note" role="status" hidden></p>
+        </div>
+      </section>
+
+      <section class="settings-section">
+        <div class="settings-section-head">
+          <h2>全局快捷键</h2>
+          <p>NibChat 在后台或托盘时同样有效。点一下开始录制，按 ESC 清空该项。</p>
+        </div>
+        <div class="settings-card">${shortcutRows}</div>
+        <p class="settings-error" id="shortcut-error" role="status" hidden></p>
+      </section>
+
+      <section class="settings-section">
+        <div class="settings-section-head">
+          <h2>启动</h2>
+          <p>登录系统后自动打开 NibChat，窗口默认收在托盘里，按快捷键随时唤出。</p>
+        </div>
+        <div class="settings-card settings-card--padded">
+          <label class="setting-switch">
+            <input type="checkbox" id="autostart-toggle" />
+            <span class="setting-switch-track" aria-hidden="true"></span>
+            <span class="setting-switch-label">开机自动启动</span>
+          </label>
+          <p class="settings-error" id="autostart-error" role="status" hidden></p>
         </div>
       </section>
 

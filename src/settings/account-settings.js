@@ -9,19 +9,33 @@ export function initAccountSettings() {
   const userLine = document.querySelector("#account-user-line");
   const refreshButton = document.querySelector("#account-refresh");
   const logoutButton = document.querySelector("#account-logout");
+  const changeToggle = document.querySelector("#account-change-toggle");
+  const changeForm = document.querySelector("#account-change-form");
+  const changeOld = document.querySelector("#account-change-old");
+  const changeNew = document.querySelector("#account-change-new");
+  const changeConfirm = document.querySelector("#account-change-confirm");
+  const changeSubmit = document.querySelector("#account-change-submit");
   const tabLogin = document.querySelector("#account-tab-login");
   const tabRegister = document.querySelector("#account-tab-register");
+  const tabReset = document.querySelector("#account-tab-reset");
   const loginForm = document.querySelector("#account-login-form");
   const registerForm = document.querySelector("#account-register-form");
+  const resetForm = document.querySelector("#account-reset-form");
   const loginUsername = document.querySelector("#account-login-username");
   const loginPassword = document.querySelector("#account-login-password");
   const loginSubmit = document.querySelector("#account-login-submit");
+  const forgotButton = document.querySelector("#account-forgot");
   const registerUsername = document.querySelector("#account-register-username");
   const registerEmail = document.querySelector("#account-register-email");
   const registerPassword = document.querySelector("#account-register-password");
   const registerSend = document.querySelector("#account-register-send");
   const registerCode = document.querySelector("#account-register-code");
   const registerSubmit = document.querySelector("#account-register-submit");
+  const resetEmail = document.querySelector("#account-reset-email");
+  const resetSend = document.querySelector("#account-reset-send");
+  const resetCode = document.querySelector("#account-reset-code");
+  const resetPassword = document.querySelector("#account-reset-password");
+  const resetSubmit = document.querySelector("#account-reset-submit");
   const error = document.querySelector("#account-error");
   const note = document.querySelector("#account-note");
   const view = document.querySelector("#settings-view");
@@ -43,7 +57,18 @@ export function initAccountSettings() {
 
   function setBusy(value) {
     busy = value;
-    for (const button of [refreshButton, logoutButton, loginSubmit, registerSend, registerSubmit]) {
+    for (const button of [
+      refreshButton,
+      logoutButton,
+      changeToggle,
+      changeSubmit,
+      loginSubmit,
+      registerSend,
+      registerSubmit,
+      forgotButton,
+      resetSend,
+      resetSubmit,
+    ]) {
       if (button) button.disabled = value;
     }
     refreshButton?.classList.toggle("is-testing", value);
@@ -51,12 +76,17 @@ export function initAccountSettings() {
 
   function setMode(next) {
     mode = next;
-    tabLogin.classList.toggle("is-active", mode === "login");
-    tabRegister.classList.toggle("is-active", mode === "register");
-    tabLogin.setAttribute("aria-selected", String(mode === "login"));
-    tabRegister.setAttribute("aria-selected", String(mode === "register"));
+    for (const [tab, name] of [
+      [tabLogin, "login"],
+      [tabRegister, "register"],
+      [tabReset, "reset"],
+    ]) {
+      tab.classList.toggle("is-active", mode === name);
+      tab.setAttribute("aria-selected", String(mode === name));
+    }
     loginForm.hidden = mode !== "login";
     registerForm.hidden = mode !== "register";
+    resetForm.hidden = mode !== "reset";
     setError("");
     setNote("");
   }
@@ -65,6 +95,7 @@ export function initAccountSettings() {
     const logged = Boolean(state?.loggedIn);
     loggedIn.hidden = !logged;
     loggedOut.hidden = logged;
+    if (!logged) changeForm.hidden = true;
     if (logged) {
       title.textContent = state.username ? `已登录 · ${state.username}` : "已登录";
       hint.textContent = state.email || "NibChat 官方账号";
@@ -80,6 +111,10 @@ export function initAccountSettings() {
       userLine.textContent = "";
     }
     if (state?.problem) setError(state.problem);
+  }
+
+  function minutesOf(result) {
+    return Math.max(1, Math.round(Number(result?.expiresIn) || 600) / 60);
   }
 
   async function load() {
@@ -139,8 +174,7 @@ export function initAccountSettings() {
         email: registerEmail.value.trim(),
         password: registerPassword.value,
       });
-      const minutes = Math.max(1, Math.round(Number(result?.expiresIn) || 600) / 60);
-      setNote(`验证码已发送到邮箱，${minutes} 分钟内有效`);
+      setNote(`验证码已发送到邮箱，${minutesOf(result)} 分钟内有效`);
       registerCode.focus();
     } catch (reason) {
       setError(String(reason));
@@ -170,6 +204,77 @@ export function initAccountSettings() {
     }
   }
 
+  async function sendResetCode() {
+    if (busy) return;
+    setError("");
+    setNote("");
+    setBusy(true);
+    try {
+      const result = await invoke("account_reset_password_request_code", {
+        email: resetEmail.value.trim(),
+      });
+      setNote(`如果该邮箱已注册，验证码已发送，${minutesOf(result)} 分钟内有效`);
+      resetCode.focus();
+    } catch (reason) {
+      setError(String(reason));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function submitReset() {
+    if (busy) return;
+    setError("");
+    setNote("");
+    setBusy(true);
+    try {
+      const email = resetEmail.value.trim();
+      render(
+        await invoke("account_reset_password_verify", {
+          email,
+          code: resetCode.value.trim(),
+          newPassword: resetPassword.value,
+        }),
+      );
+      resetCode.value = "";
+      resetPassword.value = "";
+      setMode("login");
+      loginUsername.value = email;
+      setNote("密码已重置，请用新密码登录");
+    } catch (reason) {
+      setError(String(reason));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function changePassword() {
+    if (busy) return;
+    setError("");
+    setNote("");
+    if (changeNew.value !== changeConfirm.value) {
+      setError("两次输入的新密码不一致");
+      return;
+    }
+    setBusy(true);
+    try {
+      const state = await invoke("account_change_password", {
+        oldPassword: changeOld.value,
+        newPassword: changeNew.value,
+      });
+      render(state);
+      changeOld.value = "";
+      changeNew.value = "";
+      changeConfirm.value = "";
+      changeForm.hidden = true;
+      setNote("密码已修改，其他设备上的登录已失效");
+    } catch (reason) {
+      setError(String(reason));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function logout() {
     if (busy) return;
     setError("");
@@ -188,9 +293,23 @@ export function initAccountSettings() {
 
   tabLogin.addEventListener("click", () => setMode("login"));
   tabRegister.addEventListener("click", () => setMode("register"));
+  tabReset.addEventListener("click", () => setMode("reset"));
+  forgotButton.addEventListener("click", () => {
+    resetEmail.value = loginUsername.value.trim();
+    setMode("reset");
+  });
   loginSubmit.addEventListener("click", () => void login());
   registerSend.addEventListener("click", () => void sendCode());
   registerSubmit.addEventListener("click", () => void verify());
+  resetSend.addEventListener("click", () => void sendResetCode());
+  resetSubmit.addEventListener("click", () => void submitReset());
+  changeToggle.addEventListener("click", () => {
+    changeForm.hidden = !changeForm.hidden;
+    setError("");
+    setNote("");
+    if (!changeForm.hidden) changeOld.focus();
+  });
+  changeSubmit.addEventListener("click", () => void changePassword());
   refreshButton.addEventListener("click", () => void refresh());
   logoutButton.addEventListener("click", () => void logout());
 
@@ -202,18 +321,37 @@ export function initAccountSettings() {
       }
     });
   }
-  registerPassword.addEventListener("keydown", (event) => {
+  for (const input of [registerPassword, registerCode]) {
+    input.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" && !event.isComposing) {
+        event.preventDefault();
+        if (input === registerPassword) void sendCode();
+        else void verify();
+      }
+    });
+  }
+  for (const input of [resetCode, resetPassword]) {
+    input.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" && !event.isComposing) {
+        event.preventDefault();
+        void submitReset();
+      }
+    });
+  }
+  resetEmail.addEventListener("keydown", (event) => {
     if (event.key === "Enter" && !event.isComposing) {
       event.preventDefault();
-      void sendCode();
+      void sendResetCode();
     }
   });
-  registerCode.addEventListener("keydown", (event) => {
-    if (event.key === "Enter" && !event.isComposing) {
-      event.preventDefault();
-      void verify();
-    }
-  });
+  for (const input of [changeOld, changeNew, changeConfirm]) {
+    input.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" && !event.isComposing) {
+        event.preventDefault();
+        void changePassword();
+      }
+    });
+  }
 
   new MutationObserver(() => {
     if (!view.hidden) void refresh({ quiet: true });

@@ -162,6 +162,8 @@ fn describe_failure(reply: &ApiReply) -> String {
         .unwrap_or("");
     let mapped = match raw {
         "invalid username or password" => "用户名或密码错误".to_string(),
+        "old password is incorrect" => "当前密码不正确".to_string(),
+        "account not found" => "账号不存在".to_string(),
         "username already exists" => "用户名已被占用".to_string(),
         "email already exists" => "邮箱已被注册".to_string(),
         "verification code expired or not found" => "验证码已过期或不存在，请重新获取".to_string(),
@@ -298,7 +300,7 @@ pub async fn account_login(
 ) -> Result<AccountState, String> {
     let username = username.trim().to_string();
     if username.is_empty() {
-        return Err("请输入用户名".into());
+        return Err("请输入用户名或邮箱".into());
     }
     if password.is_empty() {
         return Err("请输入密码".into());
@@ -329,15 +331,19 @@ pub async fn account_register_request_code(
 ) -> Result<Value, String> {
     let username = username.trim().to_string();
     let email = email.trim().to_string();
-    if username.is_empty() || email.is_empty() || password.is_empty() {
-        return Err("请填写用户名、邮箱和密码".into());
+    if email.is_empty() || password.is_empty() {
+        return Err("请填写邮箱和密码".into());
     }
     let stored = load_stored(&app);
     let client = http_client()?;
+    let mut body = json!({ "email": email, "password": password });
+    if !username.is_empty() {
+        body["username"] = json!(username);
+    }
     let reply = post_json(
         &client,
         &format!("{}/api/auth/register/request-code", stored.server),
-        json!({ "username": username, "email": email, "password": password }),
+        body,
         None,
     )
     .await?;
@@ -381,6 +387,122 @@ pub async fn account_register_verify(
     let next = decode_auth(&stored, &reply.body)?;
     save_stored(&app, &next)?;
     Ok(state_from(&next, None))
+}
+
+#[tauri::command]
+pub async fn account_change_password(
+    app: AppHandle,
+    old_password: String,
+    new_password: String,
+) -> Result<AccountState, String> {
+    if old_password.is_empty() {
+        return Err("请输入当前密码".into());
+    }
+    if new_password.is_empty() {
+        return Err("请输入新密码".into());
+    }
+    let stored = load_stored(&app);
+    if stored.token.trim().is_empty() {
+        return Err("请先登录".into());
+    }
+    let client = http_client()?;
+    let reply = post_json(
+        &client,
+        &format!("{}/api/auth/change-password", stored.server),
+        json!({ "old_password": old_password, "new_password": new_password }),
+        Some(&stored.token),
+    )
+    .await?;
+    if !ok_reply(&reply) {
+        if reply.status == 401 && describe_failure(&reply) == "登录已失效，请重新登录" {
+            clear_stored(&app);
+        }
+        return Err(describe_failure(&reply));
+    }
+    let token = reply
+        .body
+        .get("token")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    if token.is_empty() {
+        return Err("服务器返回的新登录数据不完整".into());
+    }
+    let mut next = stored.clone();
+    next.token = token;
+    if let Some(expires_at) = reply.body.get("expires_at").and_then(Value::as_str) {
+        next.expires_at = expires_at.to_string();
+    }
+    save_stored(&app, &next)?;
+    Ok(state_from(&next, None))
+}
+
+#[tauri::command]
+pub async fn account_reset_password_request_code(
+    app: AppHandle,
+    email: String,
+) -> Result<Value, String> {
+    let email = email.trim().to_string();
+    if email.is_empty() {
+        return Err("请输入注册邮箱".into());
+    }
+    let stored = load_stored(&app);
+    let client = http_client()?;
+    let reply = post_json(
+        &client,
+        &format!("{}/api/auth/password-reset/request-code", stored.server),
+        json!({ "email": email }),
+        None,
+    )
+    .await?;
+    if !ok_reply(&reply) {
+        return Err(describe_failure(&reply));
+    }
+    let expires_in = reply
+        .body
+        .get("expires_in")
+        .and_then(Value::as_u64)
+        .unwrap_or(600);
+    Ok(json!({ "expiresIn": expires_in }))
+}
+
+#[tauri::command]
+pub async fn account_reset_password_verify(
+    app: AppHandle,
+    email: String,
+    code: String,
+    new_password: String,
+) -> Result<AccountState, String> {
+    let email = email.trim().to_string();
+    let code = code.trim().to_string();
+    if email.is_empty() {
+        return Err("请输入注册邮箱".into());
+    }
+    if code.is_empty() {
+        return Err("请输入验证码".into());
+    }
+    if new_password.is_empty() {
+        return Err("请输入新密码".into());
+    }
+    let stored = load_stored(&app);
+    let client = http_client()?;
+    let reply = post_json(
+        &client,
+        &format!("{}/api/auth/password-reset/verify", stored.server),
+        json!({ "email": email, "code": code, "new_password": new_password }),
+        None,
+    )
+    .await?;
+    if !ok_reply(&reply) {
+        return Err(describe_failure(&reply));
+    }
+    clear_stored(&app);
+    let cleared = StoredAccount {
+        server: stored.server.clone(),
+        ..Default::default()
+    };
+    Ok(state_from(&cleared, None))
 }
 
 #[tauri::command]
@@ -477,5 +599,17 @@ mod tests {
             ..Default::default()
         };
         assert!(!state_from(&cleared, None).logged_in);
+    }
+
+    #[test]
+    fn password_errors_are_translated() {
+        assert_eq!(
+            describe_failure(&reply(401, "old password is incorrect")),
+            "当前密码不正确"
+        );
+        assert_eq!(
+            describe_failure(&reply(401, "account not found")),
+            "账号不存在"
+        );
     }
 }
