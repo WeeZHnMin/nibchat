@@ -35,10 +35,12 @@
 
 **每次修改 `docs/`（尤其是 `docs/index.html`）并推送到远程后，必须同步更新到花生壳，否则线上还是旧页面。**
 
+发布时要把**整个 `docs` 文件夹**（`index.html`、`screenshots/`、`images/`、`blog/`、`.nojekyll` 等全部文件，保持目录结构）一起上传，不能只传 `docs/index.html` 单个文件，否则截图、背景图等静态资源会缺失或还是旧图。
+
 `hsk-cli file-hosting update` 不支持直接传目录（会报「不支持的文件类型：(无扩展名)」），必须先打包成 zip 再更新：
 
 ```powershell
-# 1) 把 docs 全部内容（含隐藏文件 .nojekyll，index.html 在 zip 根目录）打成 zip
+# 1) 把整个 docs 文件夹全部内容（含隐藏文件 .nojekyll，index.html 在 zip 根目录）打成 zip
 Compress-Archive -Path "docs\*" -DestinationPath "$env:TEMP\nibchat-docs-update.zip" -Force
 # 确认 .nojekyll 等隐藏文件也在包里（如不在，手动加入后再压缩）
 
