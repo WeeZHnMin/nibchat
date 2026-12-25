@@ -3,7 +3,23 @@ import { invoke } from "@tauri-apps/api/core";
 import { icon } from "../app/icons";
 import { formatFileSize } from "../ui/format";
 
-const PAGE_SIZE = 20;
+const PAGE_SIZES = [10, 20, 50, 100];
+const PAGE_SIZE_KEY = "nibchat.kb.pageSize";
+
+function loadPageSize() {
+  try {
+    const value = Number(localStorage.getItem(PAGE_SIZE_KEY));
+    return PAGE_SIZES.includes(value) ? value : 20;
+  } catch {
+    return 20;
+  }
+}
+
+function savePageSize(value) {
+  try {
+    localStorage.setItem(PAGE_SIZE_KEY, String(value));
+  } catch {}
+}
 const SKIP_CONFIRM_KEY = "nibchat.kb.skipDeleteConfirm";
 
 function loadSkipConfirm() {
@@ -75,6 +91,7 @@ export class KnowledgeView extends PanelView {
   #busy = false;
   #jobsOpen = false;
   #page = 1;
+  #pageSize = loadPageSize();
   #skipDeleteConfirm = loadSkipConfirm();
   #modal = null;
   #modalFinish = null;
@@ -228,11 +245,12 @@ export class KnowledgeView extends PanelView {
       return;
     }
     this.#emptyEl.hidden = true;
-    const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+    const size = this.#pageSize;
+    const pages = Math.max(1, Math.ceil(filtered.length / size));
     if (this.#page > pages) this.#page = pages;
     if (this.#page < 1) this.#page = 1;
-    const start = (this.#page - 1) * PAGE_SIZE;
-    const shown = filtered.slice(start, start + PAGE_SIZE);
+    const start = (this.#page - 1) * size;
+    const shown = filtered.slice(start, start + size);
     for (const doc of shown) {
       this.#listEl.append(this.#buildRow(doc));
     }
@@ -253,6 +271,28 @@ export class KnowledgeView extends PanelView {
     const info = document.createElement("span");
     info.className = "kb-pager-info";
     info.textContent = `第 ${page} / ${pages} 页 · 共 ${total} 篇`;
+
+    const sizeLabel = document.createElement("label");
+    sizeLabel.className = "kb-pager-size";
+    const sizeText = document.createElement("span");
+    sizeText.textContent = "每页";
+    const sizeSelect = document.createElement("select");
+    sizeSelect.setAttribute("aria-label", "每页条数");
+    for (const size of PAGE_SIZES) {
+      const option = document.createElement("option");
+      option.value = String(size);
+      option.textContent = `${size} 条`;
+      option.selected = size === this.#pageSize;
+      sizeSelect.append(option);
+    }
+    sizeSelect.addEventListener("change", () => {
+      const next = Number(sizeSelect.value) || 20;
+      this.#pageSize = next;
+      savePageSize(next);
+      this.#page = 1;
+      this.#renderDocuments();
+    });
+    sizeLabel.append(sizeText, sizeSelect);
 
     const prev = document.createElement("button");
     prev.type = "button";
@@ -278,7 +318,7 @@ export class KnowledgeView extends PanelView {
       this.#listEl.scrollIntoView({ block: "nearest" });
     });
 
-    box.append(prev, info, next);
+    box.append(prev, info, next, sizeLabel);
   }
 
   #syncSelectionUi() {
