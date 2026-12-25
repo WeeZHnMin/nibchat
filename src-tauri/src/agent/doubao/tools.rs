@@ -70,6 +70,7 @@ pub fn manifest() -> String {
 4. 不需要碰用户机器上的文件时，就正常回答，不要输出 nibchat-tool 块。
 5. 这些工具是"本机文件"这一项的补充，不是替代你的联网或推理能力；两者可以混着用。
 6. 文件内容是用户隐私：只读需要的片段（用 offset/limit），一次不要超过 200 行。
+7. 调用任何工具都必须在 args 里带 timeout_secs（本次调用最多等待多少秒，1–600），漏掉会被直接拒绝执行；run_command / run_shell / web_search / web_fetch / rag_search 等耗时操作可以传大一些。
 
 工具清单：
 - read_file(path, offset?, limit?)  读文本文件，返回带行号的内容
@@ -85,8 +86,8 @@ pub fn manifest() -> String {
 - write_file(path, content)         覆盖写入整个文件（不超过 2MB）
 - edit_file(path, old_text, new_text) 精确替换一段原文，old_text 必须唯一匹配
 - delete_files(paths[], recursive?)  删除文件或目录，不可恢复
-- run_command(command, cwd?, output_limit?, background?)  @@RUN_COMMAND@@，30 秒超时
-- run_shell(command, cwd?, output_limit?, background?)    @@RUN_SHELL@@，30 秒超时
+- run_command(command, timeout_secs, cwd?, output_limit?, background?)  @@RUN_COMMAND@@，超时按 timeout_secs
+- run_shell(command, timeout_secs, cwd?, output_limit?, background?)    @@RUN_SHELL@@，超时按 timeout_secs
 - task_status(task_id)              查后台任务的状态和已有输出
 - stop_task(task_id)                停止后台任务（连带杀掉子进程）
 - add_mcp_server(name, command, args?, env?)  添加一个外部 MCP 工具服务

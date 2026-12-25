@@ -186,6 +186,7 @@ async fn run(
     cwd: Option<&str>,
     limit: usize,
     cancel: Option<CancelFlag>,
+    timeout_secs: u64,
 ) -> Result<String, String> {
     let mut command = Command::new(program);
     command
@@ -221,7 +222,7 @@ async fn run(
     let mut cancelled = false;
     let status = {
         let wait = tokio::time::timeout(
-            std::time::Duration::from_secs(TIMEOUT_SECS),
+            std::time::Duration::from_secs(timeout_secs),
             child.wait(),
         );
         tokio::pin!(wait);
@@ -230,7 +231,7 @@ async fn run(
                 result = &mut wait => {
                     break Some(
                         result
-                            .map_err(|_| format!("命令超时（{TIMEOUT_SECS} 秒）"))?
+                            .map_err(|_| format!("命令超时（{timeout_secs} 秒）"))?
                             .map_err(|error| format!("等待进程失败: {error}"))?,
                     );
                 }
@@ -395,6 +396,12 @@ pub async fn call(
         .and_then(Value::as_u64)
         .map(|value| value as usize)
         .unwrap_or(DEFAULT_OUTPUT_LIMIT);
+    let timeout_secs = arguments
+        .get("timeout_secs")
+        .and_then(Value::as_u64)
+        .filter(|value| *value > 0)
+        .map(|value| value.min(600))
+        .unwrap_or(TIMEOUT_SECS);
     // 后台模式：起进程就返回任务 id，之后由模型用 task_status / stop_task 控制。
     if arguments.get("background").and_then(Value::as_bool) == Some(true) {
         let (program, args) = if tool == "run_shell" {
@@ -416,8 +423,8 @@ pub async fn call(
     }
 
     match tool {
-        "run_command" => run_command(command, cwd, limit, cancel).await,
-        "run_shell" => run_shell(command, cwd, limit, cancel).await,
+        "run_command" => run_command(command, cwd, limit, cancel, timeout_secs).await,
+        "run_shell" => run_shell(command, cwd, limit, cancel, timeout_secs).await,
         other => Err(format!("未知工具: {other}")),
     }
 }
@@ -454,7 +461,7 @@ fn report_status(id: &str) -> Result<String, String> {
 }
 
 #[cfg(windows)]
-async fn run_command(command: &str, cwd: &str, limit: usize, cancel: Option<CancelFlag>) -> Result<String, String> {
+async fn run_command(command: &str, cwd: &str, limit: usize, cancel: Option<CancelFlag>, timeout_secs: u64) -> Result<String, String> {
     let script = format!(
         "$ProgressPreference = 'SilentlyContinue'\n\
          [Console]::OutputEncoding = [System.Text.Encoding]::UTF8\n\
@@ -468,24 +475,25 @@ async fn run_command(command: &str, cwd: &str, limit: usize, cancel: Option<Canc
         Some(cwd),
         limit,
         cancel,
+        timeout_secs,
     )
     .await
 }
 
 #[cfg(not(windows))]
-async fn run_command(command: &str, cwd: &str, limit: usize, cancel: Option<CancelFlag>) -> Result<String, String> {
+async fn run_command(command: &str, cwd: &str, limit: usize, cancel: Option<CancelFlag>, timeout_secs: u64) -> Result<String, String> {
     // -l 让 shell 读登录配置，模型才能用上用户 PATH 里的工具
-    run("/bin/sh", &["-lc", command], Some(cwd), limit, cancel).await
+    run("/bin/sh", &["-lc", command], Some(cwd), limit, cancel, timeout_secs).await
 }
 
 #[cfg(windows)]
-async fn run_shell(command: &str, cwd: &str, limit: usize, cancel: Option<CancelFlag>) -> Result<String, String> {
-    run("cmd", &["/C", command], Some(cwd), limit, cancel).await
+async fn run_shell(command: &str, cwd: &str, limit: usize, cancel: Option<CancelFlag>, timeout_secs: u64) -> Result<String, String> {
+    run("cmd", &["/C", command], Some(cwd), limit, cancel, timeout_secs).await
 }
 
 #[cfg(not(windows))]
-async fn run_shell(command: &str, cwd: &str, limit: usize, cancel: Option<CancelFlag>) -> Result<String, String> {
-    run("/bin/sh", &["-c", command], Some(cwd), limit, cancel).await
+async fn run_shell(command: &str, cwd: &str, limit: usize, cancel: Option<CancelFlag>, timeout_secs: u64) -> Result<String, String> {
+    run("/bin/sh", &["-c", command], Some(cwd), limit, cancel, timeout_secs).await
 }
 
 pub fn describe_tools(tools: &[crate::tools::mcp::McpToolInfo]) -> String {

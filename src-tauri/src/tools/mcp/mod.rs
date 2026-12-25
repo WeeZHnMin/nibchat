@@ -17,6 +17,7 @@ use tokio::process::Command;
 use tokio::sync::Mutex as AsyncMutex;
 
 const CONNECT_TIMEOUT_MS: u64 = 20_000;
+const MAX_TOOL_TIMEOUT_SECS: u64 = 600;
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -73,6 +74,58 @@ pub fn tool_key(server: &str, tool: &str) -> String {
     format!("{server}__{tool}")
 }
 
+fn required_timeout_secs(arguments: &Value) -> Option<u64> {
+    let raw = arguments
+        .get("timeout_secs")
+        .or_else(|| arguments.get("timeoutSecs"))?;
+    let value = raw
+        .as_u64()
+        .or_else(|| raw.as_str().and_then(|text| text.trim().parse::<u64>().ok()))?;
+    if value == 0 {
+        return None;
+    }
+    Some(value.min(MAX_TOOL_TIMEOUT_SECS))
+}
+
+fn strip_timeout_args(mut arguments: Value) -> Value {
+    if let Some(object) = arguments.as_object_mut() {
+        object.remove("timeout_secs");
+        object.remove("timeoutSecs");
+    }
+    arguments
+}
+
+fn with_timeout_param(mut schema: Value, description: String) -> (Value, String) {
+    if let Some(object) = schema.as_object_mut() {
+        let properties = object
+            .entry("properties".to_string())
+            .or_insert_with(|| Value::Object(Default::default()));
+        if let Some(map) = properties.as_object_mut() {
+            map.insert(
+                "timeout_secs".into(),
+                serde_json::json!({
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": MAX_TOOL_TIMEOUT_SECS,
+                    "description": "必填：本次调用最多等待多少秒（1–600）。耗时操作可以调大，例如长命令、联网抓取"
+                }),
+            );
+        }
+        let required = object
+            .entry("required".to_string())
+            .or_insert_with(|| Value::Array(Vec::new()));
+        if let Some(list) = required.as_array_mut() {
+            if !list.iter().any(|item| item.as_str() == Some("timeout_secs")) {
+                list.push(Value::String("timeout_secs".into()));
+            }
+        }
+    }
+    let description = format!(
+        "{description}（每次调用都必须提供 timeout_secs 参数：本次调用超时秒数，1–{MAX_TOOL_TIMEOUT_SECS}，未提供会被拒绝）"
+    );
+    (schema, description)
+}
+
 fn resolve_program(command: &str) -> Result<std::path::PathBuf, String> {
     let trimmed = command.trim();
     if trimmed.is_empty() {
@@ -98,15 +151,17 @@ fn parse_local_tools(source: Value) -> Vec<McpToolInfo> {
                 .iter()
                 .filter_map(|tool| {
                     let name = tool.get("name")?.as_str()?.to_string();
-                    let schema = tool.get("inputSchema").cloned().unwrap_or(Value::Null);
+                    let raw_schema = tool.get("inputSchema").cloned().unwrap_or(Value::Null);
+                    let raw_description = tool
+                        .get("description")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_string();
+                    let (schema, description) = with_timeout_param(raw_schema, raw_description);
                     Some(McpToolInfo {
                         server: BUILTIN_SERVER.into(),
                         name,
-                        description: tool
-                            .get("description")
-                            .and_then(Value::as_str)
-                            .unwrap_or("")
-                            .to_string(),
+                        description,
                         schema: schema.clone(),
                         input_schema: schema,
                     })
@@ -120,15 +175,17 @@ fn server_tools(server: &str, tools: &[rmcp::model::Tool]) -> Vec<McpToolInfo> {
     tools
         .iter()
         .map(|tool| {
-            let schema = Value::Object((*tool.input_schema).clone());
+            let raw_schema = Value::Object((*tool.input_schema).clone());
+            let raw_description = tool
+                .description
+                .as_ref()
+                .map(|text| text.to_string())
+                .unwrap_or_default();
+            let (schema, description) = with_timeout_param(raw_schema, raw_description);
             McpToolInfo {
                 server: server.to_string(),
                 name: tool.name.to_string(),
-                description: tool
-                    .description
-                    .as_ref()
-                    .map(|text| text.to_string())
-                    .unwrap_or_default(),
+                description,
                 schema: schema.clone(),
                 input_schema: schema,
             }
@@ -322,31 +379,45 @@ impl McpManager {
         media: Option<std::sync::Arc<dyn files::MediaSink>>,
         cancel: Option<builtin::CancelFlag>,
     ) -> Result<String, String> {
-        if server == BUILTIN_SERVER {
-            return self
-                .call_builtin_with(app, tool, arguments, media, cancel)
-                .await;
-        }
-        // 只在锁内取一份句柄，锁外再 await 调用：慢 MCP 不会堵住其他服务和重连。
-        let client = {
-            let clients = self.clients.lock().await;
-            clients
-                .get(server)
-                .cloned()
-                .ok_or_else(|| format!("MCP 服务 {server} 未连接"))?
+        let Some(timeout_secs) = required_timeout_secs(&arguments) else {
+            return Err(format!(
+                "工具 {tool} 缺少必填参数 timeout_secs（本次调用超时秒数，1–{MAX_TOOL_TIMEOUT_SECS}）"
+            ));
         };
-        let object = arguments
-            .as_object()
-            .cloned()
-            .unwrap_or_default();
-        let result = client
-            .call_tool(CallToolRequestParams::new(tool.to_string()).with_arguments(object))
-            .await
-            .map_err(|error| format!("工具调用失败: {error}"))?;
-        if result.is_error.unwrap_or(false) {
-            return Err(result_text(&result));
+        let call = async {
+            if server == BUILTIN_SERVER {
+                return self
+                    .call_builtin_with(app, tool, arguments, media, cancel)
+                    .await;
+            }
+            let arguments = strip_timeout_args(arguments);
+            // 只在锁内取一份句柄，锁外再 await 调用：慢 MCP 不会堵住其他服务和重连。
+            let client = {
+                let clients = self.clients.lock().await;
+                clients
+                    .get(server)
+                    .cloned()
+                    .ok_or_else(|| format!("MCP 服务 {server} 未连接"))?
+            };
+            let object = arguments
+                .as_object()
+                .cloned()
+                .unwrap_or_default();
+            let result = client
+                .call_tool(CallToolRequestParams::new(tool.to_string()).with_arguments(object))
+                .await
+                .map_err(|error| format!("工具调用失败: {error}"))?;
+            if result.is_error.unwrap_or(false) {
+                return Err(result_text(&result));
+            }
+            Ok(result_text(&result))
+        };
+        match tokio::time::timeout(Duration::from_secs(timeout_secs), call).await {
+            Ok(result) => result,
+            Err(_) => Err(format!(
+                "工具 {tool} 执行超时（超过 {timeout_secs} 秒），已中止"
+            )),
         }
-        Ok(result_text(&result))
     }
 
     pub async fn call_builtin_with(
