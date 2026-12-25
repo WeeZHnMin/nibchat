@@ -157,44 +157,9 @@ export function settingsViewHtml() {
       </section>
 
       <section class="settings-section">
-        <details class="settings-fold">
-          <summary class="settings-section-head">
-            <h2>全局快捷键</h2>
-          <p>NibChat 在后台或托盘时同样有效。点一下开始录制，按 ESC 清空该项。</p>
-          </summary>
-          <div class="settings-fold-body">
-        <div class="settings-card">${shortcutRows}</div>
-        <p class="settings-error" id="shortcut-error" role="status" hidden></p>
-          </div>
-        </details>
-      </section>
-
-      <section class="settings-section">
-        <details class="settings-fold">
-          <summary class="settings-section-head">
-            <h2>启动</h2>
-          <p>登录系统后自动打开 NibChat，窗口默认收在托盘里，按快捷键随时唤出。</p>
-          </summary>
-          <div class="settings-fold-body">
-        <div class="settings-card settings-card--padded">
-          <label class="setting-switch">
-            <input type="checkbox" id="autostart-toggle" />
-            <span class="setting-switch-track" aria-hidden="true"></span>
-            <span class="setting-switch-label">开机自动启动</span>
-          </label>
-          <p class="settings-error" id="autostart-error" role="status" hidden></p>
-        </div>
-          </div>
-        </details>
-      </section>
-
-      <section class="settings-section">
-        <details class="settings-fold">
-          <summary class="settings-section-head">
+        <div class="settings-section-head">
             <h2>豆包登录</h2>
           <p>登录会在本机打开一个浏览器窗口，登录态只保存在本地。</p>
-          </summary>
-          <div class="settings-fold-body">
         <div class="settings-card settings-card--padded">
           <div class="setting-row">
             <div class="setting-copy">
@@ -240,17 +205,12 @@ export function settingsViewHtml() {
           <p class="settings-note" id="doubao-memory-note" role="status" hidden></p>
           <p class="field-hint doubao-memory-foot">豆包账号里的记忆，与下方 NibChat 本地记忆分开存储。这里可以查看和删除；新增或修改请在豆包对话里让它记住。</p>
         </div>
-          </div>
-        </details>
       </section>
 
       <section class="settings-section">
-        <details class="settings-fold">
-          <summary class="settings-section-head">
+        <div class="settings-section-head">
             <h2>模型 API</h2>
           <p>密钥只保存在本机，不写入聊天记录，页面也读不到明文。</p>
-          </summary>
-          <div class="settings-fold-body">
         <div class="settings-card settings-card--padded">
           <p class="settings-note" id="model-protocol-hint">
             豆包与 OpenAI 兼容模型都在输入栏的模型菜单里选，每个会话各自记住；下面填的是 OpenAI 兼容接口的配置。
@@ -300,6 +260,36 @@ export function settingsViewHtml() {
           <p class="settings-error" id="model-error" role="status" hidden></p>
           <p class="settings-note" id="model-test-result" role="status" hidden></p>
           <p class="path-hint" id="model-config-path">读取中…</p>
+        </div>
+      </section>
+
+      <section class="settings-section">
+        <details class="settings-fold">
+          <summary class="settings-section-head">
+            <h2>全局快捷键</h2>
+          <p>NibChat 在后台或托盘时同样有效。点一下开始录制，按 ESC 清空该项。</p>
+          </summary>
+          <div class="settings-fold-body">
+        <div class="settings-card">${shortcutRows}</div>
+        <p class="settings-error" id="shortcut-error" role="status" hidden></p>
+          </div>
+        </details>
+      </section>
+
+      <section class="settings-section">
+        <details class="settings-fold">
+          <summary class="settings-section-head">
+            <h2>启动</h2>
+          <p>登录系统后自动打开 NibChat，窗口默认收在托盘里，按快捷键随时唤出。</p>
+          </summary>
+          <div class="settings-fold-body">
+        <div class="settings-card settings-card--padded">
+          <label class="setting-switch">
+            <input type="checkbox" id="autostart-toggle" />
+            <span class="setting-switch-track" aria-hidden="true"></span>
+            <span class="setting-switch-label">开机自动启动</span>
+          </label>
+          <p class="settings-error" id="autostart-error" role="status" hidden></p>
         </div>
           </div>
         </details>
