@@ -115,10 +115,10 @@ export function settingsViewHtml() {
               </div>
               <div class="setting-field">
                 <label for="account-register-password">密码</label>
-                <input id="account-register-password" type="password" autocomplete="new-password" placeholder="至少 8 位" />
-              </div>
-              <div class="model-actions">
-                <button class="plain-button" id="account-register-send" type="button">发送验证码</button>
+                <div class="key-row">
+                  <input id="account-register-password" type="password" autocomplete="new-password" placeholder="至少 8 位" />
+                  <button class="plain-button" id="account-register-send" type="button">发送验证码</button>
+                </div>
               </div>
               <div class="setting-field">
                 <label for="account-register-code">邮箱验证码</label>
@@ -131,10 +131,10 @@ export function settingsViewHtml() {
             <div id="account-reset-form" hidden>
               <div class="setting-field">
                 <label for="account-reset-email">注册邮箱</label>
-                <input id="account-reset-email" type="email" spellcheck="false" autocomplete="email" placeholder="注册时使用的邮箱" />
-              </div>
-              <div class="model-actions">
-                <button class="plain-button" id="account-reset-send" type="button">发送验证码</button>
+                <div class="key-row">
+                  <input id="account-reset-email" type="email" spellcheck="false" autocomplete="email" placeholder="注册时使用的邮箱" />
+                  <button class="plain-button" id="account-reset-send" type="button">发送验证码</button>
+                </div>
               </div>
               <div class="setting-field">
                 <label for="account-reset-code">邮箱验证码</label>
