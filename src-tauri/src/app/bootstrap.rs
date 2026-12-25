@@ -9,6 +9,7 @@ pub fn initialize(app: &AppHandle) -> Result<(), String> {
     let _ = paths::ensure(app);
 
     let workspace = paths::ensure_workspace(app)?;
+    let _ = crate::feature::skills::ensure(app);
     app.manage(storage::Storage::initialize(app)?);
     app.manage(crate::agent::models::ModelSettings::load(app));
     app.manage(crate::agent::chat::ActiveStreams::default());

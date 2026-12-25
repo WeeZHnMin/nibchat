@@ -321,6 +321,24 @@ for line in sys.stdin:
 
       <section class="settings-section">
         <div class="settings-section-head">
+          <h2>技能（Skills）</h2>
+          <p>把技能文件夹放进这个目录就能用：每个技能一个子文件夹，里面放 SKILL.md。可以直接在聊天页让 Agent 帮你新建、修改或删除技能。</p>
+        </div>
+        <div class="settings-card settings-card--padded">
+          <div class="setting-field">
+            <label for="skills-path">技能目录</label>
+            <div class="key-row">
+              <input id="skills-path" type="text" readonly spellcheck="false" autocomplete="off" />
+              <button class="plain-button" id="skills-open" type="button" title="在资源管理器中打开技能目录">打开文件夹</button>
+            </div>
+            <span class="field-hint" id="skills-hint">模型能通过文件工具读写这个目录；聊天时可以直接说「把这段步骤存成一个技能」。</span>
+          </div>
+          <p class="field-hint" id="skills-count"></p>
+        </div>
+      </section>
+
+      <section class="settings-section">
+        <div class="settings-section-head">
           <h2>NibChat 本地记忆</h2>
           <p>NibChat 自己保存在本机的长期记忆，跨会话生效、最多 50 条，与豆包账号里的记忆互不相通。</p>
         </div>

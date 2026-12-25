@@ -5,3 +5,4 @@ pub mod memory;
 pub mod title;
 pub mod translate;
 pub mod translate_config;
+pub mod skills;

@@ -160,6 +160,11 @@ pub async fn send_chat(
         system.push_str("\n\n");
         system.push_str(&memory);
     }
+    let skills = crate::feature::skills::context_block(&app);
+    if !skills.is_empty() {
+        system.push_str("\n\n");
+        system.push_str(&skills);
+    }
     let messages = build_messages_with(stored, &system);
     let stream_id = uuid::Uuid::new_v4().to_string();
     {
