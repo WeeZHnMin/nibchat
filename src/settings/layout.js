@@ -44,10 +44,12 @@ export function settingsViewHtml() {
       </header>
 
       <section class="settings-section">
-        <div class="settings-section-head">
-          <h2>NibChat 官方账号</h2>
+        <details class="settings-fold" name="settings-fold" open>
+          <summary class="settings-section-head">
+            <h2>NibChat 官方账号</h2>
           <p>登录后可使用 NibChat 官方的知识库（RAG）存储与查询功能。账号密码之外的大模型 API 密钥等敏感信息仍只保存在本机，不会上传。</p>
-        </div>
+          </summary>
+          <div class="settings-fold-body">
         <div class="settings-card settings-card--padded" id="account-card">
           <div class="setting-row">
             <div class="setting-copy">
@@ -152,22 +154,30 @@ export function settingsViewHtml() {
           <p class="settings-error" id="account-error" role="status" hidden></p>
           <p class="settings-note" id="account-note" role="status" hidden></p>
         </div>
+          </div>
+        </details>
       </section>
 
       <section class="settings-section">
-        <div class="settings-section-head">
-          <h2>全局快捷键</h2>
+        <details class="settings-fold" name="settings-fold">
+          <summary class="settings-section-head">
+            <h2>全局快捷键</h2>
           <p>NibChat 在后台或托盘时同样有效。点一下开始录制，按 ESC 清空该项。</p>
-        </div>
+          </summary>
+          <div class="settings-fold-body">
         <div class="settings-card">${shortcutRows}</div>
         <p class="settings-error" id="shortcut-error" role="status" hidden></p>
+          </div>
+        </details>
       </section>
 
       <section class="settings-section">
-        <div class="settings-section-head">
-          <h2>启动</h2>
+        <details class="settings-fold" name="settings-fold">
+          <summary class="settings-section-head">
+            <h2>启动</h2>
           <p>登录系统后自动打开 NibChat，窗口默认收在托盘里，按快捷键随时唤出。</p>
-        </div>
+          </summary>
+          <div class="settings-fold-body">
         <div class="settings-card settings-card--padded">
           <label class="setting-switch">
             <input type="checkbox" id="autostart-toggle" />
@@ -176,13 +186,17 @@ export function settingsViewHtml() {
           </label>
           <p class="settings-error" id="autostart-error" role="status" hidden></p>
         </div>
+          </div>
+        </details>
       </section>
 
       <section class="settings-section">
-        <div class="settings-section-head">
-          <h2>豆包登录</h2>
+        <details class="settings-fold" name="settings-fold">
+          <summary class="settings-section-head">
+            <h2>豆包登录</h2>
           <p>登录会在本机打开一个浏览器窗口，登录态只保存在本地。</p>
-        </div>
+          </summary>
+          <div class="settings-fold-body">
         <div class="settings-card settings-card--padded">
           <div class="setting-row">
             <div class="setting-copy">
@@ -228,13 +242,17 @@ export function settingsViewHtml() {
           <p class="settings-note" id="doubao-memory-note" role="status" hidden></p>
           <p class="field-hint doubao-memory-foot">豆包账号里的记忆，与下方 NibChat 本地记忆分开存储。这里可以查看和删除；新增或修改请在豆包对话里让它记住。</p>
         </div>
+          </div>
+        </details>
       </section>
 
       <section class="settings-section">
-        <div class="settings-section-head">
-          <h2>模型 API</h2>
+        <details class="settings-fold" name="settings-fold">
+          <summary class="settings-section-head">
+            <h2>模型 API</h2>
           <p>密钥只保存在本机，不写入聊天记录，页面也读不到明文。</p>
-        </div>
+          </summary>
+          <div class="settings-fold-body">
         <div class="settings-card settings-card--padded">
           <p class="settings-note" id="model-protocol-hint">
             豆包与 OpenAI 兼容模型都在输入栏的模型菜单里选，每个会话各自记住；下面填的是 OpenAI 兼容接口的配置。
@@ -285,13 +303,17 @@ export function settingsViewHtml() {
           <p class="settings-note" id="model-test-result" role="status" hidden></p>
           <p class="path-hint" id="model-config-path">读取中…</p>
         </div>
+          </div>
+        </details>
       </section>
 
       <section class="settings-section">
-        <div class="settings-section-head">
-          <h2>系统提示词</h2>
+        <details class="settings-fold" name="settings-fold">
+          <summary class="settings-section-head">
+            <h2>系统提示词</h2>
           <p>每次对话都会把它放在最前面发给模型。改了只影响 OpenAI 兼容协议；豆包协议把上下文存在服务端，改这里不生效。</p>
-        </div>
+          </summary>
+          <div class="settings-fold-body">
         <div class="settings-card settings-card--padded">
           <div class="setting-field">
             <textarea id="system-prompt" class="system-prompt-input" spellcheck="false" rows="10"></textarea>
@@ -303,13 +325,17 @@ export function settingsViewHtml() {
             <span class="settings-error" id="system-prompt-error" role="status" hidden></span>
           </div>
         </div>
+          </div>
+        </details>
       </section>
 
       <section class="settings-section">
-        <div class="settings-section-head">
-          <h2>文件工具</h2>
+        <details class="settings-fold" name="settings-fold">
+          <summary class="settings-section-head">
+            <h2>文件工具</h2>
           <p>内置的文件读写工具只能访问这个目录及其子目录。上传的附件也会存在这里的 uploads/ 下。</p>
-        </div>
+          </summary>
+          <div class="settings-fold-body">
         <div class="settings-card settings-card--padded">
           <div class="setting-field">
             <label for="workspace-path">工作目录</label>
@@ -321,13 +347,17 @@ export function settingsViewHtml() {
             <span class="field-hint" id="workspace-hint">所有相对路径都基于此目录</span>
           </div>
         </div>
+          </div>
+        </details>
       </section>
 
       <section class="settings-section">
-        <div class="settings-section-head">
-          <h2>MCP 工具服务</h2>
+        <details class="settings-fold" name="settings-fold">
+          <summary class="settings-section-head">
+            <h2>MCP 工具服务</h2>
           <p>通过 stdio 启动本机进程，模型可调用其声明的工具。</p>
-        </div>
+          </summary>
+          <div class="settings-fold-body">
         <div class="settings-card settings-card--padded">
           <p class="mcp-summary" id="mcp-summary">尚未配置任何工具服务</p>
           <div class="mcp-list" id="mcp-list"></div>
@@ -428,13 +458,17 @@ for line in sys.stdin:
             <span class="settings-error" id="mcp-error" role="status" hidden></span>
           </div>
         </div>
+          </div>
+        </details>
       </section>
 
       <section class="settings-section">
-        <div class="settings-section-head">
-          <h2>技能（Skills）</h2>
+        <details class="settings-fold" name="settings-fold">
+          <summary class="settings-section-head">
+            <h2>技能（Skills）</h2>
           <p>把技能文件夹放进这个目录就能用：每个技能一个子文件夹，里面放 SKILL.md。可以直接在聊天页让 Agent 帮你新建、修改或删除技能。</p>
-        </div>
+          </summary>
+          <div class="settings-fold-body">
         <div class="settings-card settings-card--padded">
           <div class="setting-field">
             <label for="skills-path">技能目录</label>
@@ -446,13 +480,17 @@ for line in sys.stdin:
           </div>
           <p class="field-hint" id="skills-count"></p>
         </div>
+          </div>
+        </details>
       </section>
 
       <section class="settings-section">
-        <div class="settings-section-head">
-          <h2>NibChat 本地记忆</h2>
+        <details class="settings-fold" name="settings-fold">
+          <summary class="settings-section-head">
+            <h2>NibChat 本地记忆</h2>
           <p>NibChat 自己保存在本机的长期记忆，跨会话生效、最多 50 条，与豆包账号里的记忆互不相通。</p>
-        </div>
+          </summary>
+          <div class="settings-fold-body">
         <div class="settings-card settings-card--padded">
           <div class="memory-list-head">
             <span class="field-hint" id="memory-list-count">读取中…</span>
@@ -463,13 +501,17 @@ for line in sys.stdin:
           <p class="settings-error" id="memory-error" role="status" hidden></p>
           <p class="settings-note" id="memory-note" role="status" hidden></p>
         </div>
+          </div>
+        </details>
       </section>
 
       <section class="settings-section">
-        <div class="settings-section-head">
-          <h2>系统</h2>
+        <details class="settings-fold" name="settings-fold">
+          <summary class="settings-section-head">
+            <h2>系统</h2>
           <p>关闭窗口时保持后台运行。</p>
-        </div>
+          </summary>
+          <div class="settings-fold-body">
         <div class="settings-card">
           <div class="setting-row">
             <div class="setting-copy">
@@ -499,6 +541,8 @@ for line in sys.stdin:
             <span class="memory-dot memory-dot--webview"></span><span>界面 <em id="memory-webview-value">—</em></span>
           </div>
         </div>
+          </div>
+        </details>
       </section>
       </div>
     </section>

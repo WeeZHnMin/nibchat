@@ -271,6 +271,49 @@ button {
   margin-bottom: 8px;
 }
 
+.settings-fold > summary.settings-section-head {
+  position: relative;
+  display: block;
+  margin-bottom: 0;
+  padding-right: 22px;
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+
+.settings-fold > summary.settings-section-head::-webkit-details-marker {
+  display: none;
+}
+
+.settings-fold > summary.settings-section-head::after {
+  content: "";
+  position: absolute;
+  top: 5px;
+  right: 4px;
+  width: 6px;
+  height: 6px;
+  border-right: 1.5px solid #999;
+  border-bottom: 1.5px solid #999;
+  transform: rotate(-45deg);
+  transition: transform 140ms ease;
+}
+
+.settings-fold[open] > summary.settings-section-head::after {
+  transform: rotate(45deg);
+}
+
+.settings-fold > summary.settings-section-head:hover::after {
+  border-color: #555;
+}
+
+.settings-fold > .settings-fold-body {
+  margin-top: 8px;
+}
+
+.settings-fold:not([open]) > .settings-fold-body {
+  display: none;
+}
+
 .settings-section h2 {
   margin: 0 0 3px;
   color: #333;
@@ -2080,6 +2123,8 @@ body.is-resizing-composer {
   .setting-row { border-bottom-color: #2a2b2b; }
   .settings-section h2 { color: #e4e4e4; }
   .settings-section-head p { color: #7d7d7d; }
+  .settings-fold > summary.settings-section-head::after { border-color: #777; }
+  .settings-fold > summary.settings-section-head:hover::after { border-color: #bbb; }
   .settings-card { border-color: #2a2b2b; background: #121313; }
   .memory-card { border-color: #2a2b2b; background: #121313; }
   .memory-item { border-color: #2a2b2b; background: #1b1c1c; }
