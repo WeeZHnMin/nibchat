@@ -154,46 +154,74 @@ async fn post_json(
     read_reply(response).await
 }
 
-fn describe_failure(reply: &ApiReply) -> String {
-    let raw = reply
+fn raw_error(reply: &ApiReply) -> &str {
+    reply
         .body
         .get("error")
         .and_then(Value::as_str)
-        .unwrap_or("");
-    let mapped = match raw {
-        "invalid username or password" => "用户名或密码错误".to_string(),
-        "old password is incorrect" => "当前密码不正确".to_string(),
-        "account not found" => "账号不存在".to_string(),
-        "username already exists" => "用户名已被占用".to_string(),
-        "email already exists" => "邮箱已被注册".to_string(),
-        "verification code expired or not found" => "验证码已过期或不存在，请重新获取".to_string(),
-        "verification code is incorrect" => "验证码不正确".to_string(),
-        "too many incorrect attempts" => "验证码错误次数过多，请重新获取".to_string(),
-        "verification code requested too frequently" => "验证码发送过于频繁，请稍后再试".to_string(),
-        "too many failed attempts" => "登录失败次数过多，请稍后再试".to_string(),
-        "missing or invalid Authorization header" | "invalid or expired token" => {
-            "登录已失效，请重新登录".to_string()
+        .unwrap_or("")
+}
+
+fn classify_failure(reply: &ApiReply, password_field: &'static str) -> (&'static str, String) {
+    let raw = raw_error(reply);
+    let (field, message): (&'static str, String) = match raw {
+        "invalid username or password" => ("password", "用户名或密码错误".to_string()),
+        "old password is incorrect" => ("old_password", "当前密码不正确".to_string()),
+        "account not found" => ("email", "账号不存在".to_string()),
+        "username already exists" => ("username", "用户名已被占用".to_string()),
+        "email already exists" => ("email", "邮箱已被注册".to_string()),
+        "verification code expired or not found" => ("code", "验证码已过期或不存在，请重新获取".to_string()),
+        "verification code is incorrect" => ("code", "验证码不正确".to_string()),
+        "too many incorrect attempts" => ("code", "验证码错误次数过多，请重新获取".to_string()),
+        "verification code requested too frequently" => {
+            ("general", "验证码发送过于频繁，请稍后再试".to_string())
         }
-        "internal server error" => "服务器内部错误，请稍后再试".to_string(),
-        "invalid JSON body" => "请求格式错误".to_string(),
+        "too many failed attempts" => ("password", "登录失败次数过多，请稍后再试".to_string()),
+        "missing or invalid Authorization header" | "invalid or expired token" => {
+            ("general", "登录已失效，请重新登录".to_string())
+        }
+        "internal server error" => ("general", "服务器内部错误，请稍后再试".to_string()),
+        "invalid JSON body" => ("general", "请求格式错误".to_string()),
         other => match other.strip_prefix("invalid input: ") {
-            Some("username must be 3-32 characters of letters, digits or underscore") => {
-                "用户名需为 3–32 位字母、数字或下划线".to_string()
+            Some("username must be 3-32 characters of letters, digits or underscore") => (
+                "username",
+                "用户名需为 3–32 位字母、数字或下划线".to_string(),
+            ),
+            Some("invalid email address") => ("email", "邮箱格式不正确".to_string()),
+            Some("password must be at least 8 characters") => {
+                (password_field, "密码至少 8 位".to_string())
             }
-            Some("invalid email address") => "邮箱格式不正确".to_string(),
-            Some("password must be at least 8 characters") => "密码至少 8 位".to_string(),
-            Some("password must be at most 72 bytes") => "密码过长（最多 72 字节）".to_string(),
-            Some(message) if !message.is_empty() => message.to_string(),
-            _ if !other.is_empty() => other.to_string(),
-            _ if reply.status == 401 => "登录已失效，请重新登录".to_string(),
-            _ if reply.status == 429 => "请求过于频繁，请稍后再试".to_string(),
-            _ => format!("服务器返回错误（HTTP {}）", reply.status),
+            Some("password must be at most 72 bytes") => {
+                (password_field, "密码过长（最多 72 字节）".to_string())
+            }
+            Some(message) if !message.is_empty() => ("general", message.to_string()),
+            _ if !other.is_empty() => ("general", other.to_string()),
+            _ if reply.status == 401 => ("general", "登录已失效，请重新登录".to_string()),
+            _ if reply.status == 429 => ("general", "请求过于频繁，请稍后再试".to_string()),
+            _ => ("general", format!("服务器返回错误（HTTP {}）", reply.status)),
         },
     };
-    match reply.retry_after {
-        Some(seconds) => format!("{mapped}（{seconds} 秒后可重试）"),
-        None => mapped,
-    }
+    let message = match reply.retry_after {
+        Some(seconds) => format!("{message}（{seconds} 秒后可重试）"),
+        None => message,
+    };
+    (field, message)
+}
+
+fn describe_failure(reply: &ApiReply) -> String {
+    classify_failure(reply, "password").1
+}
+
+fn failure_for(reply: &ApiReply, password_field: &'static str) -> String {
+    let (field, message) = classify_failure(reply, password_field);
+    format!("{field}|{message}")
+}
+
+fn is_token_expired(reply: &ApiReply) -> bool {
+    matches!(
+        raw_error(reply),
+        "missing or invalid Authorization header" | "invalid or expired token"
+    )
 }
 
 fn ok_reply(reply: &ApiReply) -> bool {
@@ -300,10 +328,10 @@ pub async fn account_login(
 ) -> Result<AccountState, String> {
     let username = username.trim().to_string();
     if username.is_empty() {
-        return Err("请输入用户名或邮箱".into());
+        return Err("username|请输入用户名或邮箱".into());
     }
     if password.is_empty() {
-        return Err("请输入密码".into());
+        return Err("password|请输入密码".into());
     }
     let stored = load_stored(&app);
     let client = http_client()?;
@@ -315,7 +343,7 @@ pub async fn account_login(
     )
     .await?;
     if !ok_reply(&reply) {
-        return Err(describe_failure(&reply));
+        return Err(failure_for(&reply, "password"));
     }
     let next = decode_auth(&stored, &reply.body)?;
     save_stored(&app, &next)?;
@@ -331,8 +359,11 @@ pub async fn account_register_request_code(
 ) -> Result<Value, String> {
     let username = username.trim().to_string();
     let email = email.trim().to_string();
-    if email.is_empty() || password.is_empty() {
-        return Err("请填写邮箱和密码".into());
+    if email.is_empty() {
+        return Err("email|请填写邮箱".into());
+    }
+    if password.is_empty() {
+        return Err("password|请填写密码".into());
     }
     let stored = load_stored(&app);
     let client = http_client()?;
@@ -348,7 +379,7 @@ pub async fn account_register_request_code(
     )
     .await?;
     if !ok_reply(&reply) {
-        return Err(describe_failure(&reply));
+        return Err(failure_for(&reply, "password"));
     }
     let expires_in = reply
         .body
@@ -367,10 +398,10 @@ pub async fn account_register_verify(
     let email = email.trim().to_string();
     let code = code.trim().to_string();
     if email.is_empty() {
-        return Err("请填写邮箱".into());
+        return Err("email|请填写邮箱".into());
     }
     if code.is_empty() {
-        return Err("请输入验证码".into());
+        return Err("code|请输入验证码".into());
     }
     let stored = load_stored(&app);
     let client = http_client()?;
@@ -382,7 +413,7 @@ pub async fn account_register_verify(
     )
     .await?;
     if !ok_reply(&reply) {
-        return Err(describe_failure(&reply));
+        return Err(failure_for(&reply, "password"));
     }
     let next = decode_auth(&stored, &reply.body)?;
     save_stored(&app, &next)?;
@@ -396,14 +427,14 @@ pub async fn account_change_password(
     new_password: String,
 ) -> Result<AccountState, String> {
     if old_password.is_empty() {
-        return Err("请输入当前密码".into());
+        return Err("old_password|请输入当前密码".into());
     }
     if new_password.is_empty() {
-        return Err("请输入新密码".into());
+        return Err("new_password|请输入新密码".into());
     }
     let stored = load_stored(&app);
     if stored.token.trim().is_empty() {
-        return Err("请先登录".into());
+        return Err("general|请先登录".into());
     }
     let client = http_client()?;
     let reply = post_json(
@@ -414,10 +445,10 @@ pub async fn account_change_password(
     )
     .await?;
     if !ok_reply(&reply) {
-        if reply.status == 401 && describe_failure(&reply) == "登录已失效，请重新登录" {
+        if reply.status == 401 && is_token_expired(&reply) {
             clear_stored(&app);
         }
-        return Err(describe_failure(&reply));
+        return Err(failure_for(&reply, "new_password"));
     }
     let token = reply
         .body
@@ -445,7 +476,7 @@ pub async fn account_reset_password_request_code(
 ) -> Result<Value, String> {
     let email = email.trim().to_string();
     if email.is_empty() {
-        return Err("请输入注册邮箱".into());
+        return Err("email|请输入注册邮箱".into());
     }
     let stored = load_stored(&app);
     let client = http_client()?;
@@ -457,7 +488,7 @@ pub async fn account_reset_password_request_code(
     )
     .await?;
     if !ok_reply(&reply) {
-        return Err(describe_failure(&reply));
+        return Err(failure_for(&reply, "password"));
     }
     let expires_in = reply
         .body
@@ -477,13 +508,13 @@ pub async fn account_reset_password_verify(
     let email = email.trim().to_string();
     let code = code.trim().to_string();
     if email.is_empty() {
-        return Err("请输入注册邮箱".into());
+        return Err("email|请输入注册邮箱".into());
     }
     if code.is_empty() {
-        return Err("请输入验证码".into());
+        return Err("code|请输入验证码".into());
     }
     if new_password.is_empty() {
-        return Err("请输入新密码".into());
+        return Err("new_password|请输入新密码".into());
     }
     let stored = load_stored(&app);
     let client = http_client()?;
@@ -495,7 +526,7 @@ pub async fn account_reset_password_verify(
     )
     .await?;
     if !ok_reply(&reply) {
-        return Err(describe_failure(&reply));
+        return Err(failure_for(&reply, "new_password"));
     }
     clear_stored(&app);
     let cleared = StoredAccount {
@@ -610,6 +641,29 @@ mod tests {
         assert_eq!(
             describe_failure(&reply(401, "account not found")),
             "账号不存在"
+        );
+    }
+
+    #[test]
+    fn failures_carry_the_field_to_highlight() {
+        assert_eq!(
+            failure_for(&reply(401, "invalid username or password"), "password"),
+            "password|用户名或密码错误"
+        );
+        assert_eq!(
+            failure_for(
+                &reply(400, "invalid input: password must be at least 8 characters"),
+                "new_password"
+            ),
+            "new_password|密码至少 8 位"
+        );
+        assert_eq!(
+            failure_for(&reply(409, "username already exists"), "password"),
+            "username|用户名已被占用"
+        );
+        assert_eq!(
+            failure_for(&reply(400, "verification code is incorrect"), "password"),
+            "code|验证码不正确"
         );
     }
 }

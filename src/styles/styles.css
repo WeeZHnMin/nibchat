@@ -2010,6 +2010,26 @@ body.is-resizing-composer {
   text-decoration: underline;
 }
 
+.account-field-error {
+  margin: 5px 0 0;
+  color: #d66565;
+  font-size: 10px;
+  line-height: 1.5;
+}
+
+.account-field-error[hidden] {
+  display: none;
+}
+
+.setting-field input.is-invalid {
+  border-color: #d66565;
+  background: #fff8f8;
+}
+
+.setting-field input.is-invalid:focus {
+  border-color: #c25050;
+}
+
 
 @media (prefers-color-scheme: dark) {
   :root {
@@ -2175,6 +2195,7 @@ body.is-resizing-composer {
   #account-change-form { border-top-color: #2a2b2b; }
   .account-link { color: #888; }
   .account-link:hover { color: #eee; }
+  .setting-field input.is-invalid { border-color: #a05252; background: #241c1c; }
   .primary-button:hover { background: #d8d8d8; }
   .settings-header { background: #050606; }
   .settings-header::after { background: linear-gradient(#1d1e1e, transparent); }

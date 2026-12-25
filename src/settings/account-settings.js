@@ -44,9 +44,100 @@ export function initAccountSettings() {
   let busy = false;
   let mode = "login";
 
+  const fieldErrors = new Map();
+
+  function fieldErrorFor(input) {
+    let node = fieldErrors.get(input);
+    if (node) return node;
+    node = document.createElement("p");
+    node.className = "account-field-error";
+    node.setAttribute("role", "alert");
+    node.hidden = true;
+    input.closest(".setting-field")?.append(node);
+    fieldErrors.set(input, node);
+    input.addEventListener("input", () => clearFieldError(input));
+    return node;
+  }
+
+  function clearFieldError(input) {
+    const node = fieldErrors.get(input);
+    if (node) {
+      node.hidden = true;
+      node.textContent = "";
+    }
+    input.classList.remove("is-invalid");
+    input.removeAttribute("aria-invalid");
+  }
+
+  function clearFieldErrors() {
+    for (const input of fieldErrors.keys()) clearFieldError(input);
+  }
+
+  function showFieldError(input, message) {
+    if (!input) {
+      setError(message);
+      return;
+    }
+    const node = fieldErrorFor(input);
+    node.textContent = message;
+    node.hidden = false;
+    input.classList.add("is-invalid");
+    input.setAttribute("aria-invalid", "true");
+    input.focus();
+  }
+
+  function currentPasswordInput() {
+    if (!loggedOut.hidden) {
+      if (mode === "register") return registerPassword;
+      if (mode === "reset") return resetPassword;
+      return loginPassword;
+    }
+    return changeNew;
+  }
+
+  function resolveFieldInput(field) {
+    if (!loggedOut.hidden) {
+      if (mode === "register") {
+        if (field === "username") return registerUsername;
+        if (field === "email") return registerEmail;
+        if (field === "password") return registerPassword;
+        if (field === "code") return registerCode;
+      } else if (mode === "reset") {
+        if (field === "email") return resetEmail;
+        if (field === "code") return resetCode;
+        if (field === "new_password" || field === "password") return resetPassword;
+      } else {
+        if (field === "username") return loginUsername;
+        if (field === "password") return loginPassword;
+      }
+    } else {
+      if (field === "old_password") return changeOld;
+      if (field === "new_password") return changeNew;
+    }
+    return null;
+  }
+
   function setError(text) {
-    error.hidden = !text;
-    error.textContent = text || "";
+    const raw = String(text ?? "");
+    const index = raw.indexOf("|");
+    if (index > 0) {
+      const field = raw.slice(0, index);
+      const message = raw.slice(index + 1);
+      if (field !== "general") {
+        const input = resolveFieldInput(field);
+        if (input) {
+          error.hidden = true;
+          error.textContent = "";
+          showFieldError(input, message);
+          return;
+        }
+      }
+      error.hidden = !message;
+      error.textContent = message;
+      return;
+    }
+    error.hidden = !raw;
+    error.textContent = raw;
   }
 
   function setNote(text, tone = "ok") {
@@ -87,6 +178,7 @@ export function initAccountSettings() {
     loginForm.hidden = mode !== "login";
     registerForm.hidden = mode !== "register";
     resetForm.hidden = mode !== "reset";
+    clearFieldErrors();
     setError("");
     setNote("");
   }
@@ -127,6 +219,7 @@ export function initAccountSettings() {
 
   async function refresh({ quiet = false } = {}) {
     if (busy) return null;
+    clearFieldErrors();
     setError("");
     if (!quiet) setBusy(true);
     try {
@@ -145,6 +238,7 @@ export function initAccountSettings() {
 
   async function login() {
     if (busy) return;
+    clearFieldErrors();
     setError("");
     setNote("");
     setBusy(true);
@@ -165,6 +259,7 @@ export function initAccountSettings() {
 
   async function sendCode() {
     if (busy) return;
+    clearFieldErrors();
     setError("");
     setNote("");
     setBusy(true);
@@ -185,6 +280,7 @@ export function initAccountSettings() {
 
   async function verify() {
     if (busy) return;
+    clearFieldErrors();
     setError("");
     setNote("");
     setBusy(true);
@@ -206,6 +302,7 @@ export function initAccountSettings() {
 
   async function sendResetCode() {
     if (busy) return;
+    clearFieldErrors();
     setError("");
     setNote("");
     setBusy(true);
@@ -224,6 +321,7 @@ export function initAccountSettings() {
 
   async function submitReset() {
     if (busy) return;
+    clearFieldErrors();
     setError("");
     setNote("");
     setBusy(true);
@@ -250,10 +348,11 @@ export function initAccountSettings() {
 
   async function changePassword() {
     if (busy) return;
+    clearFieldErrors();
     setError("");
     setNote("");
     if (changeNew.value !== changeConfirm.value) {
-      setError("两次输入的新密码不一致");
+      showFieldError(changeConfirm, "两次输入的新密码不一致");
       return;
     }
     setBusy(true);
@@ -277,6 +376,7 @@ export function initAccountSettings() {
 
   async function logout() {
     if (busy) return;
+    clearFieldErrors();
     setError("");
     setNote("");
     setBusy(true);
@@ -305,6 +405,7 @@ export function initAccountSettings() {
   resetSubmit.addEventListener("click", () => void submitReset());
   changeToggle.addEventListener("click", () => {
     changeForm.hidden = !changeForm.hidden;
+    clearFieldErrors();
     setError("");
     setNote("");
     if (!changeForm.hidden) changeOld.focus();
