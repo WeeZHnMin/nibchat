@@ -423,6 +423,24 @@ export function initAccountSettings({ onOpenKnowledge } = {}) {
     }
   }
 
+  function isValidEmail(value) {
+    return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
+  }
+
+  function passwordProblem(value) {
+    const password = String(value ?? "");
+    if (!password) return "请输入密码";
+    if (password.length < 8) return "密码至少 8 位";
+    if (new TextEncoder().encode(password).length > 72) return "密码过长（最多 72 字节）";
+    for (const ch of password) {
+      const code = ch.codePointAt(0);
+      if (code < 0x21 || code > 0x7e) {
+        return "密码只能包含键盘可输入的英文字母、数字和半角符号，不能有空格、中文或全角字符";
+      }
+    }
+    return "";
+  }
+
   function minutesOf(result) {
     return Math.max(1, Math.round(Number(result?.expiresIn) || 600) / 60);
   }
@@ -490,7 +508,7 @@ export function initAccountSettings({ onOpenKnowledge } = {}) {
         showFieldError(loginEmail, "请输入邮箱");
         return;
       }
-      if (!email.includes("@")) {
+      if (!isValidEmail(email)) {
         showFieldError(loginEmail, "请输入正确的邮箱地址");
         return;
       }
@@ -520,11 +538,25 @@ export function initAccountSettings({ onOpenKnowledge } = {}) {
     clearFieldErrors();
     setError("");
     setNote("");
+    const email = registerEmail.value.trim();
+    if (!email) {
+      showFieldError(registerEmail, "请填写邮箱");
+      return;
+    }
+    if (!isValidEmail(email)) {
+      showFieldError(registerEmail, "请输入正确的邮箱地址");
+      return;
+    }
+    const passwordProblemText = passwordProblem(registerPassword.value);
+    if (passwordProblemText) {
+      showFieldError(registerPassword, passwordProblemText);
+      return;
+    }
     setBusy(true);
     try {
       const result = await invoke("account_register_request_code", {
         username: registerUsername.value.trim(),
-        email: registerEmail.value.trim(),
+        email,
         password: registerPassword.value,
       });
       setNote(`验证码已发送到邮箱，${minutesOf(result)} 分钟内有效`);
@@ -541,12 +573,22 @@ export function initAccountSettings({ onOpenKnowledge } = {}) {
     clearFieldErrors();
     setError("");
     setNote("");
+    const email = registerEmail.value.trim();
+    const code = registerCode.value.trim();
+    if (!code) {
+      showFieldError(registerCode, "请输入验证码");
+      return;
+    }
     setBusy(true);
     try {
       const state = await invoke("account_register_verify", {
-        email: registerEmail.value.trim(),
-        code: registerCode.value.trim(),
+        email,
+        code,
       });
+      if (state?.loggedIn) {
+        await invoke("record_account", { email }).catch(() => {});
+        await refreshSaved();
+      }
       render(state);
       registerPassword.value = "";
       registerCode.value = "";
@@ -563,10 +605,19 @@ export function initAccountSettings({ onOpenKnowledge } = {}) {
     clearFieldErrors();
     setError("");
     setNote("");
+    const email = resetEmail.value.trim();
+    if (!email) {
+      showFieldError(resetEmail, "请输入注册邮箱");
+      return;
+    }
+    if (!isValidEmail(email)) {
+      showFieldError(resetEmail, "请输入正确的邮箱地址");
+      return;
+    }
     setBusy(true);
     try {
       const result = await invoke("account_reset_password_request_code", {
-        email: resetEmail.value.trim(),
+        email,
       });
       setNote(`如果该邮箱已注册，验证码已发送，${minutesOf(result)} 分钟内有效`);
       resetCode.focus();
@@ -582,9 +633,22 @@ export function initAccountSettings({ onOpenKnowledge } = {}) {
     clearFieldErrors();
     setError("");
     setNote("");
+    const email = resetEmail.value.trim();
+    if (!isValidEmail(email)) {
+      showFieldError(resetEmail, "请输入正确的邮箱地址");
+      return;
+    }
+    if (!resetCode.value.trim()) {
+      showFieldError(resetCode, "请输入验证码");
+      return;
+    }
+    const resetProblem = passwordProblem(resetPassword.value);
+    if (resetProblem) {
+      showFieldError(resetPassword, resetProblem);
+      return;
+    }
     setBusy(true);
     try {
-      const email = resetEmail.value.trim();
       render(
         await invoke("account_reset_password_verify", {
           email,
@@ -633,6 +697,11 @@ export function initAccountSettings({ onOpenKnowledge } = {}) {
     clearFieldErrors();
     setError("");
     setNote("");
+    const newProblem = passwordProblem(changeNew.value);
+    if (newProblem) {
+      showFieldError(changeNew, newProblem);
+      return;
+    }
     if (changeNew.value !== changeConfirm.value) {
       showFieldError(changeConfirm, "两次输入的新密码不一致");
       return;
