@@ -90,6 +90,7 @@ export function settingsViewHtml() {
               <button class="account-tab" id="account-tab-register" type="button" role="tab" aria-selected="false">注册</button>
               <button class="account-tab" id="account-tab-reset" type="button" role="tab" aria-selected="false">找回密码</button>
             </div>
+            <div class="account-forms" id="account-forms">
             <div id="account-login-form" class="account-form">
               <div class="setting-field">
                 <label for="account-login-username">用户名或邮箱</label>
@@ -147,6 +148,7 @@ export function settingsViewHtml() {
               <div class="model-actions">
                 <button class="primary-button" id="account-reset-submit" type="button">重置密码</button>
               </div>
+            </div>
             </div>
           </div>
           <p class="settings-error" id="account-error" role="status" hidden></p>

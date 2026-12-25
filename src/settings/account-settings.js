@@ -170,52 +170,65 @@ export function initAccountSettings() {
     ["register", registerForm],
     ["reset", resetForm],
   ];
+  const formsBox = document.querySelector("#account-forms");
   let animating = false;
 
-  function switchForm(from, target) {
-    if (animating || from === target) return;
-    animating = true;
-    const OPEN_MS = 180;
-    const fromHeight = from ? from.getBoundingClientRect().height : 0;
-    let targetHeight = 0;
-    target.hidden = false;
-    target.style.height = "auto";
-    target.style.opacity = "1";
-    target.style.marginTop = "";
-    targetHeight = target.getBoundingClientRect().height;
-    target.style.height = "0px";
-    target.style.opacity = "0";
-    target.style.marginTop = "0px";
-    void target.offsetHeight;
-
-    if (from) {
-      from.style.height = `${fromHeight}px`;
-      from.style.opacity = "1";
-      void from.offsetHeight;
-      from.style.height = "0px";
-      from.style.opacity = "0";
-    }
-    target.style.height = `${targetHeight}px`;
-    target.style.opacity = "1";
-    target.style.marginTop = "";
-
-    const finish = () => {
-      animating = false;
-      if (from) {
-        from.hidden = true;
-        from.style.height = "";
-        from.style.opacity = "";
-      }
-      target.style.height = "";
-      target.style.opacity = "";
-      target.style.marginTop = "";
-    };
-    const timer = setTimeout(finish, OPEN_MS + 80);
-    target.addEventListener("transitionend", function onEnd(event) {
-      if (event.target !== target || event.propertyName !== "height") return;
-      target.removeEventListener("transitionend", onEnd);
+  function finishAfter(el, ms, cleanup) {
+    let done = false;
+    const run = () => {
+      if (done) return;
+      done = true;
+      el.removeEventListener("transitionend", onEnd);
       clearTimeout(timer);
-      finish();
+      cleanup();
+    };
+    const onEnd = (event) => {
+      if (event.target !== el || event.propertyName !== "height") return;
+      run();
+    };
+    el.addEventListener("transitionend", onEnd);
+    const timer = setTimeout(run, ms + 80);
+  }
+
+  function switchForm(from, target) {
+    if (animating || from === target || !formsBox) return;
+    animating = true;
+    const MS = 200;
+    const fromHeight = formsBox.getBoundingClientRect().height;
+
+    from.hidden = false;
+    from.style.position = "absolute";
+    from.style.top = "0";
+    from.style.left = "0";
+    from.style.right = "0";
+    from.style.opacity = "1";
+    from.style.pointerEvents = "none";
+
+    target.hidden = false;
+    target.style.opacity = "0";
+    target.style.pointerEvents = "none";
+
+    formsBox.style.height = "auto";
+    const targetHeight = formsBox.getBoundingClientRect().height;
+
+    formsBox.style.height = `${fromHeight}px`;
+    void formsBox.offsetHeight;
+    formsBox.style.height = `${targetHeight}px`;
+    target.style.opacity = "1";
+    from.style.opacity = "0";
+
+    finishAfter(formsBox, MS, () => {
+      animating = false;
+      from.hidden = true;
+      from.style.position = "";
+      from.style.top = "";
+      from.style.left = "";
+      from.style.right = "";
+      from.style.opacity = "";
+      from.style.pointerEvents = "";
+      target.style.opacity = "";
+      target.style.pointerEvents = "";
+      formsBox.style.height = "";
     });
   }
 
