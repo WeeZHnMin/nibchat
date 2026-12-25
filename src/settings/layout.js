@@ -63,8 +63,18 @@ export function settingsViewHtml() {
                 <span class="button-label">刷新状态</span>
                 <span class="button-spinner" aria-hidden="true"></span>
               </button>
+              <button class="plain-button" id="account-change-username-toggle" type="button">修改用户名</button>
               <button class="plain-button" id="account-change-toggle" type="button">修改密码</button>
               <button class="plain-button" id="account-logout" type="button">退出登录</button>
+            </div>
+            <div id="account-change-username-form" hidden>
+              <div class="setting-field">
+                <label for="account-change-username-input">新用户名</label>
+                <input id="account-change-username-input" type="text" spellcheck="false" autocomplete="username" placeholder="3–32 位字母、数字或下划线" />
+              </div>
+              <div class="model-actions">
+                <button class="primary-button" id="account-change-username-submit" type="button">保存用户名</button>
+              </div>
             </div>
             <div id="account-change-form" hidden>
               <div class="setting-field">

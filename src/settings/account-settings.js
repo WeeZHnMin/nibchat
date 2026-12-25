@@ -9,6 +9,10 @@ export function initAccountSettings() {
   const userLine = document.querySelector("#account-user-line");
   const refreshButton = document.querySelector("#account-refresh");
   const logoutButton = document.querySelector("#account-logout");
+  const usernameToggle = document.querySelector("#account-change-username-toggle");
+  const usernameForm = document.querySelector("#account-change-username-form");
+  const usernameInput = document.querySelector("#account-change-username-input");
+  const usernameSubmit = document.querySelector("#account-change-username-submit");
   const changeToggle = document.querySelector("#account-change-toggle");
   const changeForm = document.querySelector("#account-change-form");
   const changeOld = document.querySelector("#account-change-old");
@@ -112,6 +116,7 @@ export function initAccountSettings() {
         if (field === "password") return loginPassword;
       }
     } else {
+      if (field === "username") return usernameInput;
       if (field === "old_password") return changeOld;
       if (field === "new_password") return changeNew;
     }
@@ -154,6 +159,8 @@ export function initAccountSettings() {
       logoutButton,
       changeToggle,
       changeSubmit,
+      usernameToggle,
+      usernameSubmit,
       loginSubmit,
       registerSend,
       registerSubmit,
@@ -317,7 +324,10 @@ export function initAccountSettings() {
     const logged = Boolean(state?.loggedIn);
     loggedIn.hidden = !logged;
     loggedOut.hidden = logged;
-    if (!logged) changeForm.hidden = true;
+    if (!logged) {
+      changeForm.hidden = true;
+      usernameForm.hidden = true;
+    }
     if (logged) {
       title.textContent = state.username ? `已登录 · ${state.username}` : "已登录";
       hint.textContent = state.email || "NibChat 官方账号";
@@ -476,6 +486,30 @@ export function initAccountSettings() {
     }
   }
 
+  async function changeUsername() {
+    if (busy) return;
+    clearFieldErrors();
+    setError("");
+    setNote("");
+    const username = usernameInput.value.trim();
+    if (!username) {
+      showFieldError(usernameInput, "请输入新用户名");
+      return;
+    }
+    setBusy(true);
+    try {
+      const state = await invoke("account_change_username", { username });
+      render(state);
+      usernameInput.value = "";
+      usernameForm.hidden = true;
+      setNote("用户名已修改，下次登录请使用新用户名");
+    } catch (reason) {
+      setError(String(reason));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function changePassword() {
     if (busy) return;
     clearFieldErrors();
@@ -546,8 +580,27 @@ export function initAccountSettings() {
   registerSubmit.addEventListener("click", () => void verify());
   resetSend.addEventListener("click", () => void sendResetCode());
   resetSubmit.addEventListener("click", () => void submitReset());
+  usernameToggle.addEventListener("click", () => {
+    usernameForm.hidden = !usernameForm.hidden;
+    if (!usernameForm.hidden) {
+      changeForm.hidden = true;
+      usernameInput.value = "";
+      clearFieldErrors();
+      setError("");
+      setNote("");
+      usernameInput.focus();
+    }
+  });
+  usernameSubmit.addEventListener("click", () => void changeUsername());
+  usernameInput.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" && !event.isComposing) {
+      event.preventDefault();
+      void changeUsername();
+    }
+  });
   changeToggle.addEventListener("click", () => {
     changeForm.hidden = !changeForm.hidden;
+    if (!changeForm.hidden) usernameForm.hidden = true;
     clearFieldErrors();
     setError("");
     setNote("");

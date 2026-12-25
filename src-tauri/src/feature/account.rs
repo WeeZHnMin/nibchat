@@ -470,6 +470,50 @@ pub async fn account_change_password(
 }
 
 #[tauri::command]
+pub async fn account_change_username(
+    app: AppHandle,
+    username: String,
+) -> Result<AccountState, String> {
+    let username = username.trim().to_string();
+    if username.is_empty() {
+        return Err("username|请输入新用户名".into());
+    }
+    let stored = load_stored(&app);
+    if stored.token.trim().is_empty() {
+        return Err("general|请先登录".into());
+    }
+    let client = http_client()?;
+    let reply = post_json(
+        &client,
+        &format!("{}/api/auth/change-username", stored.server),
+        json!({ "username": username }),
+        Some(&stored.token),
+    )
+    .await?;
+    if !ok_reply(&reply) {
+        if reply.status == 401 && is_token_expired(&reply) {
+            clear_stored(&app);
+        }
+        return Err(failure_for(&reply, "username"));
+    }
+    let user = reply.body.get("user").cloned().unwrap_or(Value::Null);
+    let mut next = stored.clone();
+    if let Some(name) = user.get("username").and_then(Value::as_str) {
+        if !name.trim().is_empty() {
+            next.username = name.to_string();
+        }
+    }
+    if next.username == stored.username {
+        next.username = username;
+    }
+    if let Some(email) = user.get("email").and_then(Value::as_str) {
+        next.email = email.to_string();
+    }
+    save_stored(&app, &next)?;
+    Ok(state_from(&next, None))
+}
+
+#[tauri::command]
 pub async fn account_reset_password_request_code(
     app: AppHandle,
     email: String,

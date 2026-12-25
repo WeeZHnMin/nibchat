@@ -147,6 +147,7 @@ fn main() {
             feature::account::account_register_verify,
             feature::account::account_logout,
             feature::account::account_change_password,
+            feature::account::account_change_username,
             feature::account::account_reset_password_request_code,
             feature::account::account_reset_password_verify,
             app::speech::speak_text,
