@@ -25,7 +25,7 @@ export function initAccountSettings() {
   const loginForm = document.querySelector("#account-login-form");
   const registerForm = document.querySelector("#account-register-form");
   const resetForm = document.querySelector("#account-reset-form");
-  const loginUsername = document.querySelector("#account-login-username");
+  const loginEmail = document.querySelector("#account-login-email");
   const loginPassword = document.querySelector("#account-login-password");
   const loginSubmit = document.querySelector("#account-login-submit");
   const rememberCheckbox = document.querySelector("#account-remember-password");
@@ -113,7 +113,7 @@ export function initAccountSettings() {
         if (field === "code") return resetCode;
         if (field === "new_password" || field === "password") return resetPassword;
       } else {
-        if (field === "username") return loginUsername;
+        if (field === "email" || field === "username") return loginEmail;
         if (field === "password") return loginPassword;
       }
     } else {
@@ -351,7 +351,7 @@ export function initAccountSettings() {
       const saved = await invoke("get_remembered_login");
       const active = Boolean(saved?.remember && saved?.password);
       if (!active) return;
-      if (!loginUsername.value.trim()) loginUsername.value = saved.username || "";
+      if (!loginEmail.value.trim()) loginEmail.value = saved.username || saved.email || "";
       if (!loginPassword.value) loginPassword.value = saved.password || "";
       rememberCheckbox.checked = true;
     } catch {}
@@ -395,14 +395,22 @@ export function initAccountSettings() {
     setNote("");
     setBusy(true);
     try {
-      const state = await invoke("account_login", {
-        username: loginUsername.value.trim(),
-        password: loginPassword.value,
-      });
-      const username = loginUsername.value.trim();
+      const email = loginEmail.value.trim();
+      if (!email) {
+        showFieldError(loginEmail, "请输入邮箱");
+        return;
+      }
+      if (!email.includes("@")) {
+        showFieldError(loginEmail, "请输入正确的邮箱地址");
+        return;
+      }
       const password = loginPassword.value;
+      const state = await invoke("account_login", {
+        username: email,
+        password,
+      });
       if (rememberCheckbox.checked) {
-        await invoke("save_remembered_login", { username, password }).catch(() => {});
+        await invoke("save_remembered_login", { username: email, password }).catch(() => {});
       } else {
         await invoke("clear_remembered_login").catch(() => {});
       }
@@ -497,7 +505,7 @@ export function initAccountSettings() {
       resetCode.value = "";
       resetPassword.value = "";
       setMode("login");
-      loginUsername.value = email;
+      loginEmail.value = email;
       setNote("密码已重置，请用新密码登录");
     } catch (reason) {
       setError(String(reason));
@@ -522,7 +530,7 @@ export function initAccountSettings() {
       render(state);
       usernameInput.value = "";
       usernameForm.hidden = true;
-      setNote("用户名已修改，下次登录请使用新用户名");
+      setNote("用户名已修改，登录仍使用邮箱");
     } catch (reason) {
       setError(String(reason));
     } finally {
@@ -592,7 +600,7 @@ export function initAccountSettings() {
   tabRegister.addEventListener("click", () => pickMode("register"));
   tabReset.addEventListener("click", () => pickMode("reset"));
   forgotButton.addEventListener("click", () => {
-    resetEmail.value = loginUsername.value.trim();
+    resetEmail.value = loginEmail.value.trim();
     pickMode("reset");
   });
   loginSubmit.addEventListener("click", () => void login());
@@ -635,7 +643,7 @@ export function initAccountSettings() {
   refreshButton.addEventListener("click", () => void refresh());
   logoutButton.addEventListener("click", () => void logout());
 
-  for (const input of [loginUsername, loginPassword]) {
+  for (const input of [loginEmail, loginPassword]) {
     input.addEventListener("keydown", (event) => {
       if (event.key === "Enter" && !event.isComposing) {
         event.preventDefault();

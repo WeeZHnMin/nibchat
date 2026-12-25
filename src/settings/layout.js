@@ -105,8 +105,8 @@ export function settingsViewHtml() {
             <div class="account-forms" id="account-forms">
             <div id="account-login-form" class="account-form">
               <div class="setting-field">
-                <label for="account-login-username">用户名或邮箱</label>
-                <input id="account-login-username" type="text" spellcheck="false" autocomplete="username" placeholder="用户名或邮箱" />
+                <label for="account-login-email">邮箱</label>
+                <input id="account-login-email" type="email" spellcheck="false" autocomplete="username" placeholder="注册邮箱" />
               </div>
               <div class="setting-field">
                 <label for="account-login-password">密码</label>
