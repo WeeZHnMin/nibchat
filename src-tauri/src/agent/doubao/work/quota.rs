@@ -95,6 +95,7 @@ pub async fn fetch(chat: &mut Chat) -> Result<WorkQuota, String> {
         .header(reqwest::header::ACCEPT_ENCODING, "identity")
         .header(reqwest::header::COOKIE, cookie)
         .body(body)
+        .timeout(std::time::Duration::from_secs(20))
         .send()
         .await
         .map_err(|error| format!("获取豆包可用额度失败：{error}"))?;

@@ -805,31 +805,54 @@ export function initComposer({
     ]);
   }
 
+  let workMenuSeq = 0;
+
+  const isMenuOpen = () => thinkingToggle.getAttribute("aria-expanded") === "true";
+
+  const switchAwayItem = () => ({
+    label: "切换到 OpenAI / 豆包对话…",
+    title: "回到通用模型菜单，可切回豆包快速、专家或 OpenAI 兼容模型",
+    action: () => {
+      workMenuSeq += 1;
+      void openModelMenu();
+    },
+  });
+
+  const workLoadingItems = () => [
+    { label: "正在获取云电脑模型…", disabled: true },
+    { separator: true },
+    switchAwayItem(),
+  ];
+
   async function openWorkModelMenu() {
-    if (loadingWorkModels) return;
+    if (loadingWorkModels) {
+      showWorkCard(workLoadingItems());
+      return;
+    }
     loadingWorkModels = true;
-    showWorkCard([{ label: "正在获取云电脑模型…", disabled: true }]);
+    const seq = ++workMenuSeq;
+    showWorkCard(workLoadingItems());
     let list = [];
     try {
       list = await loadWorkModels({ force: true });
     } catch (error) {
-      loadingWorkModels = false;
-      showWorkCard([
-        { label: `获取模型列表失败：${String(error).slice(0, 120)}`, disabled: true },
-        { label: "重试", action: () => void openWorkModelMenu() },
-      ]);
+      if (seq === workMenuSeq && protocol === "doubao_work" && isMenuOpen()) {
+        showWorkCard([
+          { label: `获取模型列表失败：${String(error).slice(0, 120)}`, disabled: true },
+          { label: "重试", action: () => void openWorkModelMenu() },
+          { separator: true },
+          switchAwayItem(),
+        ]);
+      }
       return;
+    } finally {
+      loadingWorkModels = false;
     }
-    loadingWorkModels = false;
-    if (protocol !== "doubao_work") return;
+    if (seq !== workMenuSeq || protocol !== "doubao_work" || !isMenuOpen()) return;
     const active = currentWorkSelection();
     const mark = (selected) => (selected ? "✓ " : "");
     const items = [
-      {
-        label: "切换到 OpenAI / 豆包对话…",
-        title: "回到通用模型菜单，可切回豆包快速、专家或 OpenAI 兼容模型",
-        action: () => void openModelMenu(),
-      },
+      switchAwayItem(),
       { separator: true },
       ...list.map((model) => {
         const labelName = model.key === "9" ? "自动" : model.name;
@@ -855,8 +878,14 @@ export function initComposer({
   }
 
   async function openModelMenu() {
-    if (loadingModels) return;
     const rect = thinkingToggle.getBoundingClientRect();
+    if (loadingModels) {
+      thinkingToggle.setAttribute("aria-expanded", "true");
+      showContextMenu(rect.left, rect.top - 8, [{ label: "正在获取模型…", disabled: true }], {
+        placement: "above",
+      });
+      return;
+    }
     thinkingToggle.setAttribute("aria-expanded", "true");
     loadingModels = true;
     showContextMenu(rect.left, rect.top - 8, [{ label: "正在获取模型…", disabled: true }], {
@@ -876,7 +905,10 @@ export function initComposer({
     let catchUp = null;
     if (protocol !== "doubao" && onCatchUpPreview) {
       try {
-        catchUp = await onCatchUpPreview();
+        catchUp = await Promise.race([
+          onCatchUpPreview(),
+          new Promise((resolve) => window.setTimeout(() => resolve(null), 1500)),
+        ]);
       } catch (error) {
         console.error("计算补课量失败:", error);
       }

@@ -171,6 +171,7 @@ async fn fetch_models(chat: &mut Chat) -> Result<WorkModels, String> {
         )
         .header(reqwest::header::ACCEPT_LANGUAGE, "zh-CN,zh;q=0.9")
         .header(reqwest::header::ACCEPT_ENCODING, "identity")
+        .timeout(std::time::Duration::from_secs(20))
         .send()
         .await
         .map_err(|error| format!("获取云电脑模型列表失败：{error}"))?;
