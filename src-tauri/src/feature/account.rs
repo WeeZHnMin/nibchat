@@ -9,7 +9,8 @@ use std::path::PathBuf;
 use std::time::Duration;
 use tauri::AppHandle;
 
-const DEFAULT_SERVER: &str = "http://104.208.88.161:8080";
+const DEFAULT_SERVER: &str = "https://4b2deaa8ace5.eicp.fun";
+const LEGACY_SERVER: &str = "http://104.208.88.161:8080";
 const ACCOUNT_FILE: &str = "account.json";
 const REMEMBERED_FILE: &str = "remembered-login.json";
 const REQUEST_TIMEOUT_SECS: u64 = 20;
@@ -152,6 +153,9 @@ fn load_stored(app: &AppHandle) -> StoredAccount {
         stored.server = default_server();
     } else {
         stored.server = stored.server.trim().trim_end_matches('/').to_string();
+        if stored.server == LEGACY_SERVER && default_server() != LEGACY_SERVER {
+            stored.server = default_server();
+        }
     }
     stored
 }
@@ -214,7 +218,7 @@ struct ApiReply {
 
 async fn read_reply(response: reqwest::Response) -> Result<ApiReply, String> {
     let status = response.status().as_u16();
-    let retry_after = response
+    let header_retry = response
         .headers()
         .get("retry-after")
         .and_then(|value| value.to_str().ok())
@@ -224,6 +228,11 @@ async fn read_reply(response: reqwest::Response) -> Result<ApiReply, String> {
         .await
         .map_err(|error| format!("读取服务器响应失败：{error}"))?;
     let body = serde_json::from_str(&text).unwrap_or(Value::Null);
+    let retry_after = header_retry.or_else(|| {
+        body.get("retry_after_seconds")
+            .and_then(Value::as_u64)
+            .filter(|value| *value > 0)
+    });
     Ok(ApiReply {
         status,
         body,
@@ -256,7 +265,9 @@ fn raw_error(reply: &ApiReply) -> &str {
 fn classify_failure(reply: &ApiReply, password_field: &'static str) -> (&'static str, String) {
     let raw = raw_error(reply);
     let (field, message): (&'static str, String) = match raw {
-        "invalid username or password" => ("password", "用户名或密码错误".to_string()),
+        "invalid email or password" | "invalid username or password" => {
+            ("password", "邮箱或密码错误".to_string())
+        }
         "old password is incorrect" => ("old_password", "当前密码不正确".to_string()),
         "account not found" => ("email", "账号不存在".to_string()),
         "username already exists" => ("username", "用户名已被占用".to_string()),
@@ -265,7 +276,11 @@ fn classify_failure(reply: &ApiReply, password_field: &'static str) -> (&'static
         "verification code is incorrect" => ("code", "验证码不正确".to_string()),
         "too many incorrect attempts" => ("code", "验证码错误次数过多，请重新获取".to_string()),
         "verification code requested too frequently" => {
-            ("general", "验证码发送过于频繁，请稍后再试".to_string())
+            if reply.body.get("hourly_limit").and_then(Value::as_bool) == Some(true) {
+                ("general", "该邮箱本小时验证码发送次数已达上限，请稍后再试".to_string())
+            } else {
+                ("general", "验证码发送过于频繁，请稍后再试".to_string())
+            }
         }
         "too many failed attempts" => ("password", "登录失败次数过多，请稍后再试".to_string()),
         "missing or invalid Authorization header" | "invalid or expired token" => {
@@ -292,7 +307,14 @@ fn classify_failure(reply: &ApiReply, password_field: &'static str) -> (&'static
             _ => ("general", format!("服务器返回错误（HTTP {}）", reply.status)),
         },
     };
-    let message = match reply.retry_after {
+    let retry_after = reply.retry_after.or_else(|| {
+        reply
+            .body
+            .get("retry_after_seconds")
+            .and_then(Value::as_u64)
+            .filter(|value| *value > 0)
+    });
+    let message = match retry_after {
         Some(seconds) => format!("{message}（{seconds} 秒后可重试）"),
         None => message,
     };
@@ -794,8 +816,8 @@ mod tests {
     #[test]
     fn server_errors_are_translated() {
         assert_eq!(
-            describe_failure(&reply(401, "invalid username or password")),
-            "用户名或密码错误"
+            describe_failure(&reply(401, "invalid email or password")),
+            "邮箱或密码错误"
         );
         assert_eq!(
             describe_failure(&reply(409, "email already exists")),
@@ -854,6 +876,24 @@ mod tests {
     }
 
     #[test]
+    fn retry_after_seconds_in_body_is_used_without_header() {
+        let mut rate = reply(429, "verification code requested too frequently");
+        rate.body["retry_after_seconds"] = json!(42);
+        rate.body["hourly_limit"] = json!(false);
+        assert_eq!(
+            describe_failure(&rate),
+            "验证码发送过于频繁，请稍后再试（42 秒后可重试）"
+        );
+        let mut hourly = reply(429, "verification code requested too frequently");
+        hourly.body["retry_after_seconds"] = json!(600);
+        hourly.body["hourly_limit"] = json!(true);
+        assert_eq!(
+            describe_failure(&hourly),
+            "该邮箱本小时验证码发送次数已达上限，请稍后再试（600 秒后可重试）"
+        );
+    }
+
+    #[test]
     fn password_errors_are_translated() {
         assert_eq!(
             describe_failure(&reply(401, "old password is incorrect")),
@@ -868,8 +908,8 @@ mod tests {
     #[test]
     fn failures_carry_the_field_to_highlight() {
         assert_eq!(
-            failure_for(&reply(401, "invalid username or password"), "password"),
-            "password|用户名或密码错误"
+            failure_for(&reply(401, "invalid email or password"), "password"),
+            "password|邮箱或密码错误"
         );
         assert_eq!(
             failure_for(

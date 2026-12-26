@@ -55,12 +55,23 @@ function formatDate(iso) {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
-function jobStatusLabel(status, error) {
-  if (status === "pending") return "排队中";
-  if (status === "running") return "处理中";
-  if (status === "done") return "已完成";
-  if (status === "failed") return error ? `失败：${error}` : "失败";
-  return status || "";
+const STAGE_LABELS = {
+  queued: "排队中",
+  embedding: "向量化",
+  storing: "写入知识库",
+  done: "已完成",
+  failed: "失败",
+};
+
+function jobStatusLabel(job) {
+  if (!job) return "";
+  if (job.status === "failed") return job.error ? `失败：${job.error}` : "失败";
+  if (job.status === "done") return "已完成";
+  const stage = STAGE_LABELS[job.stage] || (job.status === "pending" ? "排队中" : "处理中");
+  if (job.totalChunks > 0) {
+    return `${stage} ${job.embeddedChunks}/${job.totalChunks}`;
+  }
+  return stage;
 }
 
 export class KnowledgeView extends PanelView {
@@ -651,8 +662,14 @@ export class KnowledgeView extends PanelView {
               title: titleInput.value.trim(),
               content,
             });
-        const job = await invoke("rag_wait_job", { id: result.job.id, timeoutSecs: 45 }).catch(() => null);
-        if (job?.status === "failed") {
+        const job = await this.#waitJobWithProgress(result.job.id, (current) => {
+          setStatus(`任务 #${result.job.id}：${jobStatusLabel(current)}…`, "ok");
+        });
+        if (!job) {
+          setStatus("读取任务进度失败，请稍后在「任务记录」里查看", "error");
+          return;
+        }
+        if (job.status === "failed") {
           setStatus(`任务失败：${job.error || "未知错误"}`, "error");
           return;
         }
@@ -797,6 +814,22 @@ export class KnowledgeView extends PanelView {
     await this.refresh();
   }
 
+  async #waitJobWithProgress(jobId, onProgress) {
+    const deadline = Date.now() + 120000;
+    let last = null;
+    while (Date.now() < deadline) {
+      try {
+        last = await invoke("rag_job", { id: jobId });
+      } catch (error) {
+        return null;
+      }
+      if (last.status === "done" || last.status === "failed") return last;
+      onProgress?.(last);
+      await new Promise((resolve) => window.setTimeout(resolve, 700));
+    }
+    return last;
+  }
+
   async #handleUpload() {
     const files = [...(this.#uploadInput.files ?? [])];
     this.#uploadInput.value = "";
@@ -814,7 +847,13 @@ export class KnowledgeView extends PanelView {
       try {
         const data = await this.#fileToBase64(file);
         const result = await invoke("rag_import_document", { name: file.name, data });
-        await invoke("rag_wait_job", { id: result.job.id, timeoutSecs: 45 }).catch(() => null);
+        const job = await this.#waitJobWithProgress(result.job.id, (current) => {
+          this.#setNote(`正在上传 ${file.name}：${jobStatusLabel(current)}…`);
+        });
+        if (job?.status === "failed") {
+          errors.push(`${file.name}：${job.error || "处理失败"}`);
+          continue;
+        }
         okCount += 1;
       } catch (error) {
         errors.push(`${file.name}：${error}`);
@@ -871,7 +910,7 @@ export class KnowledgeView extends PanelView {
         state.className = "kb-job-state";
         state.classList.toggle("is-failed", job.status === "failed");
         state.classList.toggle("is-done", job.status === "done");
-        state.textContent = jobStatusLabel(job.status, job.error);
+        state.textContent = jobStatusLabel(job);
         row.append(kind, text, state);
         this.#jobsEl.append(row);
       }

@@ -61,6 +61,9 @@ pub struct RagJob {
     pub error: String,
     pub result_document_id: i64,
     pub chunk_count: i64,
+    pub total_chunks: i64,
+    pub embedded_chunks: i64,
+    pub stage: String,
     pub created_at: String,
     pub finished_at: String,
 }
@@ -212,6 +215,9 @@ fn decode_job(value: &Value) -> RagJob {
         error: as_text(value, "error"),
         result_document_id: as_i64(value, "result_document_id"),
         chunk_count: as_i64(value, "chunk_count"),
+        total_chunks: as_i64(value, "total_chunks"),
+        embedded_chunks: as_i64(value, "embedded_chunks"),
+        stage: as_text(value, "stage"),
         created_at: as_text(value, "created_at"),
         finished_at: as_text(value, "finished_at"),
     }
@@ -785,9 +791,19 @@ pub async fn call(app: &AppHandle, tool: &str, args: &Value) -> Result<String, S
             } else {
                 format!("，错误：{}", job.error)
             };
+            let progress = if job.total_chunks > 0 {
+                format!(
+                    "，进度 {}/{}（{}）",
+                    job.embedded_chunks, job.total_chunks, job.stage
+                )
+            } else if !job.stage.is_empty() {
+                format!("，阶段 {}", job.stage)
+            } else {
+                String::new()
+            };
             Ok(format!(
-                "任务 #{}（{}《{}》）：{}{}",
-                job.id, job.kind, job.title, job.status, error
+                "任务 #{}（{}《{}》）：{}{}{}",
+                job.id, job.kind, job.title, job.status, progress, error
             ))
         }
         TOOL_JOBS => {
@@ -945,11 +961,15 @@ mod tests {
         let job = decode_job(&json!({
             "id": 7, "type": "create", "title": "t", "status": "done",
             "result_document_id": 9, "chunk_count": 3,
+            "total_chunks": 3, "embedded_chunks": 3, "stage": "done",
             "created_at": "2026-12-25T00:00:00Z"
         }));
         assert_eq!(job.id, 7);
         assert_eq!(job.kind, "create");
         assert_eq!(job.result_document_id, 9);
+        assert_eq!(job.total_chunks, 3);
+        assert_eq!(job.embedded_chunks, 3);
+        assert_eq!(job.stage, "done");
         let stats = decode_stats(&json!({
             "document_count": 2, "chunk_count": 5,
             "storage_bytes": 100, "storage_limit_bytes": 1000,
