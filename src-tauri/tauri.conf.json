@@ -37,7 +37,8 @@
     ],
     "resources": [
       "libs/pdfium.dll",
-      "../scripts/doubao-login.mjs"
+      "../scripts/doubao-login.mjs",
+      "builtin-skills/faster-tools/SKILL.md"
     ],
     "windows": {
       "nsis": {

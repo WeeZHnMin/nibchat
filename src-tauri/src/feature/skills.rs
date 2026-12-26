@@ -10,6 +10,11 @@ use tauri::AppHandle;
 const SKILLS_DIR: &str = "skills";
 const SKILL_FILE: &str = "SKILL.md";
 
+const BUILTIN_SKILLS: [(&str, &str); 1] = [(
+    "faster-tools",
+    include_str!("../../builtin-skills/faster-tools/SKILL.md"),
+)];
+
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SkillEntry {
@@ -26,7 +31,21 @@ pub fn skills_dir(app: &AppHandle) -> Result<PathBuf, String> {
 pub fn ensure(app: &AppHandle) -> Result<PathBuf, String> {
     let dir = skills_dir(app)?;
     fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
+    install_builtin(&dir);
     Ok(dir)
+}
+
+fn install_builtin(root: &Path) {
+    for (id, content) in BUILTIN_SKILLS {
+        let folder = root.join(id);
+        let file = folder.join(SKILL_FILE);
+        if file.exists() {
+            continue;
+        }
+        if fs::create_dir_all(&folder).is_ok() {
+            let _ = fs::write(&file, content);
+        }
+    }
 }
 
 fn strip_quotes(value: &str) -> String {
@@ -201,6 +220,17 @@ mod tests {
         assert!(text.contains("write_file"));
         assert!(!text.contains("当前已安装的技能"));
     }
+    #[test]
+    fn builtin_skill_is_installed_once() {
+        let root = temp_root("builtin");
+        install_builtin(&root);
+        let file = root.join("faster-tools").join(SKILL_FILE);
+        assert!(file.is_file());
+        fs::write(&file, "用户改过的内容").unwrap();
+        install_builtin(&root);
+        assert_eq!(fs::read_to_string(&file).unwrap(), "用户改过的内容");
+    }
+
     #[test]
     fn installed_skills_are_listed_with_description() {
         let root = temp_root("listed");
