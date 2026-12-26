@@ -49,6 +49,9 @@
         ],
         "displayLanguageSelector": true,
         "installerHooks": "nsis/hooks.nsh"
+      },
+      "wix": {
+        "template": "wix/main.wxs"
       }
     }
   }
