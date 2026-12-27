@@ -35,6 +35,9 @@ pub struct LoginState {
 
     #[serde(skip_serializing_if = "Option::is_none")]
     pub problem: Option<String>,
+
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub expires_at: Option<u64>,
 }
 
 enum NicknameCheck {
@@ -95,6 +98,41 @@ fn has_session_cookie(identity: &serde_json::Value) -> bool {
             })
         })
         .unwrap_or(false)
+}
+
+fn sid_guard_expires(identity: &serde_json::Value) -> Option<u64> {
+    let raw = identity
+        .get("cookies")
+        .and_then(|cookies| cookies.get("sid_guard"))
+        .and_then(serde_json::Value::as_str)?;
+    let decoded = percent_decode(raw.trim());
+    let mut parts = decoded.split('|');
+    let _hash = parts.next()?;
+    let issued = parts.next()?.trim().parse::<u64>().ok()?;
+    let max_age = parts.next()?.trim().parse::<u64>().ok()?;
+    if issued == 0 || max_age == 0 {
+        return None;
+    }
+    Some(issued.saturating_add(max_age))
+}
+
+fn percent_decode(value: &str) -> String {
+    let bytes = value.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == b'%' && index + 2 < bytes.len() {
+            let hex = &value[index + 1..index + 3];
+            if let Ok(byte) = u8::from_str_radix(hex, 16) {
+                out.push(byte);
+                index += 3;
+                continue;
+            }
+        }
+        out.push(bytes[index]);
+        index += 1;
+    }
+    String::from_utf8_lossy(&out).to_string()
 }
 
 pub(crate) fn extract_router_data(html: &str) -> Option<serde_json::Value> {
@@ -228,9 +266,13 @@ pub fn doubao_login_state(app: AppHandle) -> Result<LoginState, String> {
             identity_path: display,
             verified: Some(false),
             problem: None,
+            expires_at: None,
         });
     };
-    let logged_in = has_session_cookie(&identity);
+    let has_cookie = has_session_cookie(&identity);
+    let expires_at = sid_guard_expires(&identity);
+    let expired = expires_at.is_some_and(|expires| expires <= crate::agent::doubao::util::now_sec());
+    let logged_in = has_cookie && !expired;
     let user_id = identity
         .get("user")
         .and_then(|user| user.get("doubao_uid"))
@@ -243,7 +285,12 @@ pub fn doubao_login_state(app: AppHandle) -> Result<LoginState, String> {
         nickname: String::new(),
         identity_path: display,
         verified: None,
-        problem: None,
+        problem: if has_cookie && expired {
+            Some("豆包登录态已过期，请重新登录".into())
+        } else {
+            None
+        },
+        expires_at,
     })
 }
 
@@ -316,6 +363,7 @@ pub fn doubao_logout(app: AppHandle) -> Result<LoginState, String> {
         identity_path: path.display().to_string(),
         verified: Some(false),
         problem: None,
+        expires_at: None,
     })
 }
 
@@ -339,6 +387,18 @@ mod tests {
 
         let blank = serde_json::json!({ "cookies": { "sessionid": "  " } });
         assert!(!has_session_cookie(&blank));
+    }
+
+    #[test]
+    fn sid_guard_expiry_is_parsed_and_zero_means_unknown() {
+        let identity = serde_json::json!({
+            "cookies": { "sid_guard": "abc%7C1798240349%7C2474583%7CSat%2C+23-Jan-2027" }
+        });
+        assert_eq!(sid_guard_expires(&identity), Some(1798240349 + 2474583));
+        let missing = serde_json::json!({ "cookies": { "sessionid": "x" } });
+        assert_eq!(sid_guard_expires(&missing), None);
+        let zero = serde_json::json!({ "cookies": { "sid_guard": "a|0|0|x" } });
+        assert_eq!(sid_guard_expires(&zero), None);
     }
 
     #[test]
