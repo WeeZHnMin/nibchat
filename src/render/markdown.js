@@ -1,7 +1,7 @@
 import DOMPurify from "dompurify";
 import hljs from "highlight.js/lib/common";
 import katex from "katex";
-import { invoke } from "@tauri-apps/api/core";
+import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { openResource, safeResourceUrl, showImagePreview } from "./media";
 import {
   findLocalFiles,
@@ -180,27 +180,78 @@ function upgradeImageLinks(container) {
   }
 }
 
+const LOCAL_IMAGE_EXT = /\.(png|jpe?g|gif|webp|bmp|svg)$/i;
+
+function looksLikeLocalImage(raw) {
+  if (!raw || /^[a-z][a-z0-9+.-]*:/i.test(raw) || raw.startsWith("//")) return false;
+  return LOCAL_IMAGE_EXT.test(raw.split(/[?#]/)[0]);
+}
+
 function enhanceImages(container) {
   for (const image of container.querySelectorAll("img")) {
-    const url = safeResourceUrl(image.getAttribute("src"), true);
+    const raw = (image.getAttribute("src") || "").trim();
+    if (looksLikeLocalImage(raw)) {
+      image.dataset.localSrc = raw;
+      void resolveLocalImage(image, raw);
+      continue;
+    }
+    const url = safeResourceUrl(raw, true);
     if (!url) {
       image.remove();
       continue;
     }
-    image.src = url;
-    image.loading = "lazy";
-    image.referrerPolicy = "no-referrer";
-    image.tabIndex = 0;
-    image.setAttribute("role", "button");
-    const preview = () => showImagePreview(url, image.alt, image.alt || "image.png");
-    image.addEventListener("click", preview);
-    image.addEventListener("keydown", (event) => {
-      if (event.key === "Enter" || event.key === " ") {
-        event.preventDefault();
-        preview();
-      }
-    });
+    bindImage(image, url);
   }
+}
+
+async function resolveLocalImage(image, raw) {
+  if (!window.__TAURI_INTERNALS__) {
+    image.removeAttribute("src");
+    return;
+  }
+  let absolute = "";
+  try {
+    absolute = (await invoke("probe_workspace_file", { text: raw })) || "";
+  } catch {
+    absolute = "";
+  }
+  if (!absolute) {
+    image.dataset.missing = "1";
+    image.replaceWith(
+      Object.assign(document.createElement("span"), {
+        className: "image-missing",
+        textContent: `图片不在工作目录里：${raw}`,
+      }),
+    );
+    return;
+  }
+  let url = "";
+  try {
+    url = convertFileSrc(absolute);
+  } catch {
+    url = "";
+  }
+  if (!url) {
+    image.removeAttribute("src");
+    return;
+  }
+  bindImage(image, url);
+}
+
+function bindImage(image, url) {
+  image.src = url;
+  image.loading = "lazy";
+  image.referrerPolicy = "no-referrer";
+  image.tabIndex = 0;
+  image.setAttribute("role", "button");
+  const preview = () => showImagePreview(url, image.alt, image.alt || "image.png");
+  image.addEventListener("click", preview);
+  image.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      preview();
+    }
+  });
 }
 
 function enhanceTaskLists(container) {
