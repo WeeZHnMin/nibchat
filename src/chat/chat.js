@@ -108,11 +108,13 @@ async function attachVersionNav(element, messageId, onSwitch) {
   } catch {
     return;
   }
-  if (total <= 1) return;
-
   const bar = element.querySelector(".message-actions");
   if (!bar) return;
-  if (bar.querySelector(".message-versions")) return;
+  if (total <= 1) {
+    bar.querySelector(".message-versions")?.remove();
+    return;
+  }
+  bar.querySelector(".message-versions")?.remove();
 
   const nav = document.createElement("span");
   nav.className = "message-versions";
