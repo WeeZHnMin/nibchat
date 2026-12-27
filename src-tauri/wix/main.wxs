@@ -61,13 +61,13 @@
         <Property Id="LAUNCHAPPARGS" Secure="yes" />
 
         <!-- 安装前清理旧版：结束正在运行的 NibChat，再调用旧 NSIS 安装器的 uninstall.exe 静默卸载。 -->
-        <CustomAction Id="NibChatStopRunningImmediate" Directory="System64Folder" Return="ignore"
+        <CustomAction Id="NibChatStopRunningImmediate" Directory="INSTALLDIR" Return="ignore"
                       ExeCommand="&quot;[System64Folder]taskkill.exe&quot; /F /IM nibchat.exe" />
-        <CustomAction Id="NibChatStopRunning" Directory="System64Folder" Execute="deferred" Impersonate="no" Return="ignore"
+        <CustomAction Id="NibChatStopRunning" Directory="INSTALLDIR" Execute="deferred" Impersonate="no" Return="ignore"
                       ExeCommand="&quot;[System64Folder]taskkill.exe&quot; /F /IM nibchat.exe" />
         <CustomAction Id="NibChatUninstallOldNsis" Directory="INSTALLDIR" Execute="deferred" Impersonate="no" Return="ignore"
                       ExeCommand="&quot;[INSTALLDIR]uninstall.exe&quot; /S _?=[INSTALLDIR]" />
-        <CustomAction Id="NibChatRemoveOldUninstaller" Directory="System64Folder" Execute="deferred" Impersonate="no" Return="ignore"
+        <CustomAction Id="NibChatRemoveOldUninstaller" Directory="INSTALLDIR" Execute="deferred" Impersonate="no" Return="ignore"
                       ExeCommand="&quot;[System64Folder]cmd.exe&quot; /c del /f /q &quot;[INSTALLDIR]uninstall.exe&quot;" />
 
 
