@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { createAssistantStream, rerenderMessageParts } from "./chat";
-import { currentImageModel, currentSkill } from "./skill-toggle";
+import { currentImageModel, currentOpenAiSkill, currentSkill } from "./skill-toggle";
 import { currentWorkSelection, refreshWorkQuota } from "./work-selection";
 
 export function createConversationRunner({
@@ -278,6 +278,10 @@ export function createConversationRunner({
         const choice = currentWorkSelection();
         args.modelKey = choice.key;
         args.reasoningEffort = choice.effortLevel;
+      }
+      if (command === "send_chat") {
+        const openaiSkill = currentOpenAiSkill();
+        if (openaiSkill) args.skill = openaiSkill;
       }
       // 技能只在豆包链路有意义；OpenAI 链路没有这个概念。
       if (command === "doubao_send_chat") {

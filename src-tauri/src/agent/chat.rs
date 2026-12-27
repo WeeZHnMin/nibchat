@@ -132,6 +132,7 @@ struct ErrorPayload {
 pub async fn send_chat(
     app: AppHandle,
     conversation_id: String,
+    skill: Option<String>,
 ) -> Result<String, String> {
     let config = models::snapshot(&app)?;
     let provider = ProviderConfig {
@@ -169,6 +170,13 @@ pub async fn send_chat(
     if !knowledge.is_empty() {
         system.push_str("\n\n");
         system.push_str(&knowledge);
+    }
+    if skill.as_deref() == Some("rag") {
+        let hint = crate::feature::cloud::rag_skill_hint(&app);
+        if !hint.is_empty() {
+            system.push_str("\n\n");
+            system.push_str(&hint);
+        }
     }
     let messages = build_messages_with(stored, &system);
     let stream_id = uuid::Uuid::new_v4().to_string();

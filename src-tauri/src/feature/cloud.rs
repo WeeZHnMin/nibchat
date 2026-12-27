@@ -7,6 +7,9 @@ use crate::feature::account;
 
 const CONNECT_TIMEOUT_SECS: u64 = 8;
 const REQUEST_TIMEOUT_SECS: u64 = 30;
+const LARGE_REQUEST_TIMEOUT_SECS: u64 = 120;
+const LARGE_BODY_BYTES: usize = 2 * 1024 * 1024;
+const DEFAULT_LARGE_SERVER: &str = "http://104.208.88.161:8080";
 
 pub const TOOL_SEARCH: &str = "rag_search";
 pub const TOOL_CREATE: &str = "rag_create_document";
@@ -109,6 +112,22 @@ fn client() -> Result<reqwest::Client, String> {
         .map_err(|error| format!("无法初始化网络客户端：{error}"))
 }
 
+fn large_server() -> String {
+    std::env::var("NIBCHAT_LARGE_SERVER_URL")
+        .ok()
+        .map(|value| value.trim().trim_end_matches('/').to_string())
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| DEFAULT_LARGE_SERVER.to_string())
+}
+
+fn large_client() -> Result<reqwest::Client, String> {
+    reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(CONNECT_TIMEOUT_SECS))
+        .timeout(Duration::from_secs(LARGE_REQUEST_TIMEOUT_SECS))
+        .build()
+        .map_err(|error| format!("无法初始化网络客户端：{error}"))
+}
+
 fn network_error(error: reqwest::Error) -> String {
     if error.is_timeout() {
         "连接服务器超时，请检查网络后重试".into()
@@ -141,6 +160,7 @@ fn translate_error(reply: &Reply) -> String {
         "document produces too many chunks (max 500)" => "文档过长，切片数超过 500 上限".into(),
         "query is required" => "检索问题不能为空".into(),
         "job not found" => "任务不存在或已被删除".into(),
+        "upstream unavailable" => "服务器暂时不可用，请稍后重试".into(),
         "internal error" | "internal server error" => "服务器内部错误，请稍后再试".into(),
         other if other.starts_with("invalid input: ") => {
             let rest = other.trim_start_matches("invalid input: ");
@@ -164,11 +184,22 @@ async fn request(
     body: Option<Value>,
 ) -> Result<Value, String> {
     let (server, token) = account::session(app)?;
-    let url = format!("{server}{path}");
-    let http = client()?;
+    let payload = match &body {
+        Some(body) => Some(serde_json::to_vec(body).map_err(|error| error.to_string())?),
+        None => None,
+    };
+    let large = payload
+        .as_ref()
+        .map(|bytes| bytes.len() > LARGE_BODY_BYTES)
+        .unwrap_or(false);
+    let base = if large { large_server() } else { server };
+    let url = format!("{base}{path}");
+    let http = if large { large_client()? } else { client()? };
     let mut builder = http.request(method, &url).bearer_auth(token);
-    if let Some(body) = body {
-        builder = builder.json(&body);
+    if let Some(bytes) = payload {
+        builder = builder
+            .header(reqwest::header::CONTENT_TYPE, "application/json")
+            .body(bytes);
     }
     let response = builder.send().await.map_err(network_error)?;
     let status = response.status().as_u16();
@@ -454,6 +485,24 @@ async fn preview_chunks(
 }
 
 // ---- 对话提示 ----
+
+/// OpenAI 链路「知识库优先」技能的系统提示：比默认提示更明确要求先用 rag_search。
+pub fn rag_skill_hint(app: &AppHandle) -> String {
+    rag_skill_hint_text(account::logged_in(app))
+}
+
+fn rag_skill_hint_text(logged_in: bool) -> String {
+    if !logged_in {
+        return "【知识库优先技能】当前未登录 NibChat 官方账号，无法使用官方知识库（查询知识库需要先在设置页登录）。如果用户问到知识库里的内容，请提醒用户先登录。".into();
+    }
+    format!(
+        "【知识库优先技能（已启用）】\n用户开启了知识库优先技能：回答任何问题前，**先调用 {TOOL_SEARCH} 在 NibChat 官方知识库里检索一次**（参数 query 用用户的问题或关键词），再结合检索结果回答。\n- 搜到相关内容：以检索结果为准，并注明来源文档名。\n- 没搜到相关内容（返回「知识库里没有检索到相关内容」）：直接告诉用户知识库里没有，再用其他方式（比如联网搜索或知识回答）补充。\n- 不要因为觉得「这个问题可能跟知识库无关」而跳过检索：用户已经明确启用了知识库优先。\n- 需要写入/修改/删除知识库文档时，用 {TOOL_CREATE} / {TOOL_UPDATE} / {TOOL_DELETE}，写入前先确认用户要求。",
+        TOOL_SEARCH = TOOL_SEARCH,
+        TOOL_CREATE = TOOL_CREATE,
+        TOOL_UPDATE = TOOL_UPDATE,
+        TOOL_DELETE = TOOL_DELETE,
+    )
+}
 
 pub fn context_hint(app: &AppHandle) -> String {
     if !account::logged_in(app) {
@@ -979,6 +1028,17 @@ mod tests {
         assert_eq!(stats.used_bytes, 100);
         assert_eq!(stats.limit_bytes, 1000);
         assert_eq!(stats.remaining_bytes, 900);
+    }
+
+    #[test]
+    fn rag_skill_hint_mentions_search_and_write_tools() {
+        let text = rag_skill_hint_text(true);
+        assert!(text.contains("知识库优先"), "{text}");
+        assert!(text.contains("先调用"));
+        assert!(text.contains(TOOL_SEARCH), "{text}");
+        assert!(text.contains(TOOL_CREATE), "{text}");
+        let unlogged = rag_skill_hint_text(false);
+        assert!(unlogged.contains("未登录"), "{unlogged}");
     }
 
     #[test]

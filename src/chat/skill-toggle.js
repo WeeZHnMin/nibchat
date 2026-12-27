@@ -8,6 +8,12 @@ const SKILLS = [
   { type: 17, label: "视频生成", ready: false },
 ];
 
+/// OpenAI 链路的技能只有「知识库优先」：选中后后端会在系统提示里加大
+/// 调用 rag_search 的权重，让模型优先查官方知识库。
+const OPENAI_SKILLS = [
+  { key: "rag", label: "知识库优先", hint: "优先调用 rag_search 检索官方知识库" },
+];
+
 /// 豆包网页版给图片生成提供的模型，名字必须原样传给服务端。
 const IMAGE_MODELS = [
   { value: "Seedream 5.5", hint: "旗舰生图" },
@@ -21,8 +27,10 @@ const DEFAULT_IMAGE_MODEL = "Seedream 5.0 Flash";
 
 const STORAGE_KEY = "nibchat.doubao.skill";
 const MODEL_KEY = "nibchat.doubao.imageModel";
+const OPENAI_SKILL_KEY = "nibchat.openai.skill";
 
 let current = null;
+let openaiSkill = null;
 let imageModel = DEFAULT_IMAGE_MODEL;
 let buttonEl = null;
 let knownProtocol = null;
@@ -39,6 +47,15 @@ function load() {
   }
 }
 
+function loadOpenAiSkill() {
+  try {
+    const raw = localStorage.getItem(OPENAI_SKILL_KEY);
+    return OPENAI_SKILLS.some((item) => item.key === raw) ? raw : null;
+  } catch {
+    return null;
+  }
+}
+
 function loadImageModel() {
   try {
     const raw = localStorage.getItem(MODEL_KEY);
@@ -49,6 +66,7 @@ function loadImageModel() {
 }
 
 function label() {
+  if (knownProtocol === "openai") return "技能";
   const found = SKILLS.find((item) => item.type === current);
   return found ? found.label : "技能";
 }
@@ -56,8 +74,18 @@ function label() {
 function renderButton() {
   if (!buttonEl) return;
   buttonEl.textContent = label();
-  buttonEl.setAttribute("aria-pressed", String(current != null));
-  buttonEl.classList.toggle("is-open-mode", current != null);
+  if (knownProtocol === "openai") {
+    const active = openaiSkill != null;
+    buttonEl.setAttribute("aria-pressed", String(active));
+    buttonEl.classList.toggle("is-open-mode", active);
+    buttonEl.title = active
+      ? OPENAI_SKILLS.find((item) => item.key === openaiSkill)?.label ?? "技能"
+      : "技能";
+    return;
+  }
+  const active = current != null;
+  buttonEl.setAttribute("aria-pressed", String(active));
+  buttonEl.classList.toggle("is-open-mode", active);
 }
 
 function choose(type) {
@@ -75,24 +103,40 @@ export function currentSkill() {
   return current;
 }
 
+/// OpenAI 链路当前选中的技能 key，null 表示不启用。
+export function currentOpenAiSkill() {
+  return openaiSkill;
+}
+
+function chooseOpenAi(key) {
+  openaiSkill = key;
+  try {
+    if (key == null) localStorage.removeItem(OPENAI_SKILL_KEY);
+    else localStorage.setItem(OPENAI_SKILL_KEY, String(key));
+  } catch {}
+  renderButton();
+}
+
 export function currentImageModel() {
   return current === 3 ? imageModel : null;
 }
 
-/// 技能只支持豆包链路，切到 OpenAI 时把按钮收起来。
+/// 技能按钮：豆包链路是生图/音乐等，OpenAI 链路只有「知识库优先」；
+/// 云电脑（doubao_work）没有技能，按钮收起。
 ///
-/// 协议真的切换时清掉已选技能：上次留下的音乐/图片技能不该被自动套到
+/// 豆包协议真的切换时清掉已选技能：上次留下的音乐/图片技能不该被自动套到
 /// 新对话上，否则用户会莫名其妙收到一首歌。同协议内切模型不动它。
 export function syncSkillVisibility(protocol) {
   knownProtocol = protocol;
   const isWork = protocol === "doubao_work";
-  if (buttonEl) buttonEl.hidden = protocol !== "doubao";
+  if (buttonEl) buttonEl.hidden = isWork;
   for (const selector of ["#permission-toggle", "#workspace-toggle", "#add-attachment"]) {
     const control = document.querySelector(selector);
     if (control) control.hidden = isWork;
   }
 
   if (protocol === "doubao" && lastProtocol !== "doubao") choose(null);
+  if (buttonEl) renderButton();
   lastProtocol = protocol;
 }
 
@@ -101,6 +145,7 @@ export function initSkillToggle() {
   if (!buttonEl) return;
 
   current = load();
+  openaiSkill = loadOpenAiSkill();
   imageModel = loadImageModel();
 
   /// 选完「图片生成」接着让他挑模型，选完就收起——和「选模型后再选推理强度」一致。
@@ -128,7 +173,31 @@ export function initSkillToggle() {
     );
   }
 
+  function openOpenAiMenu() {
+    const rect = buttonEl.getBoundingClientRect();
+    buttonEl.setAttribute("aria-expanded", "true");
+    const items = [
+      { label: "不使用技能", action: () => chooseOpenAi(null) },
+      ...OPENAI_SKILLS.map((skill) => ({
+        label: skill.label,
+        title: skill.hint,
+        checked: openaiSkill === skill.key,
+        action: () => chooseOpenAi(openaiSkill === skill.key ? null : skill.key),
+      })),
+    ];
+    showContextMenu(rect.left, rect.top - 8, items, { placement: "above" });
+    window.addEventListener(
+      "pointerdown",
+      () => buttonEl.setAttribute("aria-expanded", "false"),
+      { once: true },
+    );
+  }
+
   function openMenu() {
+    if (knownProtocol === "openai") {
+      openOpenAiMenu();
+      return;
+    }
     const rect = buttonEl.getBoundingClientRect();
     buttonEl.setAttribute("aria-expanded", "true");
     const items = [{ label: "无技能", action: () => choose(null) }];
