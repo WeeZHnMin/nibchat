@@ -8,6 +8,7 @@ use crate::feature::account;
 const CONNECT_TIMEOUT_SECS: u64 = 8;
 const REQUEST_TIMEOUT_SECS: u64 = 30;
 const LARGE_REQUEST_TIMEOUT_SECS: u64 = 120;
+const LARGE_CONNECT_TIMEOUT_SECS: u64 = 4;
 const LARGE_BODY_BYTES: usize = 2 * 1024 * 1024;
 const DEFAULT_LARGE_SERVER: &str = "http://104.208.88.161:8080";
 
@@ -122,7 +123,7 @@ fn large_server() -> String {
 
 fn large_client() -> Result<reqwest::Client, String> {
     reqwest::Client::builder()
-        .connect_timeout(Duration::from_secs(CONNECT_TIMEOUT_SECS))
+        .connect_timeout(Duration::from_secs(LARGE_CONNECT_TIMEOUT_SECS))
         .timeout(Duration::from_secs(LARGE_REQUEST_TIMEOUT_SECS))
         .build()
         .map_err(|error| format!("无法初始化网络客户端：{error}"))
