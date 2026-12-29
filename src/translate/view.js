@@ -1,5 +1,6 @@
 import "./translate.css";
-import { convertFileSrc, invoke } from "@tauri-apps/api/core";
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { PanelView } from "../app/views";
 import { copyText } from "../ui/clipboard";
 import { showContextMenu } from "../ui/context-menu";
@@ -14,7 +15,7 @@ export class TranslateView extends PanelView {
   /// 待翻译的图片，存 data URL。一次最多 4 张，再多模型也吃不下。
   #images = [];
   #engineConfig = null;
-  #audio = null;
+  #speech = null;
   #speakingButton = null;
   /// 主译文（供「复制」只复制第一条输出，不带音标/备选/说明）。
   #primaryText = "";
@@ -324,45 +325,127 @@ export class TranslateView extends PanelView {
     }
   }
 
-  #speechLang(text) {
-    if (/[\u3040-\u30ff]/.test(text)) return "ja-JP";
-    if (/[\uac00-\ud7af]/.test(text)) return "ko-KR";
-    if (/[\u3400-\u9fff]/.test(text)) return "zh-CN";
-    return "en-US";
-  }
+  #speechCtx = null;
+  #speechGeneration = 0;
 
   #stopSpeaking() {
-    this.#audio?.pause();
-    this.#audio = null;
+    this.#speechGeneration += 1;
+    const speech = this.#speech;
+    this.#speech = null;
+    if (speech) {
+      for (const source of speech.sources) {
+        try {
+          source.stop();
+        } catch {}
+      }
+      speech.sources.clear();
+      speech.cleanup?.();
+      if (speech.streamId) void invoke("stop_speech", { streamId: speech.streamId }).catch(() => {});
+    }
     this.#speakingButton?.classList.remove("is-speaking");
     this.#speakingButton = null;
   }
 
   async #speak(text, button) {
-    if (!text.trim()) return;
-    const same = this.#speakingButton === button && this.#audio && !this.#audio.paused;
+    const content = text.trim();
+    if (!content) return;
+    const same = this.#speakingButton === button;
     this.#stopSpeaking();
     if (same) return;
     button.classList.add("is-speaking");
     this.#speakingButton = button;
+    const generation = this.#speechGeneration;
+    const speech = { streamId: null, sources: new Set(), nextStart: 0, pending: [] };
+    this.#speech = speech;
     try {
-      const result = await invoke("speak_text", { text, lang: this.#speechLang(text) });
-      if (result?.path) {
-        const audio = new Audio(convertFileSrc(result.path));
-        this.#audio = audio;
-        audio.addEventListener("ended", () => {
-          if (this.#audio === audio) this.#stopSpeaking();
-        });
-        audio.play().catch((error) => {
-          console.error("播放失败:", error);
-          this.#stopSpeaking();
-        });
-      } else if (this.#speakingButton === button) {
-        this.#stopSpeaking();
+      let ctx = this.#speechCtx;
+      if (!ctx) {
+        ctx = new (window.AudioContext || window.webkitAudioContext)();
+        this.#speechCtx = ctx;
       }
+      if (ctx.state === "suspended") void ctx.resume().catch(() => {});
+      const unlisten = [];
+      const finish = (engine) => {
+        if (this.#speech !== speech || speech.finished) return;
+        if (engine === "sapi") {
+          this.#stopSpeaking();
+          return;
+        }
+        speech.finished = true;
+        if (speech.sources.size === 0) {
+          this.#speech = null;
+          this.#speakingButton?.classList.remove("is-speaking");
+          this.#speakingButton = null;
+        }
+      };
+      const cleanup = () => {
+        for (const off of unlisten) {
+          try {
+            off();
+          } catch {}
+        }
+        speech.cleanup = null;
+      };
+      const fail = (error) => {
+        console.error("朗读失败:", error);
+        cleanup();
+        if (this.#speech === speech) this.#stopSpeaking();
+      };
+      const pending = [];
+      const onFrame = async (payload) => {
+        if (this.#speech !== speech || generation !== this.#speechGeneration) return;
+        if (payload?.streamId !== speech.streamId) {
+          pending.push(payload);
+          return;
+        }
+        try {
+          const binary = atob(payload.data ?? "");
+          const bytes = new Uint8Array(binary.length);
+          for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+          const buffer = await ctx.decodeAudioData(bytes.buffer);
+          if (this.#speech !== speech || generation !== this.#speechGeneration) return;
+          const source = ctx.createBufferSource();
+          source.buffer = buffer;
+          source.connect(ctx.destination);
+          source.addEventListener("ended", () => {
+            speech.sources.delete(source);
+            if (speech.finished && speech.sources.size === 0 && this.#speech === speech) {
+              this.#speech = null;
+              this.#speakingButton?.classList.remove("is-speaking");
+              this.#speakingButton = null;
+            }
+          });
+          const startAt = Math.max(ctx.currentTime, speech.nextStart);
+          source.start(startAt);
+          speech.nextStart = startAt + buffer.duration;
+          speech.sources.add(source);
+        } catch (error) {
+          fail(error);
+        }
+      };
+      speech.cleanup = cleanup;
+      unlisten.push(
+        await listen("tts://frame", (event) => void onFrame(event.payload)),
+        await listen("tts://done", (event) => {
+          if (event.payload?.streamId !== speech.streamId) return;
+          finish(event.payload?.engine);
+          cleanup();
+        }),
+        await listen("tts://error", (event) => {
+          if (event.payload?.streamId !== speech.streamId) return;
+          fail(event.payload?.message ?? "朗读失败");
+          cleanup();
+        }),
+      );
+      const streamId = await invoke("speak_text", { text: content });
+      if (this.#speech !== speech || generation !== this.#speechGeneration) {
+        void invoke("stop_speech", { streamId }).catch(() => {});
+        return;
+      }
+      speech.streamId = streamId;
+      for (const payload of pending.splice(0)) void onFrame(payload);
     } catch (error) {
-      console.error("朗读失败:", error);
-      this.#stopSpeaking();
+      fail(error);
     }
   }
 

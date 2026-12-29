@@ -25,8 +25,7 @@
   "bundle": {
     "active": true,
     "targets": [
-      "nsis",
-      "msi"
+      "nsis"
     ],
     "icon": [
       "icons/32x32.png",
@@ -49,9 +48,6 @@
         ],
         "displayLanguageSelector": true,
         "installerHooks": "nsis/hooks.nsh"
-      },
-      "wix": {
-        "template": "wix/main.wxs"
       }
     }
   }

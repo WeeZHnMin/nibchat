@@ -466,6 +466,10 @@ pub(crate) fn logged_in(app: &AppHandle) -> bool {
     !load_stored(app).token.trim().is_empty()
 }
 
+pub(crate) fn server_base(app: &AppHandle) -> String {
+    load_stored(app).server
+}
+
 pub(crate) fn invalidate(app: &AppHandle) {
     clear_stored(app);
 }

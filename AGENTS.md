@@ -13,11 +13,10 @@
 因此 `.github/workflows/release.yml` 每次发布必须同时上传固定文件名的副本（与带版本号的正本一起）：
 
 - `NibChat_windows_x64_setup.exe`
-- `NibChat_windows_x64.msi`
 - `NibChat_windows_x64_portable.zip`
 - `NibChat_universal.dmg`
 
-改发布流程时不要删掉这些「复制固定文件名」的步骤，也不要改官网链接里的固定文件名，除非同步改三处（workflow 的复制步骤、workflow 的 `files:` 列表、`website/index.html` 的四个 `href`）。
+Windows 不再发布 MSI（只发 `NibChat_windows_x64_setup.exe` 与 `NibChat_windows_x64_portable.zip`）。改发布流程时不要删掉这些「复制固定文件名」的步骤，也不要改官网链接里的固定文件名，除非同步改三处（workflow 的复制步骤、workflow 的 `files:` 列表、`website/index.html` 的对应 `href`）。
 
 ## 官网内容同步（强制）
 

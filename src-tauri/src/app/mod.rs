@@ -1,6 +1,5 @@
 pub mod bootstrap;
 pub mod clipboard;
-pub mod edge_tts;
 pub mod memory;
 pub mod open;
 pub mod paths;

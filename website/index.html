@@ -56,7 +56,7 @@
         "applicationCategory": "UtilitiesApplication",
         "applicationSubCategory": "AI Assistant",
         "operatingSystem": "Windows 10, Windows 11, macOS",
-        "softwareVersion": "0.7.1",
+        "softwareVersion": "0.7.2",
         "fileSize": "10.5MB",
         "inLanguage": "zh-CN",
         "offers": { "@type": "Offer", "price": "0", "priceCurrency": "CNY" },
@@ -155,7 +155,7 @@
             "name": "NibChat 支持 Windows 和 macOS 吗？",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "两个平台都有官方构建。Windows 提供安装版 setup.exe、MSI 和免安装便携版；macOS 提供通用 dmg，Apple Silicon 与 Intel 共用一个包。"
+              "text": "两个平台都有官方构建。Windows 提供安装版 setup.exe 和免安装便携版；macOS 提供通用 dmg，Apple Silicon 与 Intel 共用一个包。"
             }
           },
           {
@@ -956,7 +956,7 @@ details p { margin: 0.75rem 0 0 0; font-size: 0.85rem; }
 
         <article class="post featured">
           <header class="major">
-            <span class="date" id="latest-version">v0.7.1</span>
+            <span class="date" id="latest-version">v0.7.2</span>
             <h2>把豆包<br />放到桌面上</h2>
             <p>读文件、搜代码、跑命令</p>
           </header>
@@ -983,11 +983,6 @@ details p { margin: 0.75rem 0 0 0; font-size: 0.85rem; }
                   <td><strong>Windows · 便携版</strong></td>
                   <td data-download="portable"><span data-size>portable zip</span></td>
                   <td><a class="button small" href="https://github.com/WeeZHnMin/nibchat/releases/latest/download/NibChat_windows_x64_portable.zip" target="_blank" rel="noreferrer">Download</a></td>
-                </tr>
-                <tr>
-                  <td><strong>Windows · MSI</strong></td>
-                  <td><a id="download-msi" href="https://github.com/WeeZHnMin/nibchat/releases/latest/download/NibChat_windows_x64.msi" target="_blank" rel="noreferrer">MSI</a></td>
-                  <td><a class="button small" href="https://github.com/WeeZHnMin/nibchat/releases/latest/download/NibChat_windows_x64.msi" target="_blank" rel="noreferrer">Download</a></td>
                 </tr>
                 <tr>
                   <td><strong>macOS · dmg</strong></td>
@@ -1139,7 +1134,7 @@ pnpm install
 # 开发模式（前端热更新 + Rust 调试构建）
 pnpm tauri dev
 
-# 打安装包：msi / nsis / dmg
+# 打安装包：nsis / dmg
 pnpm tauri build</code></pre>
           <ul class="actions">
             <li><button id="copy-btn" type="button">复制</button></li>
@@ -1329,12 +1324,6 @@ pnpm tauri build</code></pre>
         assign("setup", (name) => /_x64-setup\.exe$/i.test(name));
         assign("portable", (name) => /_windows_x64_portable\.zip$/i.test(name));
         assign("dmg", (name) => /_universal\.dmg$/i.test(name));
-        const msiLink = document.getElementById("download-msi");
-        const msi = pick((name) => /_x64_en-US\.msi$/i.test(name));
-        if (msiLink && msi) {
-          const size = formatSize(msi.size);
-          msiLink.textContent = `MSI${size ? ` · ${size}` : ""}`;
-        }
         const badge = document.getElementById("latest-version");
         if (badge && tag) badge.textContent = tag;
       }
