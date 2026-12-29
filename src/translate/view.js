@@ -1,5 +1,5 @@
 import "./translate.css";
-import { convertFileSrc, invoke } from "@tauri-apps/api/core";
+import { invoke } from "@tauri-apps/api/core";
 import { PanelView } from "../app/views";
 import { copyText } from "../ui/clipboard";
 import { showContextMenu } from "../ui/context-menu";
@@ -14,10 +14,6 @@ export class TranslateView extends PanelView {
   /// 待翻译的图片，存 data URL。一次最多 4 张，再多模型也吃不下。
   #images = [];
   #engineConfig = null;
-  /// 朗读用的播放器，同一时间只留一个。
-  #audio = null;
-  /// 上一次翻译实际用的目标语言，朗读判不出语种时兜底。
-  #lastTarget = "";
   /// 主译文（供「复制」只复制第一条输出，不带音标/备选/说明）。
   #primaryText = "";
   onOpenHistory = null;
@@ -82,24 +78,6 @@ export class TranslateView extends PanelView {
     await this.#addImages([file]);
     this.#refresh();
     await this.#translate();
-  }
-
-  /// 朗读要用的语言：直接看译文本身，而不是用户选的「目标语言」。
-  /// 目标语言默认是 auto，拿它选语音会落到英文默认语音，中文译文就被英文音素读了。
-  /// 中英混排时只要有汉字就用中文语音——中文语音念得了英文单词，反过来不行。
-  #speechLang(text) {
-    if (/[㐀-鿿]/.test(text)) return "zh-CN";
-    const script = detectScript(text);
-    if (script === "en") return "en-US";
-    return this.#lastTarget || "en-US";
-  }
-
-  /// 播放 Rust 合成好的本地 mp3（Edge 语音）。同一时间只保留一个播放器。
-  #playAudio(path) {
-    this.#audio?.pause();
-    const audio = new Audio(convertFileSrc(path));
-    this.#audio = audio;
-    audio.play().catch((error) => console.error("播放失败:", error));
   }
 
   /// 每次进来都问一次：用户可能在设置里换了协议或模型。
@@ -385,7 +363,6 @@ export class TranslateView extends PanelView {
             <strong>译文</strong>
             <div class="pane-tools">
               <button class="chip" id="copy" disabled>复制</button>
-              <button class="chip" id="speak" disabled>朗读</button>
               <button class="chip" id="redo" disabled>重译</button>
             </div>
           </div>
@@ -416,7 +393,6 @@ export class TranslateView extends PanelView {
       count: pickDom("count"),
       go: pickDom("go"),
       copy: pickDom("copy"),
-      speak: pickDom("speak"),
       redo: pickDom("redo"),
       engine: pickDom("engine"),
       latency: pickDom("latency"),
@@ -529,21 +505,6 @@ export class TranslateView extends PanelView {
       void copyText(this.#primaryText),
     );
 
-    // 优先用 Edge 在线神经语音：Rust 合成出 mp3，这里用 <audio> 播放；
-    // 联网失败时 Rust 已回退系统语音并直接朗读，返回的 path 为空。
-    this.element.querySelector("#speak").addEventListener("click", async () => {
-      const text = dom.output.innerText.trim();
-      if (!text) return;
-      try {
-        const result = await invoke("speak_text", { text, lang: this.#speechLang(text) });
-        if (result?.path) {
-          this.#playAudio(result.path);
-        }
-      } catch (error) {
-        console.error("朗读失败:", error);
-      }
-    });
-
     this.element.querySelector("#redo").addEventListener("click", () => void this.#translate());
     dom.go.addEventListener("click", () => void this.#translate());
 
@@ -608,7 +569,6 @@ export class TranslateView extends PanelView {
       empty.textContent = "译文会出现在这里…";
       dom.output.append(empty);
       dom.copy.disabled = true;
-      dom.speak.disabled = true;
       dom.redo.disabled = true;
       return;
     }
@@ -647,7 +607,6 @@ export class TranslateView extends PanelView {
       dom.output.append(note);
     }
     dom.copy.disabled = false;
-    dom.speak.disabled = false;
     dom.redo.disabled = false;
   }
 
@@ -664,7 +623,6 @@ export class TranslateView extends PanelView {
 
     try {
       const target = resolveDirection(text, this.#state.target);
-      this.#lastTarget = target;
       const result = await invoke("translate_text", {
         text,
         source: this.#state.source,

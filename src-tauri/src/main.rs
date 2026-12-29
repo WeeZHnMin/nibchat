@@ -169,7 +169,6 @@ fn main() {
             feature::cloud::rag_search,
             feature::cloud::rag_wait_job,
             feature::cloud::rag_import_document,
-            app::speech::speak_text,
             app::clipboard::clipboard_has_image,
             app::clipboard::read_clipboard_image,
             app::clipboard::read_clipboard_text,
