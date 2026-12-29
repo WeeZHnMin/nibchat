@@ -359,6 +359,7 @@ export function openInlineEditor(element, initialText, onSend) {
 export function rerenderMessageParts(element, parts) {
   const content = element.querySelector(".message-content");
   if (!content) return;
+  if (Array.isArray(parts)) element.dataset.messageText = messageText({ parts });
   content.replaceChildren();
   let tools = null;
   for (const part of parts) {
@@ -424,6 +425,7 @@ export function appendMessage(
   }
   element.append(content);
   const text = messageText(message);
+  element.dataset.messageText = text;
   const extraItems = [];
   if (role === "user" && onResend && text) {
     extraItems.push({ separator: true }, { label: "重新发送", action: () => onResend(text) });
@@ -433,8 +435,9 @@ export function appendMessage(
   if (role === "user" && onEdit && text) {
     element.append(
       createEditBar({
-        onCopy: () => copyText(text),
-        onEdit: () => onEdit({ element, message, text }),
+        onCopy: () => copyText(element.dataset.messageText ?? text),
+        onEdit: () =>
+          onEdit({ element, message, text: element.dataset.messageText ?? text }),
       }),
     );
     if (message.id) void attachVersionNav(element, message.id, onSwitchVersion);

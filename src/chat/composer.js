@@ -291,12 +291,40 @@ export function initComposer({
     autosize();
   }
 
+  function caretOnFirstVisualLine() {
+    if (input.selectionStart !== input.selectionEnd) return false;
+    if (input.selectionStart === 0) return true;
+    const style = getComputedStyle(input);
+    const mirror = document.createElement("div");
+    mirror.style.position = "absolute";
+    mirror.style.visibility = "hidden";
+    mirror.style.whiteSpace = "pre-wrap";
+    mirror.style.wordBreak = "break-word";
+    mirror.style.overflowWrap = "break-word";
+    mirror.style.boxSizing = "content-box";
+    mirror.style.font = style.font;
+    mirror.style.fontFamily = style.fontFamily;
+    mirror.style.fontSize = style.fontSize;
+    mirror.style.fontWeight = style.fontWeight;
+    mirror.style.fontStyle = style.fontStyle;
+    mirror.style.lineHeight = style.lineHeight;
+    mirror.style.letterSpacing = style.letterSpacing;
+    mirror.style.width = `${input.clientWidth - (parseFloat(style.paddingLeft) || 0) - (parseFloat(style.paddingRight) || 0)}px`;
+    mirror.style.padding = "0";
+    mirror.style.border = "0";
+    mirror.textContent = input.value.slice(0, input.selectionStart);
+    document.body.append(mirror);
+    const height = mirror.getBoundingClientRect().height;
+    mirror.remove();
+    return height <= (parseFloat(style.lineHeight) || 19) + 1;
+  }
+
   function navigateHistory(direction) {
-    if (input.value.includes("\n")) {
-      const atEdge = direction === -1
-        ? input.selectionStart === 0 && input.selectionEnd === 0
-        : input.selectionStart === input.value.length && input.selectionEnd === input.value.length;
-      if (!atEdge) return false;
+    if (direction === -1) {
+      if (!caretOnFirstVisualLine()) return false;
+    } else {
+      if (input.selectionStart !== input.value.length || input.selectionEnd !== input.value.length) return false;
+      if (input.value.includes("\n")) return false;
     }
     if (historyIndex === -1) {
       if (direction === -1) {
