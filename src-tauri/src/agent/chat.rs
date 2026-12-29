@@ -187,7 +187,24 @@ pub async fn send_chat(
     }
     let handle = app.clone();
     let id = stream_id.clone();
+    let recall_allowed = app
+        .state::<Storage>()
+        .conversation_provider(&conversation_id)
+        .ok()
+        .flatten()
+        .map(|(protocol, _)| protocol != "doubao_work")
+        .unwrap_or(true);
     tauri::async_runtime::spawn(async move {
+        let mut messages = messages;
+        if recall_allowed {
+            let user_text = last_user_text(&messages);
+            if let Some(block) =
+                crate::feature::chat_recall::retrieve_block(&handle, &conversation_id, &user_text)
+                    .await
+            {
+                crate::feature::chat_recall::inject_into_messages(&mut messages, &block);
+            }
+        }
         let result = run_turn(handle.clone(), provider, messages, id.clone()).await;
         {
             let state = handle.state::<ActiveStreams>();
@@ -213,6 +230,25 @@ pub async fn send_chat(
         }
     });
     Ok(stream_id)
+}
+
+fn last_user_text(messages: &[ChatMessage]) -> String {
+    messages
+        .iter()
+        .rev()
+        .find(|message| message.role == "user")
+        .and_then(|message| match &message.content {
+            Some(providers::Content::Text(text)) => Some(text.clone()),
+            Some(providers::Content::Parts(parts)) => parts.iter().find_map(|part| {
+                if let ContentPart::Text { text } = part {
+                    Some(text.clone())
+                } else {
+                    None
+                }
+            }),
+            None => None,
+        })
+        .unwrap_or_default()
 }
 
 async fn run_turn(

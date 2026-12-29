@@ -19,5 +19,6 @@ pub fn initialize(app: &AppHandle) -> Result<(), String> {
     app.manage(crate::agent::permissions::Permissions::load(app));
     app.manage(crate::agent::doubao::risk::RiskState::default());
     crate::tools::mcp::commands::initialize(app);
+    crate::feature::chat_recall::start_flush_loop(app);
     Ok(())
 }

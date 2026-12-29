@@ -1,6 +1,6 @@
 # 全局会话检索（自动总结 + 自动入库 + 发送前注入）分工方案
 
-> 状态：方案定稿，待实现。本文件是**前后端分工的唯一口径**，实现前先读这里。
+> 状态：**已实现**（NibChat 侧，2026-12-30）。本文件记录定稿方案与最终落地的差异。
 > 相关代码：`src-tauri/src/agent/chat.rs`、`src-tauri/src/agent/doubao/turn/mod.rs`、`src-tauri/src/feature/cloud.rs`、`src-tauri/src/feature/account.rs`、`src-tauri/src/feature/title.rs`、`src-tauri/src/app/storage.rs`、`src-tauri/src/app/bootstrap.rs`、`src/chat/conversation.js`。
 
 ---
@@ -40,9 +40,10 @@
 
 | 层 | 负责方 | 说明 |
 |---|---|---|
-| 后端（Rust） | **后端 agent** | `chat_recall.rs` 新模块、DB 迁移、检索注入、总结调度、离线队列、补传触发、命令注册 |
-| 前端（JS） | **前端 agent** | 只在回复持久化完成后 `invoke("schedule_chat_recall_summary", { conversationId })`；`doubao_work` 不调用；**不改任何界面、不加设置开关、不显示注入内容** |
-| 文档 / 发布 | 双方 | 本文档随实现更新；发布按 `AGENTS.md` 的「官网内容同步 / 花生壳发布」流程走 |
+| NibChat 后端（Rust） | NibChat 开发者 | `src-tauri/src/feature/chat_recall.rs`、DB 迁移、检索注入、总结调度、离线队列、补传触发、命令注册；`feature/cloud.rs` 对接服务端 `source/source_id` 与检索/列表过滤 |
+| NibChat 前端（JS） | NibChat 开发者 | 只在回复持久化完成后 `invoke("schedule_chat_recall_summary", { conversationId })`；`doubao_work` 不调用；**不改任何界面、不加设置开关、不显示注入内容** |
+| NibChat-Server（Go） | 另一项目，不在本仓库 | 已提供 `source`/`source_id` 元数据、`GET /api/rag/documents` 过滤、`DELETE /api/rag/documents?source=`、`POST /api/rag/search` 的 `source`/`exclude_source`/`exclude_source_id`/`exclude_document_ids` 筛选 |
+| 文档 / 发布 | NibChat 开发者 | 本文档随实现更新；发布按 `AGENTS.md` 的「官网内容同步 / 花生壳发布」流程走 |
 
 > 前端**不新增**任何 UI（按需求：注入内容不给用户看、不加开关）。前端唯一改动是 `src/chat/conversation.js` 的一处挂点。
 
@@ -244,8 +245,25 @@ CREATE TABLE IF NOT EXISTS chat_recall_pending (
 
 ---
 
+## 6.1 实现落地说明（2026-12-30）
+
+按服务端新接口（`docs/API.md` 的 `7150fd6` / `545b159`）调整了原方案，最终实现与上文第 3 节的差异：
+
+- **来源标记替代本地映射表**：总结入库时写 `source: "chat_recall"`、`source_id: <conversation_id>`（`cloud::create_document_with_source`）。检索时带 `source=chat_recall` + `exclude_source=chat_recall` + `exclude_source_id=<当前会话>`，当前会话排除完全由服务端完成；原方案的 `chat_recall_docs` 表**不再需要**（未建）。
+- **DB 迁移**：`storage.rs` `SCHEMA_VERSION` 9 → 10，只新增 `chat_recall_state`（游标）和 `chat_recall_pending`（离线队列）两张表。
+- **检索**：`cloud::search_with` 支持 `candidates` / `no_rerank` / `min_score` / `source` / `source_id` / `exclude_source` / `exclude_source_id` / `exclude_document_ids`；`chat_recall::retrieve_block` 带 3s 硬超时，返回 `RagSearchHit`（含 `document_title` / `source` / `source_id`）。`compose_block` 仍保留本地过滤（`source_id == 当前会话`、按文档去重、≤5 条、≤2000 字）作双保险。
+- **知识库隐藏**：`rag_list_documents` 命令与 `rag_list_documents` 工具默认带 `exclude_source=chat_recall`，知识库页零改动。`rag_stats` 仍统计全部文档（含会话记忆）。
+- **注入**：OpenAI 链路在 `chat.rs::send_chat` 的 spawn 任务内、调用 `run_turn` 之前检索并插入到 `messages` 最后一条 user 消息之前（`doubao_work` 会话跳过）；豆包链路在 `doubao/turn/mod.rs` 的 prompt 组装处（`context_hint` 之后）注入并附「不要提及」说明。`retrieve_block` 自带未登录 / 短文本跳过与超时兜底。
+- **总结/入库**：`schedule_chat_recall_summary` 异步执行，同会话去重；按 `messages.rowid` 游标攒够 ≥3 条文本消息（单条 ≤1200 字、总输入 ≤4000 字）后调 `title::ask_openai` / `ask_doubao`，`clean_summary` 清洗后硬截断 340 字；`SKIP` 推进游标；模型调用失败不推进游标；未登录或入库失败写 `chat_recall_pending` 并推进游标，随后 `kick_flush`。
+- **补传**：`bootstrap` 启动 `start_flush_loop`（延迟 5s，之后每 60s，仅 pending 非空且已登录才请求）；`account_login` / `account_register_verify` / `account_refresh` 成功与写入 pending 后 `kick_flush`；单轮 ≤20 条，失败 `attempts += 1` 并停止本轮。`account_change_password` 里续签 token 未单独 kick（登录/刷新路径会触发）。
+- **测试**：`feature::chat_recall` 8 个单测（文本抽取、批次预算、摘要清洗、标题/标签格式、注入块过滤与上限、消息插入位置），`feature::cloud` 新增请求体/查询串测试，`app::storage` 新增游标与 pending 读写测试；`cargo test` 全量 420 通过。
+
+
+---
+
 ## 7. 变更记录
 
 | 日期 | 变更 |
 |---|---|
 | 2026-12-29 | 初版：需求定稿 + 前后端分工 + 后端契约（`schedule_chat_recall_summary`）+ 数据模型 + 注入规则 + 测试清单 |
+| 2026-12-30 | 实现落地：对接服务端 `source/source_id` 与搜索/列表过滤，去掉 `chat_recall_docs`，新增持久化/检索注入/总结入库/待补传队列/命令注册；更新分工口径（NibChat 全部代码由 NibChat 开发者负责） |

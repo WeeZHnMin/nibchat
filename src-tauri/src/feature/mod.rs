@@ -8,3 +8,4 @@ pub mod translate_config;
 pub mod skills;
 pub mod account;
 pub mod cloud;
+pub mod chat_recall;

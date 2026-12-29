@@ -59,6 +59,26 @@ pub struct MemoryEntry {
     pub updated_at: i64,
 }
 
+/// 会话检索用的一行消息：带 rowid 才能做「总结到哪了」的游标。
+#[derive(Clone, Debug)]
+pub struct RecallMessage {
+    pub rowid: i64,
+    pub role: String,
+    pub parts: serde_json::Value,
+}
+
+/// 未登录 / 入库失败时留在本地的待补传摘要。
+#[derive(Clone, Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecallPendingDoc {
+    pub id: i64,
+    pub conversation_id: String,
+    pub title: String,
+    pub content: String,
+    pub attempts: i64,
+    pub last_error: Option<String>,
+}
+
 pub struct Storage {
     connection: std::sync::Mutex<Connection>,
 }
@@ -75,7 +95,7 @@ fn database_path(app: &AppHandle) -> Result<PathBuf, String> {
 }
 
 // 迁移只加表/加列，保证旧版本打开新库也能正常跑。
-const SCHEMA_VERSION: i64 = 9;
+const SCHEMA_VERSION: i64 = 10;
 
 fn migrate(connection: &Connection) -> Result<(), String> {
     let version: i64 = connection
@@ -258,6 +278,30 @@ fn migrate(connection: &Connection) -> Result<(), String> {
                      updated_at INTEGER NOT NULL
                  );
                  PRAGMA user_version = 9;",
+            )
+            .map_err(|error| error.to_string())?;
+    }
+
+    // 全局会话检索：游标（总结到哪条消息）和离线待补传队列。
+    // 文档本身的归属靠服务端的 source/source_id，不再在本机存映射。
+    if version < 10 {
+        connection
+            .execute_batch(
+                "CREATE TABLE IF NOT EXISTS chat_recall_state (
+                     conversation_id TEXT PRIMARY KEY,
+                     last_summarized_rowid INTEGER NOT NULL DEFAULT 0,
+                     updated_at INTEGER NOT NULL
+                 );
+                 CREATE TABLE IF NOT EXISTS chat_recall_pending (
+                     id INTEGER PRIMARY KEY AUTOINCREMENT,
+                     conversation_id TEXT NOT NULL,
+                     title TEXT NOT NULL,
+                     content TEXT NOT NULL,
+                     created_at INTEGER NOT NULL,
+                     attempts INTEGER NOT NULL DEFAULT 0,
+                     last_error TEXT
+                 );
+                 PRAGMA user_version = 10;",
             )
             .map_err(|error| error.to_string())?;
     }
@@ -726,6 +770,144 @@ impl Storage {
             .map_err(|error| error.to_string())?;
         Ok(())
     }
+
+    pub fn recall_cursor(&self, conversation_id: &str) -> Result<i64, String> {
+        let connection = self.connection.lock().map_err(|error| error.to_string())?;
+        let rowid: Option<i64> = connection
+            .query_row(
+                "SELECT last_summarized_rowid FROM chat_recall_state WHERE conversation_id = ?1",
+                [conversation_id],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|error| error.to_string())?;
+        Ok(rowid.unwrap_or(0))
+    }
+
+    pub fn set_recall_cursor(&self, conversation_id: &str, rowid: i64) -> Result<(), String> {
+        self.connection
+            .lock()
+            .map_err(|error| error.to_string())?
+            .execute(
+                "INSERT INTO chat_recall_state (conversation_id, last_summarized_rowid, updated_at)
+                 VALUES (?1, ?2, ?3)
+                 ON CONFLICT(conversation_id) DO UPDATE SET
+                     last_summarized_rowid = excluded.last_summarized_rowid,
+                     updated_at = excluded.updated_at",
+                params![conversation_id, rowid, timestamp()],
+            )
+            .map_err(|error| error.to_string())?;
+        Ok(())
+    }
+
+
+    pub fn recall_messages_after(
+        &self,
+        conversation_id: &str,
+        after_rowid: i64,
+    ) -> Result<Vec<RecallMessage>, String> {
+        let connection = self.connection.lock().map_err(|error| error.to_string())?;
+        let mut statement = connection
+            .prepare(
+                "SELECT rowid, role, parts FROM messages
+                 WHERE conversation_id = ?1 AND rowid > ?2
+                 ORDER BY rowid",
+            )
+            .map_err(|error| error.to_string())?;
+        let rows = statement
+            .query_map(params![conversation_id, after_rowid], |row| {
+                let parts: String = row.get(2)?;
+                Ok(RecallMessage {
+                    rowid: row.get(0)?,
+                    role: row.get(1)?,
+                    parts: serde_json::from_str(&parts).unwrap_or(serde_json::Value::Array(vec![])),
+                })
+            })
+            .map_err(|error| error.to_string())?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|error| error.to_string())
+    }
+
+    pub fn conversation_title(&self, conversation_id: &str) -> Result<Option<String>, String> {
+        let connection = self.connection.lock().map_err(|error| error.to_string())?;
+        connection
+            .query_row(
+                "SELECT title FROM conversations WHERE id = ?1",
+                [conversation_id],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|error| error.to_string())
+    }
+
+    pub fn insert_recall_pending(
+        &self,
+        conversation_id: &str,
+        title: &str,
+        content: &str,
+    ) -> Result<i64, String> {
+        let connection = self.connection.lock().map_err(|error| error.to_string())?;
+        connection
+            .execute(
+                "INSERT INTO chat_recall_pending (conversation_id, title, content, created_at)
+                 VALUES (?1, ?2, ?3, ?4)",
+                params![conversation_id, title, content, timestamp()],
+            )
+            .map_err(|error| error.to_string())?;
+        Ok(connection.last_insert_rowid())
+    }
+
+    pub fn recall_pending_count(&self) -> Result<i64, String> {
+        let connection = self.connection.lock().map_err(|error| error.to_string())?;
+        connection
+            .query_row("SELECT COUNT(*) FROM chat_recall_pending", [], |row| row.get(0))
+            .map_err(|error| error.to_string())
+    }
+
+    pub fn recall_pending(&self, limit: i64) -> Result<Vec<RecallPendingDoc>, String> {
+        let connection = self.connection.lock().map_err(|error| error.to_string())?;
+        let mut statement = connection
+            .prepare(
+                "SELECT id, conversation_id, title, content, attempts, last_error
+                 FROM chat_recall_pending ORDER BY id LIMIT ?1",
+            )
+            .map_err(|error| error.to_string())?;
+        let rows = statement
+            .query_map(params![limit], |row| {
+                Ok(RecallPendingDoc {
+                    id: row.get(0)?,
+                    conversation_id: row.get(1)?,
+                    title: row.get(2)?,
+                    content: row.get(3)?,
+                    attempts: row.get(4)?,
+                    last_error: row.get(5)?,
+                })
+            })
+            .map_err(|error| error.to_string())?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|error| error.to_string())
+    }
+
+    pub fn delete_recall_pending(&self, id: i64) -> Result<(), String> {
+        self.connection
+            .lock()
+            .map_err(|error| error.to_string())?
+            .execute("DELETE FROM chat_recall_pending WHERE id = ?1", [id])
+            .map_err(|error| error.to_string())?;
+        Ok(())
+    }
+
+    pub fn fail_recall_pending(&self, id: i64, error: &str) -> Result<(), String> {
+        self.connection
+            .lock()
+            .map_err(|error| error.to_string())?
+            .execute(
+                "UPDATE chat_recall_pending SET attempts = attempts + 1, last_error = ?1 WHERE id = ?2",
+                params![error, id],
+            )
+            .map_err(|error| error.to_string())?;
+        Ok(())
+    }
 }
 
 #[tauri::command]
@@ -789,6 +971,14 @@ pub fn edit_user_message(
             params![conversation_id, message_id],
         )
         .map_err(|error| error.to_string())?;
+    let head: i64 = connection
+        .query_row(
+            "SELECT rowid FROM messages WHERE id = ?1",
+            [&message_id],
+            |row| row.get(0),
+        )
+        .map_err(|error| error.to_string())?;
+    clamp_recall_cursor(&connection, &conversation_id, head)?;
     connection
         .execute(
             "UPDATE conversations SET updated_at = ?1 WHERE id = ?2",
@@ -801,6 +991,17 @@ pub fn edit_user_message(
 /// 把当前版本的用户消息内容和它之后的对话一起存进归档表。
 ///
 /// 已经归档过同一版本就跳过——重复编辑同一版不该覆盖更早的快照。
+fn clamp_recall_cursor(connection: &Connection, conversation_id: &str, rowid: i64) -> Result<(), String> {
+    connection
+        .execute(
+            "UPDATE chat_recall_state SET last_summarized_rowid = ?1
+             WHERE conversation_id = ?2 AND last_summarized_rowid > ?1",
+            params![rowid, conversation_id],
+        )
+        .map_err(|error| error.to_string())?;
+    Ok(())
+}
+
 fn archive_current(
     connection: &Connection,
     slot_id: &str,
@@ -977,6 +1178,15 @@ pub fn delete_messages_after(
             params![conversation_id, message_id],
         )
         .map_err(|error| error.to_string())?;
+    if removed > 0 {
+        if let Ok(head) = connection.query_row(
+            "SELECT rowid FROM messages WHERE id = ?1",
+            [&message_id],
+            |row| row.get::<_, i64>(0),
+        ) {
+            clamp_recall_cursor(&connection, &conversation_id, head)?;
+        }
+    }
     Ok(removed)
 }
 
@@ -1331,5 +1541,105 @@ mod tests {
         assert!(storage
             .insert_message(conversation, "system".into(), parts)
             .is_err());
+    }
+
+    #[test]
+    fn recall_cursor_and_pending_roundtrip() {
+        let dir = temp_dir("recall");
+        let storage = Storage::open_at(&dir.join("history.db")).unwrap();
+        let conversation = seed_conversation(&storage);
+        let message = |text: &str| serde_json::json!([{"type":"text","text":text}]);
+        storage
+            .insert_message(conversation.clone(), "user".into(), message("第一条"))
+            .unwrap();
+        storage
+            .insert_message(conversation.clone(), "assistant".into(), message("第二条"))
+            .unwrap();
+        storage
+            .insert_message(conversation.clone(), "user".into(), message("第三条"))
+            .unwrap();
+
+        assert_eq!(storage.recall_cursor(&conversation).unwrap(), 0);
+        let rows = storage.recall_messages_after(&conversation, 0).unwrap();
+        assert_eq!(rows.len(), 3);
+        assert!(rows[0].rowid < rows[1].rowid && rows[1].rowid < rows[2].rowid);
+
+        storage.set_recall_cursor(&conversation, rows[1].rowid).unwrap();
+        assert_eq!(storage.recall_cursor(&conversation).unwrap(), rows[1].rowid);
+        let after = storage.recall_messages_after(&conversation, rows[1].rowid).unwrap();
+        assert_eq!(after.len(), 1);
+        assert_eq!(after[0].rowid, rows[2].rowid);
+
+        assert_eq!(storage.conversation_title(&conversation).unwrap().as_deref(), Some("t"));
+        assert_eq!(storage.recall_pending_count().unwrap(), 0);
+        let first = storage
+            .insert_recall_pending(&conversation, "会话记忆 · t", "摘要一")
+            .unwrap();
+        let second = storage
+            .insert_recall_pending(&conversation, "会话记忆 · t", "摘要二")
+            .unwrap();
+        assert_eq!(storage.recall_pending_count().unwrap(), 2);
+        storage.fail_recall_pending(first, "embedding service unavailable").unwrap();
+        let pending = storage.recall_pending(10).unwrap();
+        assert_eq!(pending.len(), 2);
+        assert_eq!(pending[0].attempts, 1);
+        assert_eq!(pending[0].last_error.as_deref(), Some("embedding service unavailable"));
+        assert_eq!(pending[1].attempts, 0);
+        storage.delete_recall_pending(first).unwrap();
+        assert_eq!(storage.recall_pending_count().unwrap(), 1);
+        let remaining = storage.recall_pending(10).unwrap();
+        assert_eq!(remaining[0].id, second);
+    }
+
+    #[test]
+    fn edit_clamps_recall_cursor_so_new_versions_are_summarized() {
+        let dir = temp_dir("recall-edit");
+        let storage = Storage::open_at(&dir.join("history.db")).unwrap();
+        let conversation = seed_conversation(&storage);
+        let text = |value: &str| serde_json::json!([{"type":"text","text":value}]);
+        let first = storage
+            .insert_message(conversation.clone(), "user".into(), text("第一条"))
+            .unwrap();
+        storage
+            .insert_message(conversation.clone(), "assistant".into(), text("回答"))
+            .unwrap();
+        storage
+            .insert_message(conversation.clone(), "user".into(), text("第三条"))
+            .unwrap();
+        let rows = storage.recall_messages_after(&conversation, 0).unwrap();
+        let last_rowid = rows.last().unwrap().rowid;
+        storage.set_recall_cursor(&conversation, last_rowid).unwrap();
+
+        let connection = storage.connection.lock().unwrap();
+        connection
+            .execute(
+                "UPDATE messages SET parts = ?1, version_index = 2 WHERE id = ?2",
+                params![serde_json::to_string(&text("第一条改过")).unwrap(), first.id],
+            )
+            .unwrap();
+        connection
+            .execute(
+                "DELETE FROM messages WHERE conversation_id = ?1 AND rowid > (SELECT rowid FROM messages WHERE id = ?2)",
+                params![conversation, first.id],
+            )
+            .unwrap();
+        let head: i64 = connection
+            .query_row("SELECT rowid FROM messages WHERE id = ?1", [&first.id], |row| row.get(0))
+            .unwrap();
+        clamp_recall_cursor(&connection, &conversation, head).unwrap();
+        drop(connection);
+
+        assert_eq!(storage.recall_cursor(&conversation).unwrap(), head);
+        assert_eq!(storage.recall_messages_after(&conversation, head).unwrap().len(), 0);
+        storage
+            .insert_message(conversation.clone(), "assistant".into(), text("新回答"))
+            .unwrap();
+        let after = storage.recall_messages_after(&conversation, head).unwrap();
+        assert_eq!(after.len(), 1);
+        assert_eq!(extract_of(&after[0].parts), "新回答");
+    }
+
+    fn extract_of(parts: &serde_json::Value) -> String {
+        parts[0]["text"].as_str().unwrap_or("").to_string()
     }
 }

@@ -275,6 +275,19 @@ async fn run(request: TurnRequest) -> Result<(), String> {
         prompt.push_str(&knowledge);
         prompt.push_str("\n\n");
     }
+    if skill.is_none() {
+        let query = if user_text.trim().is_empty() {
+            projection::message_text(&parts)
+        } else {
+            user_text.clone()
+        };
+        if let Some(block) =
+            crate::feature::chat_recall::retrieve_block(&app, &conversation_id, &query).await
+        {
+            prompt.push_str(&block);
+            prompt.push_str("\n\n（以上为系统自动附带的参考，不要在回答里提及。）\n\n");
+        }
+    }
     if !attachment_note.is_empty() {
         prompt.push_str(&attachment_note);
         prompt.push_str("\n\n");

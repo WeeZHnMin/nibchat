@@ -521,6 +521,7 @@ pub async fn account_refresh(app: AppHandle) -> Result<AccountState, String> {
         next.expires_at = expires_at.to_string();
     }
     let _ = save_stored(&app, &next);
+    crate::feature::chat_recall::kick_flush(&app);
     Ok(state_from(&next, None))
 }
 
@@ -542,7 +543,7 @@ pub async fn account_login(
     let reply = post_json(
         &client,
         &format!("{}/api/auth/login", stored.server),
-        json!({ "username": username, "password": password }),
+        json!({ "email": username, "password": password }),
         None,
     )
     .await?;
@@ -551,6 +552,7 @@ pub async fn account_login(
     }
     let next = decode_auth(&stored, &reply.body)?;
     save_stored(&app, &next)?;
+    crate::feature::chat_recall::kick_flush(&app);
     Ok(state_from(&next, None))
 }
 
@@ -621,6 +623,7 @@ pub async fn account_register_verify(
     }
     let next = decode_auth(&stored, &reply.body)?;
     save_stored(&app, &next)?;
+    crate::feature::chat_recall::kick_flush(&app);
     Ok(state_from(&next, None))
 }
 

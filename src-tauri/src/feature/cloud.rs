@@ -27,6 +27,9 @@ pub const TOOL_JOBS: &str = "rag_list_jobs";
 
 const MAX_TOOL_CHARS: usize = 8_000;
 
+/// 自动生成的会话记忆在服务端的 source 标记。
+pub const RECALL_SOURCE: &str = "chat_recall";
+
 #[derive(Clone, Debug, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RagDocument {
@@ -34,6 +37,10 @@ pub struct RagDocument {
     pub title: String,
     pub chunk_count: i64,
     pub created_at: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub source: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub source_id: String,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -95,9 +102,33 @@ pub struct RagSubmitResult {
 #[serde(rename_all = "camelCase")]
 pub struct RagSearchHit {
     pub document_id: i64,
+    pub document_title: String,
+    pub source: String,
+    pub source_id: String,
     pub chunk_index: i64,
     pub content: String,
     pub score: f64,
+}
+
+/// `POST /api/rag/search` 的可选筛选。默认值等价于不带这些字段。
+#[derive(Clone, Debug, Default)]
+pub struct SearchFilters {
+    pub candidates: Option<u32>,
+    pub no_rerank: Option<bool>,
+    pub min_score: Option<f64>,
+    pub source: Option<String>,
+    pub source_id: Option<String>,
+    pub exclude_source: Option<String>,
+    pub exclude_source_id: Option<String>,
+    pub exclude_document_ids: Vec<i64>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct ListFilters {
+    pub source: Option<String>,
+    pub source_id: Option<String>,
+    pub exclude_source: Option<String>,
+    pub exclude_source_id: Option<String>,
 }
 
 struct Reply {
@@ -261,6 +292,8 @@ fn decode_document(value: &Value) -> RagDocument {
         title: as_text(value, "title"),
         chunk_count: as_i64(value, "chunk_count"),
         created_at: as_text(value, "created_at"),
+        source: as_text(value, "source"),
+        source_id: as_text(value, "source_id"),
     }
 }
 
@@ -292,8 +325,41 @@ fn shorten(text: &str, limit: usize) -> String {
     format!("{kept}…（已截断）")
 }
 
-async fn list_documents(app: &AppHandle) -> Result<Vec<RagDocument>, String> {
-    let body = request(app, reqwest::Method::GET, "/api/rag/documents", None).await?;
+fn with_query(path: &str, pairs: &[(&str, &str)]) -> String {
+    let query: Vec<String> = pairs
+        .iter()
+        .filter(|(_, value)| !value.is_empty())
+        .map(|(key, value)| {
+            let mut encoded = String::new();
+            for byte in value.bytes() {
+                match byte {
+                    b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                        encoded.push(byte as char)
+                    }
+                    other => encoded.push_str(&format!("%{other:02X}")),
+                }
+            }
+            format!("{key}={encoded}")
+        })
+        .collect();
+    if query.is_empty() {
+        path.to_string()
+    } else {
+        format!("{path}?{}", query.join("&"))
+    }
+}
+
+async fn list_documents(app: &AppHandle, filters: &ListFilters) -> Result<Vec<RagDocument>, String> {
+    let path = with_query(
+        "/api/rag/documents",
+        &[
+            ("source", filters.source.as_deref().unwrap_or("")),
+            ("source_id", filters.source_id.as_deref().unwrap_or("")),
+            ("exclude_source", filters.exclude_source.as_deref().unwrap_or("")),
+            ("exclude_source_id", filters.exclude_source_id.as_deref().unwrap_or("")),
+        ],
+    );
+    let body = request(app, reqwest::Method::GET, &path, None).await?;
     Ok(body
         .get("documents")
         .and_then(Value::as_array)
@@ -311,13 +377,34 @@ async fn create_document(
     title: &str,
     content: &str,
 ) -> Result<RagSubmitResult, String> {
-    let body = request(
-        app,
-        reqwest::Method::POST,
-        "/api/rag/documents",
-        Some(json!({ "title": title, "content": content })),
-    )
-    .await?;
+    create_document_with_source(app, title, content, None, None).await
+}
+
+fn document_body(
+    title: &str,
+    content: &str,
+    source: Option<&str>,
+    source_id: Option<&str>,
+) -> Value {
+    let mut body = json!({ "title": title, "content": content });
+    if let Some(source) = source.filter(|value| !value.trim().is_empty()) {
+        body["source"] = json!(source.trim());
+        if let Some(source_id) = source_id.filter(|value| !value.trim().is_empty()) {
+            body["source_id"] = json!(source_id.trim());
+        }
+    }
+    body
+}
+
+pub async fn create_document_with_source(
+    app: &AppHandle,
+    title: &str,
+    content: &str,
+    source: Option<&str>,
+    source_id: Option<&str>,
+) -> Result<RagSubmitResult, String> {
+    let body = document_body(title, content, source, source_id);
+    let body = request(app, reqwest::Method::POST, "/api/rag/documents", Some(body)).await?;
     let mut result = job_result(&body);
     if result.document_id == 0 {
         result.document_id = result.job.result_document_id;
@@ -424,7 +511,7 @@ async fn jobs(app: &AppHandle, limit: u32) -> Result<Vec<RagJob>, String> {
         .unwrap_or_default())
 }
 
-async fn wait_job(app: &AppHandle, id: i64, timeout_secs: u64) -> Result<RagJob, String> {
+pub async fn wait_job(app: &AppHandle, id: i64, timeout_secs: u64) -> Result<RagJob, String> {
     let deadline = std::time::Instant::now() + Duration::from_secs(timeout_secs);
     loop {
         let current = job(app, id).await?;
@@ -445,12 +532,56 @@ async fn search(
     top_k: u32,
     document_id: Option<i64>,
 ) -> Result<Vec<RagSearchHit>, String> {
+    search_with(app, query, top_k, document_id, &SearchFilters::default()).await
+}
+
+fn search_body(
+    query: &str,
+    top_k: u32,
+    document_id: Option<i64>,
+    filters: &SearchFilters,
+) -> Value {
     let mut body = json!({ "query": query, "top_k": top_k });
     if let Some(id) = document_id {
         if id > 0 {
             body["document_id"] = json!(id);
         }
     }
+    if let Some(candidates) = filters.candidates {
+        body["candidates"] = json!(candidates);
+    }
+    if let Some(no_rerank) = filters.no_rerank {
+        body["no_rerank"] = json!(no_rerank);
+    }
+    if let Some(min_score) = filters.min_score {
+        body["min_score"] = json!(min_score);
+    }
+    if let Some(source) = filters.source.as_deref().filter(|v| !v.is_empty()) {
+        body["source"] = json!(source);
+        if let Some(source_id) = filters.source_id.as_deref().filter(|v| !v.is_empty()) {
+            body["source_id"] = json!(source_id);
+        }
+    }
+    if let Some(exclude) = filters.exclude_source.as_deref().filter(|v| !v.is_empty()) {
+        body["exclude_source"] = json!(exclude);
+        if let Some(exclude_id) = filters.exclude_source_id.as_deref().filter(|v| !v.is_empty()) {
+            body["exclude_source_id"] = json!(exclude_id);
+        }
+    }
+    if !filters.exclude_document_ids.is_empty() {
+        body["exclude_document_ids"] = json!(filters.exclude_document_ids);
+    }
+    body
+}
+
+pub async fn search_with(
+    app: &AppHandle,
+    query: &str,
+    top_k: u32,
+    document_id: Option<i64>,
+    filters: &SearchFilters,
+) -> Result<Vec<RagSearchHit>, String> {
+    let body = search_body(query, top_k, document_id, filters);
     let reply = request(app, reqwest::Method::POST, "/api/rag/search", Some(body)).await?;
     Ok(reply
         .get("results")
@@ -460,6 +591,9 @@ async fn search(
                 .iter()
                 .map(|item| RagSearchHit {
                     document_id: as_i64(item, "document_id"),
+                    document_title: as_text(item, "document_title"),
+                    source: as_text(item, "source"),
+                    source_id: as_text(item, "source_id"),
                     chunk_index: as_i64(item, "chunk_index"),
                     content: as_text(item, "content"),
                     score: as_f64(item, "score"),
@@ -681,12 +815,17 @@ pub async fn call(app: &AppHandle, tool: &str, args: &Value) -> Result<String, S
             if hits.is_empty() {
                 return Ok("知识库里没有检索到相关内容。".into());
             }
-            let titles = list_documents(app)
+            let mut titles = list_documents(app, &ListFilters::default())
                 .await
                 .unwrap_or_default()
                 .into_iter()
                 .map(|doc| (doc.id, doc.title))
                 .collect::<std::collections::HashMap<_, _>>();
+            for hit in &hits {
+                if !hit.document_title.is_empty() {
+                    titles.entry(hit.document_id).or_insert_with(|| hit.document_title.clone());
+                }
+            }
             let mut out = format!("共 {} 条结果：", hits.len());
             for (index, hit) in hits.iter().enumerate() {
                 let title = titles
@@ -720,7 +859,15 @@ pub async fn call(app: &AppHandle, tool: &str, args: &Value) -> Result<String, S
             ))
         }
         TOOL_LIST => {
-            let docs = list_documents(app).await?;
+            // 自动生成的会话记忆不在知识库列表里露面，免得刷屏。
+            let docs = list_documents(
+                app,
+                &ListFilters {
+                    exclude_source: Some(RECALL_SOURCE.to_string()),
+                    ..ListFilters::default()
+                },
+            )
+            .await?;
             if docs.is_empty() {
                 return Ok("知识库里还没有文档。".into());
             }
@@ -886,9 +1033,17 @@ pub async fn call(app: &AppHandle, tool: &str, args: &Value) -> Result<String, S
 
 // ---- 设置页命令 ----
 
+/// 知识库页面用的列表：默认隐藏自动生成的会话记忆。
 #[tauri::command]
 pub async fn rag_list_documents(app: AppHandle) -> Result<Vec<RagDocument>, String> {
-    list_documents(&app).await
+    list_documents(
+        &app,
+        &ListFilters {
+            exclude_source: Some(RECALL_SOURCE.to_string()),
+            ..ListFilters::default()
+        },
+    )
+    .await
 }
 
 #[tauri::command]
@@ -1057,4 +1212,58 @@ mod tests {
         assert_eq!(names.len(), tool_names().len());
     }
 
+    #[test]
+    fn search_and_document_bodies_carry_filters() {
+        let filters = SearchFilters {
+            candidates: Some(10),
+            no_rerank: Some(false),
+            source: Some("chat_recall".into()),
+            exclude_source: Some("chat_recall".into()),
+            exclude_source_id: Some("conv-1".into()),
+            ..SearchFilters::default()
+        };
+        let body = search_body("怎么部署", 10, None, &filters);
+        assert_eq!(body["query"], "怎么部署");
+        assert_eq!(body["top_k"], 10);
+        assert_eq!(body["candidates"], 10);
+        assert_eq!(body["source"], "chat_recall");
+        assert_eq!(body["exclude_source"], "chat_recall");
+        assert_eq!(body["exclude_source_id"], "conv-1");
+        assert!(body.get("document_id").is_none());
+        assert!(body.get("exclude_document_ids").is_none());
+
+        let plain = search_body("q", 5, Some(3), &SearchFilters::default());
+        assert_eq!(plain["document_id"], 3);
+        assert!(plain.get("source").is_none());
+
+        let doc = document_body("t", "c", Some("chat_recall"), Some("conv-1"));
+        assert_eq!(doc["source"], "chat_recall");
+        assert_eq!(doc["source_id"], "conv-1");
+        let plain = document_body("t", "c", None, None);
+        assert!(plain.get("source").is_none());
+    }
+
+    #[test]
+    fn query_string_skips_empty_and_encodes() {
+        assert_eq!(with_query("/api/rag/documents", &[]), "/api/rag/documents");
+        assert_eq!(
+            with_query("/api/rag/documents", &[("source", ""), ("exclude_source", "chat_recall")]),
+            "/api/rag/documents?exclude_source=chat_recall"
+        );
+        assert_eq!(
+            with_query("/api/rag/documents", &[("source", "a b&c")]),
+            "/api/rag/documents?source=a%20b%26c"
+        );
+    }
+
+    #[test]
+    fn search_hits_and_documents_carry_source_fields() {
+        let hit = decode_document(&json!({
+            "id": 4, "title": "会话记忆", "chunk_count": 1,
+            "created_at": "2026-12-29T00:00:00Z",
+            "source": "chat_recall", "source_id": "conv-1"
+        }));
+        assert_eq!(hit.source, "chat_recall");
+        assert_eq!(hit.source_id, "conv-1");
+    }
 }
