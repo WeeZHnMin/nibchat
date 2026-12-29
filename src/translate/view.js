@@ -355,7 +355,7 @@ export class TranslateView extends PanelView {
     button.classList.add("is-speaking");
     this.#speakingButton = button;
     const generation = this.#speechGeneration;
-    const speech = { streamId: null, sources: new Set(), nextStart: 0, pending: [] };
+    const speech = { streamId: null, sources: new Set(), nextStart: 0, pending: [], pendingDecodes: 0, finished: false };
     this.#speech = speech;
     try {
       let ctx = this.#speechCtx;
@@ -365,6 +365,13 @@ export class TranslateView extends PanelView {
       }
       if (ctx.state === "suspended") void ctx.resume().catch(() => {});
       const unlisten = [];
+      const settle = () => {
+        if (this.#speech !== speech || !speech.finished) return;
+        if (speech.sources.size > 0 || speech.pendingDecodes > 0) return;
+        this.#speech = null;
+        this.#speakingButton?.classList.remove("is-speaking");
+        this.#speakingButton = null;
+      };
       const finish = (engine) => {
         if (this.#speech !== speech || speech.finished) return;
         if (engine === "sapi") {
@@ -372,11 +379,7 @@ export class TranslateView extends PanelView {
           return;
         }
         speech.finished = true;
-        if (speech.sources.size === 0) {
-          this.#speech = null;
-          this.#speakingButton?.classList.remove("is-speaking");
-          this.#speakingButton = null;
-        }
+        settle();
       };
       const cleanup = () => {
         for (const off of unlisten) {
@@ -398,6 +401,7 @@ export class TranslateView extends PanelView {
           pending.push(payload);
           return;
         }
+        speech.pendingDecodes += 1;
         try {
           const binary = atob(payload.data ?? "");
           const bytes = new Uint8Array(binary.length);
@@ -409,11 +413,7 @@ export class TranslateView extends PanelView {
           source.connect(ctx.destination);
           source.addEventListener("ended", () => {
             speech.sources.delete(source);
-            if (speech.finished && speech.sources.size === 0 && this.#speech === speech) {
-              this.#speech = null;
-              this.#speakingButton?.classList.remove("is-speaking");
-              this.#speakingButton = null;
-            }
+            settle();
           });
           const startAt = Math.max(ctx.currentTime, speech.nextStart);
           source.start(startAt);
@@ -421,6 +421,9 @@ export class TranslateView extends PanelView {
           speech.sources.add(source);
         } catch (error) {
           fail(error);
+        } finally {
+          speech.pendingDecodes -= 1;
+          settle();
         }
       };
       speech.cleanup = cleanup;

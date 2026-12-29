@@ -235,7 +235,7 @@ textarea.source::placeholder {
   color: #9a9a9a;
   background: transparent;
   cursor: pointer;
-  opacity: 0;
+  opacity: 0.55;
   transition: opacity 120ms ease, background-color 120ms ease, color 120ms ease;
 }
 
