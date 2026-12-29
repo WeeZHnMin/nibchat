@@ -1,5 +1,5 @@
 import "./translate.css";
-import { invoke } from "@tauri-apps/api/core";
+import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { PanelView } from "../app/views";
 import { copyText } from "../ui/clipboard";
 import { showContextMenu } from "../ui/context-menu";
@@ -14,6 +14,8 @@ export class TranslateView extends PanelView {
   /// 待翻译的图片，存 data URL。一次最多 4 张，再多模型也吃不下。
   #images = [];
   #engineConfig = null;
+  #audio = null;
+  #speakingButton = null;
   /// 主译文（供「复制」只复制第一条输出，不带音标/备选/说明）。
   #primaryText = "";
   onOpenHistory = null;
@@ -322,6 +324,60 @@ export class TranslateView extends PanelView {
     }
   }
 
+  #speechLang(text) {
+    if (/[\u3040-\u30ff]/.test(text)) return "ja-JP";
+    if (/[\uac00-\ud7af]/.test(text)) return "ko-KR";
+    if (/[\u3400-\u9fff]/.test(text)) return "zh-CN";
+    return "en-US";
+  }
+
+  #stopSpeaking() {
+    this.#audio?.pause();
+    this.#audio = null;
+    this.#speakingButton?.classList.remove("is-speaking");
+    this.#speakingButton = null;
+  }
+
+  async #speak(text, button) {
+    if (!text.trim()) return;
+    const same = this.#speakingButton === button && this.#audio && !this.#audio.paused;
+    this.#stopSpeaking();
+    if (same) return;
+    button.classList.add("is-speaking");
+    this.#speakingButton = button;
+    try {
+      const result = await invoke("speak_text", { text, lang: this.#speechLang(text) });
+      if (result?.path) {
+        const audio = new Audio(convertFileSrc(result.path));
+        this.#audio = audio;
+        audio.addEventListener("ended", () => {
+          if (this.#audio === audio) this.#stopSpeaking();
+        });
+        audio.play().catch((error) => {
+          console.error("播放失败:", error);
+          this.#stopSpeaking();
+        });
+      } else if (this.#speakingButton === button) {
+        this.#stopSpeaking();
+      }
+    } catch (error) {
+      console.error("朗读失败:", error);
+      this.#stopSpeaking();
+    }
+  }
+
+  #speakButton(text) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "speak-button";
+    button.title = `朗读：${text}`;
+    button.setAttribute("aria-label", "朗读");
+    button.innerHTML =
+      '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H3v6h3l5 4V5Z" /><path d="M15.5 8.5a5 5 0 0 1 0 7" /><path d="M18.5 5.5a9 9 0 0 1 0 13" /></svg>';
+    button.addEventListener("click", () => void this.#speak(text, button));
+    return button;
+  }
+
   #render() {
     this.element.innerHTML = `
       <div class="translate-page">
@@ -561,6 +617,7 @@ export class TranslateView extends PanelView {
 
   #setOutput(segments, phonetic = null, alternatives = [], notes = null) {
     const dom = this.#dom;
+    this.#stopSpeaking();
     dom.output.replaceChildren();
     this.#primaryText = segments[0] ?? "";
     if (!segments.length) {
@@ -575,7 +632,10 @@ export class TranslateView extends PanelView {
     for (const text of segments) {
       const line = document.createElement("div");
       line.className = "seg";
-      line.textContent = text;
+      const copy = document.createElement("span");
+      copy.className = "seg-text";
+      copy.textContent = text;
+      line.append(copy, this.#speakButton(text));
       dom.output.append(line);
     }
     // 单词级翻译才有音标，整句时后端不给。
@@ -595,7 +655,10 @@ export class TranslateView extends PanelView {
       for (const text of alternatives) {
         const item = document.createElement("div");
         item.className = "alternative";
-        item.textContent = text;
+        const copy = document.createElement("span");
+        copy.className = "seg-text";
+        copy.textContent = text;
+        item.append(copy, this.#speakButton(text));
         block.append(item);
       }
       dom.output.append(block);

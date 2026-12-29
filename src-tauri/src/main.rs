@@ -132,6 +132,7 @@ fn main() {
             feature::translate::list_translations,
             feature::translate_config::get_translate_config,
             feature::translate_config::set_translate_config,
+            app::speech::speak_text,
             feature::memory::list_memories,
             feature::memory::create_memory,
             feature::memory::update_memory,

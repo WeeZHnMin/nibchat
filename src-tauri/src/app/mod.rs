@@ -1,11 +1,13 @@
 pub mod bootstrap;
 pub mod clipboard;
+pub mod edge_tts;
 pub mod memory;
 pub mod open;
 pub mod paths;
 pub mod quick_translate;
 pub mod screen_overlay;
 pub mod shortcuts;
+pub mod speech;
 pub mod storage;
 pub mod tray;
 pub mod window;

@@ -206,12 +206,55 @@ textarea.source::placeholder {
 }
 
 .seg {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
   padding: 2px 0;
   border-radius: 4px;
 }
 
 .seg:hover {
   background: #eef3fe;
+}
+
+.seg-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.speak-button {
+  display: inline-flex;
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  color: #9a9a9a;
+  background: transparent;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 120ms ease, background-color 120ms ease, color 120ms ease;
+}
+
+.speak-button svg {
+  width: 14px;
+  height: 14px;
+}
+
+.seg:hover .speak-button,
+.alternative:hover .speak-button,
+.speak-button:focus-visible,
+.speak-button.is-speaking {
+  opacity: 1;
+}
+
+.speak-button:hover,
+.speak-button.is-speaking {
+  color: #2d6cdf;
+  background: #e8f0fe;
 }
 
 /* 单词级翻译的音标，跟在译文最后一行下面 */
@@ -241,6 +284,9 @@ textarea.source::placeholder {
 }
 
 .alternative {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
   padding: 3px 0 3px 10px;
   border-left: 2px solid #e3e3e3;
   line-height: 1.65;
@@ -689,6 +735,16 @@ kbd {
   }
 
   .seg:hover {
+    background: #1d2942;
+  }
+
+  .speak-button {
+    color: #8f8f8f;
+  }
+
+  .speak-button:hover,
+  .speak-button.is-speaking {
+    color: #82b7ed;
     background: #1d2942;
   }
 
