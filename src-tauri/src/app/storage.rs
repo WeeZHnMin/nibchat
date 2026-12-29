@@ -75,7 +75,7 @@ fn database_path(app: &AppHandle) -> Result<PathBuf, String> {
 }
 
 // 迁移只加表/加列，保证旧版本打开新库也能正常跑。
-const SCHEMA_VERSION: i64 = 10;
+const SCHEMA_VERSION: i64 = 9;
 
 fn migrate(connection: &Connection) -> Result<(), String> {
     let version: i64 = connection
@@ -258,35 +258,6 @@ fn migrate(connection: &Connection) -> Result<(), String> {
                      updated_at INTEGER NOT NULL
                  );
                  PRAGMA user_version = 9;",
-            )
-            .map_err(|error| error.to_string())?;
-    }
-
-    // 全局会话检索：总结游标、已入库文档映射、离线待补传队列。
-    if version < 10 {
-        connection
-            .execute_batch(
-                "CREATE TABLE IF NOT EXISTS chat_recall_state (
-                     conversation_id TEXT PRIMARY KEY,
-                     last_summarized_rowid INTEGER NOT NULL DEFAULT 0,
-                     updated_at INTEGER NOT NULL
-                 );
-                 CREATE TABLE IF NOT EXISTS chat_recall_docs (
-                     doc_id INTEGER PRIMARY KEY,
-                     conversation_id TEXT NOT NULL,
-                     created_at INTEGER NOT NULL
-                 );
-                 CREATE INDEX IF NOT EXISTS idx_chat_recall_docs_conv ON chat_recall_docs(conversation_id);
-                 CREATE TABLE IF NOT EXISTS chat_recall_pending (
-                     id INTEGER PRIMARY KEY AUTOINCREMENT,
-                     conversation_id TEXT NOT NULL,
-                     title TEXT NOT NULL,
-                     content TEXT NOT NULL,
-                     created_at INTEGER NOT NULL,
-                     attempts INTEGER NOT NULL DEFAULT 0,
-                     last_error TEXT
-                 );
-                 PRAGMA user_version = 10;",
             )
             .map_err(|error| error.to_string())?;
     }
