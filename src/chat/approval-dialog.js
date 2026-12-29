@@ -11,9 +11,6 @@ const LABELS = {
   remove_mcp_server: { title: "移除 MCP 服务", risk: "会停用该服务的全部工具" },
 };
 
-const ALWAYS_CONFIRM = new Set();
-const BUILTIN_SERVER = "shell";
-
 function describe(tool) {
   return LABELS[tool] ?? { title: `调用 ${tool}`, risk: "外部服务提供的工具" };
 }
@@ -114,13 +111,10 @@ export function initApprovalDialog() {
     const meta = describe(payload.tool);
     const detail = summarize(payload.tool, args);
     title.textContent = meta.title;
-    risk.textContent = payload.reason || meta.risk;
+    risk.textContent = meta.risk;
     subtitle.textContent = `工具 ${payload.server}__${payload.tool} · 模型请求执行`;
     label.textContent = detail.label;
     body.textContent = detail.value;
-
-    const locked = payload.forceConfirm || (payload.server === BUILTIN_SERVER && ALWAYS_CONFIRM.has(payload.tool));
-    overlay.querySelector('[data-action="always"]').hidden = locked;
 
     overlay.querySelector('[data-action="always"]').textContent =
       payload.tool === "delete_files" ? "删除不再询问" : "此工具不再询问";

@@ -19,10 +19,6 @@ pub struct PendingApproval {
     pub tool: String,
     pub server: String,
     pub arguments: String,
-    /// 这条请求在「全部允许」下也必须确认（目前只有疑似敏感信息的记忆写入）。
-    pub force_confirm: bool,
-    /// 给界面的说明文字；空串表示用工具名生成默认标题。
-    pub reason: String,
 }
 
 #[derive(Serialize)]
@@ -43,7 +39,6 @@ struct Pending {
     stream_id: String,
     tool: String,
     server: String,
-    force_confirm: bool,
     sender: tokio::sync::oneshot::Sender<bool>,
 }
 
@@ -123,21 +118,6 @@ impl Permissions {
     }
 }
 
-pub const ALWAYS_CONFIRM_TOOLS: [&str; 0] = [];
-
-fn needs_confirmation_every_time(tool: &str, server: &str) -> bool {
-    server == crate::tools::mcp::BUILTIN_SERVER && ALWAYS_CONFIRM_TOOLS.contains(&tool)
-}
-
-/// 记忆写入且内容疑似敏感信息（密码、密钥、证件号等）：这次必须问用户，
-/// 「全部允许」和「不再询问」都不跳过。
-fn memory_sensitive_write(tool: &str, arguments: &str) -> bool {
-    if !matches!(tool, "memory_save" | "memory_update") {
-        return false;
-    }
-    crate::feature::memory::looks_sensitive(arguments)
-}
-
 /// 审批决策。
 ///
 /// **只有「全部允许」才跳过审批**。`每次询问` / `会话内记住` 下，所有工具都要先问过用户，
@@ -146,9 +126,6 @@ fn memory_sensitive_write(tool: &str, arguments: &str) -> bool {
 pub(crate) fn decide(inner: &Inner, tool: &str, server: &str) -> Decision {
     if inner.mode == ApprovalMode::Always {
         return Decision::Allow;
-    }
-    if needs_confirmation_every_time(tool, server) {
-        return Decision::Ask;
     }
     let key = permission_key(server, tool);
     let allowed = match inner.mode {
@@ -325,8 +302,7 @@ fn begin_request(
     server: &str,
     arguments: &str,
 ) -> Result<Option<(String, tokio::sync::oneshot::Receiver<bool>)>, String> {
-    let force_confirm = memory_sensitive_write(tool, arguments);
-    if !force_confirm && !state.needs_approval(tool, server) {
+    if !state.needs_approval(tool, server) {
         return Ok(None);
     }
     eprintln!("[permission] 等待确认: {server}__{tool}");
@@ -340,7 +316,6 @@ fn begin_request(
                 stream_id: stream_id.to_string(),
                 tool: tool.to_string(),
                 server: server.to_string(),
-                force_confirm,
                 sender: tx,
             },
         );
@@ -352,12 +327,6 @@ fn begin_request(
             tool: tool.to_string(),
             server: server.to_string(),
             arguments: arguments.to_string(),
-            force_confirm,
-            reason: if force_confirm {
-                "写入的记忆内容疑似包含密码、密钥或证件号等敏感信息，确认要保存吗？".into()
-            } else {
-                String::new()
-            },
         },
     );
     Ok(Some((id, rx)))
@@ -382,7 +351,7 @@ pub fn respond_approval(
 ) -> Result<(), String> {
     let state = app.state::<Permissions>();
 
-    let (tool, server, force_confirm) = {
+    let (tool, server) = {
         let mut inner = state.inner.lock().map_err(|error| error.to_string())?;
         let Some(pending) = inner.pending.remove(&id) else {
             return Err(if inner.pending.is_empty() {
@@ -392,13 +361,9 @@ pub fn respond_approval(
             });
         };
         let _ = pending.sender.send(allowed);
-        (pending.tool, pending.server, pending.force_confirm)
+        (pending.tool, pending.server)
     };
-    if allowed
-        && !force_confirm
-        && !needs_confirmation_every_time(&tool, &server)
-        && remember.as_deref() == Some("session")
-    {
+    if allowed && remember.as_deref() == Some("session") {
         state.remember_in_current_mode(&server, &tool);
     }
     Ok(())
@@ -547,26 +512,6 @@ mod tests {
     }
 
     #[test]
-    fn sensitive_memory_writes_force_confirmation() {
-        assert!(memory_sensitive_write(
-            "memory_save",
-            r#"{"content":"用户的密码是 123456"}"#
-        ));
-        assert!(memory_sensitive_write(
-            "memory_update",
-            r#"{"id":"a","content":"API key sk-abcdef1234567890"}"#
-        ));
-        assert!(!memory_sensitive_write(
-            "memory_save",
-            r#"{"content":"用户偏好简洁回答，先给结论"}"#
-        ));
-        assert!(!memory_sensitive_write(
-            "memory_list",
-            r#"{"content":"密码"}"#
-        ));
-    }
-
-    #[test]
     fn prefs_survive_serialization() {
         let prefs = StoredPrefs {
             mode: ApprovalMode::Always,
@@ -664,12 +609,6 @@ mod tests {
     }
 
     #[test]
-    fn always_confirm_set_is_empty_but_mechanism_intact() {
-        assert!(ALWAYS_CONFIRM_TOOLS.is_empty());
-        assert!(!needs_confirmation_every_time("delete_files", "shell"));
-    }
-
-    #[test]
     fn delete_requires_approval() {
         let inner = fresh(ApprovalMode::default());
         assert_eq!(decide(&inner, "delete_files", "shell"), Decision::Ask);
@@ -740,7 +679,6 @@ mod tests {
                 stream_id: stream_id.to_string(),
                 tool: "write_file".into(),
                 server: "shell".into(),
-                force_confirm: false,
                 sender,
             },
         );

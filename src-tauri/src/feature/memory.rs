@@ -21,26 +21,6 @@ pub const TOOL_UPDATE: &str = "memory_update";
 pub const TOOL_DELETE: &str = "memory_delete";
 pub const TOOL_LIST: &str = "memory_list";
 
-/// 命中这些关键词的写入会先让用户确认（软拦截，不直接拒绝）。
-const SENSITIVE_WORDS: [&str; 16] = [
-    "password",
-    "passwd",
-    "密码",
-    "api key",
-    "api_key",
-    "apikey",
-    "secret",
-    "token",
-    "私钥",
-    "credential",
-    "身份证",
-    "银行卡",
-    "信用卡",
-    "cvv",
-    "ssn",
-    "secret key",
-];
-
 fn storage(app: &AppHandle) -> Result<tauri::State<'_, Storage>, String> {
     app.try_state::<Storage>().ok_or_else(|| "存储还没初始化".to_string())
 }
@@ -70,37 +50,6 @@ fn normalize_kind(raw: Option<&str>) -> String {
         "fact" | "" => "fact".into(),
         other => other.chars().take(16).collect(),
     }
-}
-
-/// 内容是否疑似敏感信息（密码、密钥、证件号等），用于写入前的软拦截确认。
-pub fn looks_sensitive(text: &str) -> bool {
-    let lower = text.to_lowercase();
-    SENSITIVE_WORDS.iter().any(|word| lower.contains(word))
-        || looks_like_id_or_key(text)
-}
-
-/// 长串数字/十六进制密钥形状（12 位以上连续数字，或 24 位以上 base64/hex 形状）。
-fn looks_like_id_or_key(text: &str) -> bool {
-    let mut digits = 0usize;
-    for c in text.chars() {
-        if c.is_ascii_digit() {
-            digits += 1;
-        } else {
-            if digits >= 12 {
-                return true;
-            }
-            digits = 0;
-        }
-    }
-    if digits >= 12 {
-        return true;
-    }
-    let candidates = text
-        .split(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '_'))
-        .filter(|token| token.len() >= 24);
-    candidates
-        .into_iter()
-        .any(|token| token.chars().any(|c| c.is_ascii_digit()) && token.chars().any(|c| c.is_ascii_alphabetic()))
 }
 
 fn find_same(entries: &[MemoryEntry], content: &str, kind: &str) -> Option<MemoryEntry> {
@@ -310,16 +259,6 @@ pub fn clear_memories(app: AppHandle) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn sensitive_words_are_flagged() {
-        assert!(looks_sensitive("用户的密码是 123456"));
-        assert!(looks_sensitive("API key: sk-abcdef1234567890"));
-        assert!(looks_sensitive("身份证号 110101199001011234"));
-        assert!(looks_sensitive("token abcdefghijklmnopqrstuvwxyz123456"));
-        assert!(!looks_sensitive("用户偏好简洁回答，先给结论"));
-        assert!(!looks_sensitive("用户主要使用 Windows 和 Rust"));
-    }
 
     #[test]
     fn content_is_normalized_and_limited() {
