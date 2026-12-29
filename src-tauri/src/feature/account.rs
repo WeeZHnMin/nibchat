@@ -9,8 +9,11 @@ use std::path::PathBuf;
 use std::time::Duration;
 use tauri::AppHandle;
 
-const DEFAULT_SERVER: &str = "https://4b2deaa8ace5.eicp.fun";
-const LEGACY_SERVER: &str = "http://104.208.88.161:8080";
+const DEFAULT_SERVER: &str = "https://5cb3dd41ee50.eicp.fun";
+const LEGACY_SERVERS: [&str; 2] = [
+    "http://104.208.88.161:8080",
+    "https://4b2deaa8ace5.eicp.fun",
+];
 const ACCOUNT_FILE: &str = "account.json";
 const REMEMBERED_FILE: &str = "remembered-login.json";
 const REQUEST_TIMEOUT_SECS: u64 = 20;
@@ -153,7 +156,9 @@ fn load_stored(app: &AppHandle) -> StoredAccount {
         stored.server = default_server();
     } else {
         stored.server = stored.server.trim().trim_end_matches('/').to_string();
-        if stored.server == LEGACY_SERVER && default_server() != LEGACY_SERVER {
+        if LEGACY_SERVERS.contains(&stored.server.as_str())
+            && !LEGACY_SERVERS.contains(&default_server().as_str())
+        {
             stored.server = default_server();
         }
     }
