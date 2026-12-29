@@ -52,6 +52,35 @@
   line-height: 1.6;
 }
 
+.empty-invite {
+  display: flex;
+  margin-top: 2px;
+  user-select: none;
+}
+
+.empty-invite[hidden] {
+  display: none;
+}
+
+.empty-invite-action {
+  height: 26px;
+  padding: 0 12px;
+  border: 1px solid #ddd;
+  border-radius: 8px;
+  color: #999;
+  background: transparent;
+  font-size: 11px;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  transition: border-color 140ms ease, color 140ms ease, background-color 140ms ease;
+}
+
+.empty-invite-action:hover {
+  border-color: #999;
+  color: #555;
+  background: #f5f5f5;
+}
+
 @keyframes empty-in {
   from {
     opacity: 0;
@@ -1499,6 +1528,15 @@
   }
   .empty-tagline {
     color: #6e6e6e;
+  }
+  .empty-invite-action {
+    border-color: #2c2d2d;
+    color: #7a7a7a;
+  }
+  .empty-invite-action:hover {
+    border-color: #777;
+    color: #ddd;
+    background: #1a1b1b;
   }
 
   .message--user .message-content { color: #eee; background: #272828; }

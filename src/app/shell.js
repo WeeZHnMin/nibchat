@@ -23,6 +23,9 @@ export function renderShell() {
           <span class="empty-mark">NibChat</span>
           <span class="empty-rule" aria-hidden="true"></span>
           <span class="empty-tagline">读文件 · 跑命令</span>
+          <div class="empty-invite" id="empty-invite" hidden>
+            <button class="empty-invite-action" id="empty-invite-login" type="button">登录 / 注册</button>
+          </div>
         </div>
       </section>
       <section class="history-view" id="history-view" aria-label="历史会话" tabindex="-1" hidden>

@@ -26,6 +26,7 @@ import { initDoubaoSettings } from "./settings/doubao-settings";
 import { initAccountSettings } from "./settings/account-settings";
 import { KnowledgeView } from "./settings/knowledge-view";
 import { initDoubaoMemorySettings } from "./settings/doubao-memory-settings";
+import { initAccountInvite } from "./chat/account-invite";
 import { initSettings } from "./settings/settings";
 import { initTranslate } from "./translate/view";
 import { initTranslateHistory } from "./translate/history-view";
@@ -205,7 +206,7 @@ modelSettings = initModelSettings({
   onModelChange: (name) => composer.setModel(name),
 });
 initDoubaoSettings();
-initAccountSettings({ onOpenKnowledge: () => manager.open(knowledge) });
+const accountSettings = initAccountSettings({ onOpenKnowledge: () => manager.open(knowledge) });
 initDoubaoMemorySettings();
 initMcpSettings();
 initWorkspaceSettings();
@@ -217,6 +218,7 @@ initRiskBanner();
 initPermissionToggle();
 initSkillToggle();
 initWorkspaceToggle();
+initAccountInvite({ manager, settings, accountSettings });
 
 document.addEventListener("keydown", (event) => manager.handleKeyDown(event), true);
 

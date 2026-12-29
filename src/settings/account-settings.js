@@ -327,6 +327,7 @@ export function initAccountSettings({ onOpenKnowledge } = {}) {
 
   function render(state) {
     const logged = Boolean(state?.loggedIn);
+    window.dispatchEvent(new CustomEvent("nibchat:account-changed", { detail: { loggedIn: logged } }));
     if (logged) closeSwitcher();
     loggedIn.hidden = !logged;
     loggedOut.hidden = logged;
@@ -952,5 +953,19 @@ export function initAccountSettings({ onOpenKnowledge } = {}) {
     if (!view.hidden) void refresh({ quiet: true });
   }).observe(view, { attributes: true, attributeFilter: ["hidden"] });
 
+  function openLogin() {
+    setMode("login", { animate: false });
+    setCollapsed(false, { animate: false });
+    clearFieldErrors();
+    setError("");
+    setNote("");
+    requestAnimationFrame(() => {
+      loginEmail.focus();
+      const section = document.querySelector("#account-section");
+      section?.scrollIntoView({ block: "start", behavior: "smooth" });
+    });
+  }
+
   void syncRemembered().then(() => load());
+  return { openLogin };
 }
