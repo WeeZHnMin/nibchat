@@ -26,13 +26,13 @@
 - 流式增量按帧合并渲染，长文根据单帧渲染耗时自动调节刷新频率
 - 切去 OpenAI 聊几轮再切回来，错过的对话会自动补给它
 
-![检查豆包登录](docs/screenshots/豆包登录功能.png)
+![检查豆包登录](website/screenshots/豆包登录功能.png)
 
 ### ② 任意 OpenAI 兼容接口 + 19 个内置工具
 
 DeepSeek、Ollama、自建网关都行，密钥只存在本机。只读工具（读文件、搜代码、解析 PDF）直接执行；写文件、删除、执行命令每次都要你确认。
 
-![聊天界面](docs/screenshots/chat.png)
+![聊天界面](website/screenshots/chat.png)
 
 ## 特性
 
@@ -48,12 +48,12 @@ DeepSeek、Ollama、自建网关都行，密钥只存在本机。只读工具（
 - **本地历史**：SQLite 保存会话，重启后接着聊
 - **深浅色主题**：跟随系统
 
-![设置界面](docs/screenshots/settings.png)
+![设置界面](website/screenshots/settings.png)
 
 <details>
 <summary>暗色主题</summary>
 
-![暗色主题](docs/screenshots/dark.png)
+![暗色主题](website/screenshots/dark.png)
 
 </details>
 
@@ -96,7 +96,7 @@ pnpm tauri build    # 打包
 
 翻译的模型配置**和聊天室分开**：聊天切到 DeepSeek 不影响翻译，翻译也能单独指定模型和思考强度（跟随聊天室 / 关闭 / 低 / 中 / 高）。
 
-![翻译页](docs/screenshots/Translator.png)
+![翻译页](website/screenshots/Translator.png)
 
 ## 生成图片与音乐
 
@@ -242,7 +242,7 @@ src-tauri/src/             后端
 │   ├── doubao/            豆包协议（client / body / sse / upload / turn / risk / sign）
 │   └── document/          文档读取（PDF / Word / Excel / 纯文本）
 ├── feature/               独立功能：会话标题、翻译、翻译配置
-├── app/                   Tauri 应用层：窗口、托盘、快捷键、存储、剪贴板、语音
+├── app/                   Tauri 应用层：窗口、托盘、快捷键、存储、剪贴板
 ├── tools/mcp/             文件工具、命令工具、MCP 客户端、附件落盘
 └── tools/web.rs           联网搜索与网页抓取（ratatoskr）
 ```
