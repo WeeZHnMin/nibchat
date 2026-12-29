@@ -179,9 +179,12 @@ export function createConversationRunner({
 
       onPendingSettled?.(interleaved.filter((entry) => !entry.accepted));
       const persist = parts.length
-        ? persistSplit(stream, parts, interleaved, conversationId).then(() =>
-            maybeGenerateTitle(conversationId),
-          )
+        ? persistSplit(stream, parts, interleaved, conversationId).then(() => {
+            maybeGenerateTitle(conversationId);
+            if (protocol !== "doubao_work") {
+              void invoke("schedule_chat_recall_summary", { conversationId }).catch(() => {});
+            }
+          })
         : Promise.resolve();
       void persist.finally(() => {
         resolveDone();
