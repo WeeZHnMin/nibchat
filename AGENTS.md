@@ -16,7 +16,7 @@
 - `NibChat_windows_x64_portable.zip`
 - `NibChat_universal.dmg`
 
-Windows 不再发布 MSI（只发 `NibChat_windows_x64_setup.exe` 与 `NibChat_windows_x64_portable.zip`）。改发布流程时不要删掉这些「复制固定文件名」的步骤，也不要改官网链接里的固定文件名，除非同步改三处（workflow 的复制步骤、workflow 的 `files:` 列表、`website/index.html` 的对应 `href`）。
+**GitHub Actions 发布新版本时不允许再发布 MSI 安装包**（`tauri.conf.json` 的 bundle targets 只保留 `nsis`，workflow 不得构建或上传 `.msi`；Windows 只发 `NibChat_windows_x64_setup.exe` 与 `NibChat_windows_x64_portable.zip`）。改发布流程时不要删掉这些「复制固定文件名」的步骤，也不要改官网链接里的固定文件名，除非同步改三处（workflow 的复制步骤、workflow 的 `files:` 列表、`website/index.html` 的对应 `href`）。
 
 ## 官网内容同步（强制）
 
