@@ -9,10 +9,11 @@ use std::path::PathBuf;
 use std::time::Duration;
 use tauri::AppHandle;
 
-const DEFAULT_SERVER: &str = "https://5cb3dd41ee50.eicp.fun";
-const LEGACY_SERVERS: [&str; 2] = [
+const DEFAULT_SERVER: &str = "https://64adf6e696a5.eicp.fun";
+const LEGACY_SERVERS: [&str; 3] = [
     "http://104.208.88.161:8080",
     "https://4b2deaa8ace5.eicp.fun",
+    "https://5cb3dd41ee50.eicp.fun",
 ];
 const ACCOUNT_FILE: &str = "account.json";
 const REMEMBERED_FILE: &str = "remembered-login.json";
