@@ -178,956 +178,241 @@
       }
     </script>
 
-    <style>
-@import url("https://fonts.googleapis.com/css?family=Merriweather:300,700,300italic,700italic|Source+Sans+Pro:900");
-/* Massively by HTML5 UP — html5up.net | @ajlkn — CCA 3.0 (html5up.net/license) — adapted for NibChat */
-
-html, body, div, span, applet, object, iframe, h1, h2, h3, h4, h5, h6, p, blockquote, pre, a, abbr, acronym, address, big, cite, code, del, dfn, em, img, ins, kbd, q, s, samp, small, strike, strong, sub, sup, tt, var, b, u, i, center, dl, dt, dd, ol, ul, li, fieldset, form, label, legend, table, caption, tbody, tfoot, thead, tr, th, td, article, aside, canvas, details, embed, figure, figcaption, footer, header, hgroup, menu, nav, output, ruby, section, summary, time, mark, audio, video {
-  margin: 0;
-  padding: 0;
-  border: 0;
-  font-size: 100%;
-  font: inherit;
-  vertical-align: baseline;
-}
-
-article, aside, details, figcaption, figure, footer, header, hgroup, menu, nav, section { display: block; }
-body { line-height: 1; }
-ol, ul { list-style: none; }
-blockquote, q { quotes: none; }
-blockquote:before, blockquote:after, q:before, q:after { content: ''; content: none; }
-table { border-collapse: collapse; border-spacing: 0; }
-body { -webkit-text-size-adjust: none; }
-mark { background-color: transparent; color: inherit; }
-input, select, textarea { appearance: none; }
-
-/* Basic */
-html { box-sizing: border-box; scroll-behavior: smooth; }
-*, *:before, *:after { box-sizing: inherit; }
-
-body {
-  background-color: #080c11;
-  color: #212931;
-  -ms-overflow-style: scrollbar;
-}
-
-body.is-preload *, body.is-preload *:before, body.is-preload *:after {
-  animation: none !important;
-  transition: none !important;
-}
-
-/* Type */
-html { font-size: 16pt; }
-@media screen and (max-width: 1680px) { html { font-size: 12pt; } }
-@media screen and (max-width: 1280px) { html { font-size: 11pt; } }
-@media screen and (max-width: 360px) { html { font-size: 10pt; } }
-
-body, input, select, textarea {
-  font-family: "Merriweather", Georgia, serif;
-  font-weight: 300;
-  font-size: 1rem;
-  line-height: 2.375;
-}
-
-a {
-  transition: color 0.2s ease-in-out, background-color 0.2s ease-in-out, border-color 0.2s ease-in-out, box-shadow 0.2s ease-in-out;
-  border-bottom: dotted 1px;
-  text-decoration: none;
-  color: #212931;
-  border-bottom-color: rgba(33, 41, 49, 0.5);
-}
-
-a:hover {
-  border-bottom-color: transparent;
-  color: #18bfef !important;
-}
-
-strong, b { font-weight: 600; color: #212931; }
-em, i { font-style: italic; }
-p { text-align: justify; margin: 0 0 2rem 0; }
-
-h1, h2, h3, h4, h5, h6 {
-  font-family: "Source Sans Pro", Helvetica, sans-serif;
-  font-weight: 900;
-  line-height: 1.5;
-  letter-spacing: 0.075em;
-  text-transform: uppercase;
-  margin: 0 0 1rem 0;
-  color: #212931;
-}
-
-h1 a, h2 a, h3 a, h4 a, h5 a, h6 a {
-  border-bottom: 0;
-  color: inherit;
-  text-decoration: none;
-}
-
-h1 { font-size: 4rem; line-height: 1.1; margin: 0 0 2rem 0; }
-h2 { font-size: 1.75rem; line-height: 1.3; margin: 0 0 1.5rem 0; }
-h3 { font-size: 1.25rem; margin: 0 0 1.5rem 0; }
-h4 { font-size: 1rem; }
-h5 { font-size: 0.9rem; }
-h6 { font-size: 0.8rem; }
-
-code {
-  border: solid 2px;
-  font-family: "Courier New", monospace;
-  font-size: 0.9rem;
-  margin: 0 0.25rem;
-  padding: 0.25rem 0.65rem;
-  background: rgba(220, 220, 220, 0.25);
-  border-color: #eeeeee;
-}
-
-pre {
-  overflow: auto;
-  font-family: "Courier New", monospace;
-  font-size: 0.9rem;
-  margin: 0 0 2rem 0;
-}
-
-pre code { display: block; line-height: 1.75; padding: 1rem 1.5rem; overflow-x: auto; }
-hr { border: 0; border-bottom: solid 2px #eeeeee; margin: 3rem 0; }
-blockquote { border-left: solid 4px #eeeeee; font-style: italic; margin: 0 0 2rem 0; padding: 0.5rem 0 0.5rem 2rem; }
-
-/* Row */
-.row { display: flex; flex-wrap: wrap; box-sizing: border-box; align-items: stretch; }
-.row > * { box-sizing: border-box; }
-.row .col { flex: 1 1 0%; }
-
-/* Box */
-.box { border: solid 2px #eeeeee; margin-bottom: 2rem; padding: 1.5rem; }
-.box > :last-child { margin-bottom: 0; }
-.box.alt { border: 0; border-radius: 0; padding: 0; }
-
-/* Button */
-input[type="submit"], input[type="reset"], input[type="button"], button, .button {
-  appearance: none;
-  transition: background-color 0.2s ease-in-out, box-shadow 0.2s ease-in-out, color 0.2s ease-in-out;
-  border: 0;
-  border-radius: 0;
-  cursor: pointer;
-  display: inline-block;
-  font-family: "Source Sans Pro", Helvetica, sans-serif;
-  font-size: 0.8rem;
-  font-weight: 900;
-  letter-spacing: 0.075em;
-  height: 3rem;
-  line-height: 3rem;
-  padding: 0 2rem;
-  text-align: center;
-  text-decoration: none;
-  text-transform: uppercase;
-  white-space: nowrap;
-  background-color: transparent;
-  box-shadow: inset 0 0 0 2px #212931;
-  color: #212931 !important;
-}
-
-.button:hover, button:hover {
-  box-shadow: inset 0 0 0 2px #18bfef;
-  color: #18bfef !important;
-}
-
-.button.primary, button.primary {
-  background-color: #212931;
-  box-shadow: none;
-  color: #ffffff !important;
-}
-
-.button.primary:hover, button.primary:hover { background-color: #18bfef; }
-.button.large { font-size: 0.9rem; height: 3.5rem; line-height: 3.5rem; padding: 0 2.75rem; }
-.button.small { font-size: 0.7rem; height: 2.5rem; line-height: 2.5rem; padding: 0 1.5rem; }
-.button.fit { width: 100%; }
-
-/* Image */
-.image { border: 0; display: inline-block; position: relative; }
-.image img { display: block; height: auto; border-radius: 3.4% / 2.7%; }
-.image.fit { display: block; margin: 2.5rem 0; width: 100%; }
-.image.fit:first-child { margin-top: 0; }
-.image.fit img { width: 100%; height: auto; }
-.image.main { display: block; margin: 4rem 0; width: 100%; }
-.image.main:first-child { margin-top: 0; }
-.image.main img { width: 100%; height: auto; }
-a.image { overflow: hidden; }
-a.image img { transition: transform 0.2s ease-out; }
-a.image:hover img { transform: scale(1.05); }
-
-/* Actions */
-ul.actions {
-  display: flex;
-  cursor: default;
-  list-style: none;
-  margin-left: -1rem;
-  padding-left: 0;
-}
-
-ul.actions li { padding: 0 0 0 1rem; vertical-align: middle; }
-
-ul.actions.special {
-  justify-content: center;
-  width: 100%;
-  margin-left: 0;
-}
-
-ul.actions.special li:first-child { padding-left: 0; }
-
-/* Icons */
-.icons { cursor: default; list-style: none; padding-left: 0; display: flex; }
-.icons li { display: inline-block; padding: 0 0.5rem 0 0; vertical-align: middle; }
-.icons li:last-child { padding-right: 0; }
-.icons a {
-  color: #ffffff;
-  border-bottom: 0;
-  font-family: "Source Sans Pro", Helvetica, sans-serif;
-  font-size: 0.8rem;
-  font-weight: 900;
-  letter-spacing: 0.075em;
-  text-transform: uppercase;
-}
-
-/* Section/Article */
-header { cursor: default; }
-header > .date {
-  display: block;
-  font-size: 0.8rem;
-  margin: 0 0 1rem 0;
-  position: relative;
-}
-
-header > p { font-style: italic; }
-header > h2 + p { font-size: 1rem; margin-top: -0.75rem; }
-header.major { margin: 0 0 4rem 0; text-align: center; }
-header.major > :last-child { margin-bottom: 0; }
-header.major > p { margin-top: 0; text-align: center; }
-header.major > .date { font-size: 1rem; margin: 0 0 4rem 0; }
-
-header.major > .date:before, header.major > .date:after {
-  content: '';
-  display: block;
-  position: absolute;
-  top: 50%;
-  width: calc(50% - 6rem);
-  border-top: solid 2px;
-  border-top-color: #eeeeee;
-}
-
-header.major > .date:before { left: 0; }
-header.major > .date:after { right: 0; }
-
-/* Table */
-.table-wrapper { overflow-x: auto; }
-
-table {
-  margin: 0 0 2rem 0;
-  width: 100%;
-  border-collapse: collapse;
-  border-spacing: 0;
-  font-size: 0.9rem;
-}
-
-table tbody tr { border: solid 1px #eeeeee; border-left: 0; border-right: 0; }
-table th, table td { padding: 0.75rem 1rem; text-align: left; }
-table th { font-family: "Source Sans Pro", Helvetica, sans-serif; font-weight: 900; text-transform: uppercase; letter-spacing: 0.075em; font-size: 0.8rem; }
-
-/* Wrapper */
-#wrapper {
-  transition: opacity 0.5s ease;
-  position: relative;
-  z-index: 1;
-  overflow: hidden;
-  background-color: #080c11;
-}
-
-#wrapper > .bg {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100vh;
-  background-color: #080c11;
-  background-image: url("images/bg.svg");
-  background-size: cover;
-  background-position: center top;
-  background-repeat: no-repeat;
-  z-index: -1;
-}
-
-#wrapper.fade-in:before {
-  pointer-events: none;
-  transition: opacity 1s ease-in-out;
-  transition-delay: 0.75s;
-  background: #080c11;
-  content: '';
-  display: block;
-  height: 100%;
-  left: 0;
-  opacity: 0;
-  position: fixed;
-  top: 0;
-  width: 100%;
-}
-
-body.is-preload #wrapper.fade-in:before { opacity: 1; }
-
-@media screen and (orientation: portrait) {
-  #wrapper > .bg { background-position: 62% top; }
-}
-
-/* Intro */
-#intro {
-  color: #ffffff;
-  padding: 8rem 4rem 6rem 4rem;
-  align-items: center;
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
-  transition: opacity 1s ease, transform 1s ease;
-  position: relative;
-  cursor: default;
-  text-align: center;
-  z-index: 1;
-  min-height: 100vh;
-}
-
-#intro a { color: #ffffff; border-bottom-color: rgba(255, 255, 255, 0.5); }
-#intro a:hover { border-bottom-color: transparent; color: #18bfef !important; }
-#intro strong, #intro b { color: #ffffff; }
-#intro h1, #intro h2, #intro h3, #intro h4 { color: #ffffff; }
-#intro h1 { font-size: 5rem; line-height: 1; }
-#intro p { font-size: 1.25rem; font-style: italic; margin-top: -0.25rem; text-align: center; }
-
-#intro input[type="submit"], #intro .button {
-  background-color: transparent;
-  box-shadow: inset 0 0 0 2px #ffffff;
-  color: #ffffff !important;
-}
-
-#intro .button:hover {
-  box-shadow: inset 0 0 0 2px #18bfef;
-  color: #18bfef !important;
-}
-
-#intro.hidden {
-  pointer-events: none;
-  transform: translateY(2rem);
-  transition: opacity 0.5s ease, transform 0.5s ease, visibility 0.5s;
-  opacity: 0;
-  visibility: hidden;
-}
-
-body.is-preload #intro { transform: translateY(2rem); opacity: 0; }
-
-@media screen and (max-width: 980px) {
-  #intro { padding: 4rem 4rem 2rem 4rem; min-height: 90vh; }
-  #intro p br { display: none; }
-}
-
-@media screen and (max-width: 736px) {
-  #intro { padding: 3rem 2rem 1rem 2rem; min-height: 80vh; }
-  #intro h1 { font-size: 3.25rem; line-height: 1.1; margin-bottom: 1rem; }
-  #intro p { font-size: 1rem; margin-top: 0; }
-  #intro .actions { display: none; }
-}
-
-/* Header */
-#header {
-  color: #ffffff;
-  align-items: center;
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
-  pointer-events: none;
-  user-select: none;
-  height: 20rem;
-  padding-bottom: 8rem;
-  position: relative;
-  text-align: center;
-  z-index: 2;
-}
-
-#header .logo {
-  transition: border-color 0.2s ease-in-out, color 0.2s ease-in-out, opacity 0.5s ease, transform 0.5s ease, visibility 0.5s;
-  pointer-events: auto;
-  border-style: solid;
-  border-color: #ffffff;
-  border-width: 5px !important;
-  font-family: "Source Sans Pro", Helvetica, sans-serif;
-  font-size: 2.25rem;
-  font-weight: 900;
-  letter-spacing: 0.075em;
-  line-height: 1;
-  padding: 1rem 1.75rem;
-  text-transform: uppercase;
-  color: #ffffff;
-  border-bottom-width: 5px !important;
-  text-decoration: none;
-}
-
-#header .logo:hover {
-  border-color: #18bfef !important;
-  color: #18bfef !important;
-}
-
-@media screen and (max-width: 980px) {
-  #header { height: 14rem; padding-bottom: 4rem; }
-}
-
-@media screen and (max-width: 736px) {
-  #header { padding-bottom: 3rem; }
-  #header .logo { font-size: 1.75rem; border-width: 3px !important; }
-}
-
-/* Nav */
-#nav {
-  color: #ffffff;
-  display: flex;
-  transition: transform 1s ease, opacity 1s ease;
-  background: rgba(255, 255, 255, 0.175);
-  height: 4rem;
-  line-height: 4rem;
-  margin: -4rem auto 0 auto;
-  overflow: hidden;
-  padding: 0 2rem 0 0;
-  position: relative;
-  width: calc(100% - 4rem);
-  max-width: 72rem;
-  z-index: 2;
-}
-
-#nav ul.links {
-  display: flex;
-  flex-grow: 1;
-  flex-shrink: 1;
-  font-family: "Source Sans Pro", Helvetica, sans-serif;
-  font-weight: 900;
-  letter-spacing: 0.075em;
-  list-style: none;
-  margin-bottom: 0;
-  padding-left: 0;
-  text-transform: uppercase;
-}
-
-#nav ul.links li { display: block; padding-left: 0; }
-
-#nav ul.links li a {
-  transition: background-color 0.2s ease-in-out, color 0.2s ease-in-out;
-  display: block;
-  font-size: 0.8rem;
-  outline: none;
-  padding: 0 2rem;
-  color: #ffffff;
-  border-bottom: 0;
-}
-
-#nav ul.links li a:hover {
-  color: inherit !important;
-  background-color: rgba(255, 255, 255, 0.1);
-}
-
-#nav ul.links li.active { background-color: #ffffff; }
-#nav ul.links li.active a { color: #1e252d; }
-#nav ul.links li.active a:hover { color: #18bfef !important; }
-
-#nav ul.icons { flex-grow: 0; flex-shrink: 0; margin-bottom: 0; align-items: center; }
-#nav ul.icons a { color: #ffffff; border-bottom: 0; }
-
-@media screen and (max-width: 980px) { #nav { display: none; } }
-
-/* Main */
-#main {
-  background-color: #ffffff;
-  position: relative;
-  margin: 0 auto;
-  width: calc(100% - 4rem);
-  max-width: 72rem;
-  z-index: 2;
-}
-
-#main > * {
-  padding: 4rem 4rem 2rem 4rem;
-  border-top: solid 2px #eeeeee;
-  margin: 0;
-}
-
-#main > *:first-child { border-top: 0; }
-#main > footer { text-align: center; }
-
-#main > .post { padding: 8rem 8rem 6rem 8rem; }
-#main > .post header.major > .date { margin-top: -2rem; }
-#main > .post header.major > h1, #main > .post header.major h2 { font-size: 4rem; line-height: 1.1; margin: 0 0 2rem 0; }
-#main > .post.featured { text-align: center; }
-
-@media screen and (max-width: 1280px) {
-  #main > .post { padding: 6rem 4rem 4rem 4rem; }
-}
-
-@media screen and (max-width: 736px) {
-  #main > .post { padding: 4rem 2rem 2rem 2rem; }
-  #main > .post header.major > .date { margin-top: -1rem; margin-bottom: 2rem; }
-  #main > .post header.major > h1, #main > .post header.major h2 { font-size: 2.5rem; line-height: 1.2; margin: 0 0 1.5rem 0; }
-}
-
-#main > .posts {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: stretch;
-  text-align: center;
-  width: 100%;
-  padding: 0;
-}
-
-#main > .posts > * {
-  flex-shrink: 1;
-  flex-grow: 0;
-  width: 50%;
-  padding: 4rem;
-}
-
-#main > .posts > article {
-  border-color: #eeeeee;
-  border-left-width: 2px;
-  border-style: solid;
-  border-top-width: 2px;
-  text-align: center;
-}
-
-#main > .posts > article > :last-child { margin-bottom: 0; }
-#main > .posts > article:nth-child(2n - 1) { border-left-width: 0; }
-#main > .posts > article:nth-child(-n + 2) { border-top-width: 0; }
-
-@media screen and (max-width: 980px) {
-  #main > .posts > * { padding: 2.5rem; width: 50%; }
-}
-
-@media screen and (max-width: 736px) {
-  #main > .posts > * { padding: 2rem; width: 100%; }
-  #main > .posts > article:nth-child(2n - 1) { border-left-width: 2px; }
-  #main > .posts > article:nth-child(-n + 2) { border-top-width: 2px; }
-  #main > .posts > article:nth-child(n) { border-left-width: 0; }
-  #main > .posts > article:nth-child(-n + 1) { border-top-width: 0; }
-  #main > .posts > article .image { max-width: 25rem; margin-left: auto; margin-right: auto; }
-}
-
-@media screen and (max-width: 736px) {
-  #main > * { padding: 2rem 2rem 0.1rem 2rem; }
-}
-
-@media screen and (max-width: 480px) {
-  #main { width: 100%; }
-}
-
-/* Footer */
-#footer {
-  color: #717981;
-  display: flex;
-  background-color: #f5f5f5;
-  color: #909498;
-  cursor: default;
-  position: relative;
-  margin: 0 auto;
-  width: calc(100% - 4rem);
-  max-width: 72rem;
-  z-index: 2;
-}
-
-#footer a { color: #717981; border-bottom-color: rgba(113, 121, 129, 0.5); }
-#footer a:hover { border-bottom-color: transparent; color: #18bfef !important; }
-#footer h3 { color: #717981; font-size: 0.8rem; }
-
-#footer > section {
-  flex-basis: 50%;
-  flex-grow: 1;
-  flex-shrink: 1;
-  padding: 4rem 4rem 2rem 4rem;
-  border-left: solid 2px #e2e2e2;
-}
-
-#footer > section:first-child { border-left: 0; }
-
-#footer > section.split {
-  display: flex;
-  flex-direction: column;
-  padding: 0;
-}
-
-#footer > section.split > section {
-  padding: 3rem 4rem 1rem 4rem;
-  border-top: solid 2px #e2e2e2;
-}
-
-#footer > section.split > section:first-child { padding: 5rem 4rem 1rem 4rem; border-top: 0; }
-#footer > section.split > section:last-child { padding: 3rem 4rem 3rem 4rem; }
-
-@media screen and (max-width: 980px) {
-  #footer { display: block; }
-  #footer > section { border-top: solid 2px #e2e2e2; }
-  #footer > section:first-child { border-top: 0; }
-  #footer > section.split > section,
-  #footer > section.split > section:first-child,
-  #footer > section.split > section:last-child { padding: 4rem; }
-}
-
-@media screen and (max-width: 736px) {
-  #footer > section { padding: 2rem 2rem 0.1rem 2rem; }
-  #footer > section.split > section { padding: 2rem 2rem 0.1rem 2rem; }
-  #footer > section.split > section:first-child { padding: 2rem 2rem 0.1rem 2rem; }
-  #footer > section.split > section:last-child { padding: 2rem 2rem 0.1rem 2rem; }
-}
-
-#copyright {
-  color: #ffffff;
-  position: relative;
-  color: rgba(255, 255, 255, 0.25);
-  cursor: default;
-  font-family: "Source Sans Pro", Helvetica, sans-serif;
-  font-size: 0.8rem;
-  font-weight: 900;
-  letter-spacing: 0.075em;
-  line-height: 1.5;
-  text-align: center;
-  text-transform: uppercase;
-  margin: 4rem auto 8rem auto;
-  width: calc(100% - 4rem);
-  max-width: 72rem;
-  z-index: 2;
-}
-
-#copyright a { color: inherit; border-bottom-color: inherit; }
-#copyright ul { list-style: none; margin: 0; padding-left: 0; display: flex; justify-content: center; flex-wrap: wrap; }
-#copyright ul li { border-left: solid 2px; display: inline-block; line-height: 1; margin-left: 1rem; padding-left: 1rem; }
-#copyright ul li:first-child { border-left: 0; margin-left: 0; padding-left: 0; }
-
-@media screen and (max-width: 1280px) { #copyright { margin: 4rem auto; } }
-@media screen and (max-width: 480px) {
-  #copyright ul { display: block; }
-  #copyright ul li { border-left: 0; margin: 1rem 0 0 0; padding-left: 0; display: block; }
-  #copyright ul li:first-child { margin-top: 0; }
-}
-
-/* Nav Panel (mobile) */
-#navPanelToggle {
-  display: none;
-  position: fixed;
-  top: 0.75rem;
-  right: 0.75rem;
-  border: 0;
-  background: transparent;
-  color: #ffffff;
-  font-family: "Source Sans Pro", Helvetica, sans-serif;
-  font-size: 0.9rem;
-  font-weight: 900;
-  letter-spacing: 0.075em;
-  padding: 0.375rem 1.25rem;
-  text-transform: uppercase;
-  z-index: 10001;
-  cursor: pointer;
-}
-
-#navPanelToggle.alt {
-  background-color: rgba(255, 255, 255, 0.875);
-  box-shadow: 0 0.125rem 0.75rem 0 rgba(30, 37, 45, 0.25);
-  color: #212931;
-}
-
-@media screen and (max-width: 980px) { #navPanelToggle { display: block; } }
-
-#navPanel {
-  transform: translateX(20rem);
-  transition: transform 0.5s ease, box-shadow 0.5s ease, visibility 0.5s;
-  display: block;
-  background: #ffffff;
-  color: #212931;
-  height: 100%;
-  max-width: 80%;
-  overflow-y: auto;
-  padding: 3rem 2rem;
-  position: fixed;
-  right: 0;
-  top: 0;
-  visibility: hidden;
-  width: 20rem;
-  z-index: 10002;
-}
-
-body.is-navPanel-visible #navPanel { transform: translateX(0); visibility: visible; }
-
-#navPanel .links { list-style: none; padding-left: 0; }
-#navPanel .links li { border-top: solid 2px #eeeeee; }
-#navPanel .links li a {
-  border-bottom: 0;
-  display: block;
-  font-family: "Source Sans Pro", Helvetica, sans-serif;
-  font-size: 0.9rem;
-  font-weight: 900;
-  letter-spacing: 0.075em;
-  padding: 0.75rem 0;
-  text-transform: uppercase;
-  color: #212931;
-}
-#navPanel .links li:first-child { border-top: 0; }
-#navPanel .close {
-  border: 0;
-  color: #909498;
-  cursor: pointer;
-  display: block;
-  height: 3.25rem;
-  line-height: 3.25rem;
-  padding-right: 1.25rem;
-  position: absolute;
-  right: 0;
-  text-align: right;
-  top: 0;
-  width: 7rem;
-  font-size: 1.25rem;
-}
-
-/* NibChat additions */
-#main footer .actions { margin-top: 2rem; }
-.posts article .date { color: #909498; }
-.posts article p { font-size: 0.9rem; text-align: center; }
-.gallery { display: grid; grid-template-columns: repeat(2, 1fr); gap: 2rem; }
-.gallery figure { margin: 0; cursor: zoom-in; }
-.gallery img { width: 100%; height: auto; display: block; border: solid 2px #eeeeee; border-radius: 3.4% / 2.7%; }
-.gallery figcaption { font-size: 0.8rem; color: #909498; padding: 0.5rem 0 0 0; text-align: center; }
-@media screen and (max-width: 736px) { .gallery { grid-template-columns: 1fr; } }
-
-.lightbox {
-  position: fixed;
-  inset: 0;
-  z-index: 10003;
-  display: none;
-  align-items: center;
-  justify-content: center;
-  padding: 2rem;
-  background: rgba(30, 37, 45, 0.94);
-  cursor: zoom-out;
-}
-.lightbox.open { display: flex; }
-.lightbox img { max-width: min(100%, 60rem); max-height: 100%; width: auto; height: auto; object-fit: contain; border: solid 2px #ffffff; border-radius: 14px; }
-
-.tool-list { column-count: 2; column-gap: 3rem; margin: 0 0 2rem 0; }
-.tool-list p { margin: 0 0 1rem 0; font-size: 0.85rem; text-align: left; break-inside: avoid; }
-@media screen and (max-width: 736px) { .tool-list { column-count: 1; } }
-
-.tags { list-style: none; padding: 0; margin: 0 0 2rem 0; display: grid; grid-template-columns: repeat(2, 1fr); gap: 0.75rem 2rem; }
-.tags li { border-bottom: solid 2px #eeeeee; padding: 0.5rem 0; font-size: 0.9rem; }
-.tags strong { display: inline-block; min-width: 4.5rem; font-family: "Source Sans Pro", Helvetica, sans-serif; letter-spacing: 0.075em; text-transform: uppercase; }
-@media screen and (max-width: 736px) { .tags { grid-template-columns: 1fr; } }
-details { border-bottom: solid 2px #eeeeee; padding: 0.75rem 0; }
-summary { cursor: pointer; font-family: "Source Sans Pro", Helvetica, sans-serif; font-weight: 900; letter-spacing: 0.075em; text-transform: uppercase; font-size: 0.85rem; }
-details p { margin: 0.75rem 0 0 0; font-size: 0.85rem; }
-
-    </style>
-  </head>
-
+    <link rel="stylesheet" href="shein-style.css" />
   <body class="is-preload">
-    <div id="wrapper" class="fade-in">
-      <div class="bg"></div>
-
-      <div id="intro">
-        <h1><br />NibChat</h1>
-        <p>极致轻量的桌面智能体，扫码登录豆包<br />
-          兼容任意 OpenAI 接口</p>
-        <ul class="actions">
-          <li><a href="#download" class="button scrolly">下载</a></li>
-          <li><a href="#header" class="button scrolly">Continue</a></li>
-        </ul>
-      </div>
-
-      <header id="header">
-        <a href="#intro" class="logo scrolly">NibChat</a>
-      </header>
-
-      <nav id="nav">
-        <ul class="links">
-          <li class="active"><a href="#intro" class="scrolly">主页</a></li>
-          <li><a href="#doubao" class="scrolly">豆包</a></li>
-          <li><a href="#shots" class="scrolly">截图</a></li>
-          <li><a href="#start" class="scrolly">开始</a></li>
-          <li><a href="#download" class="scrolly">下载</a></li>
-        </ul>
-        <ul class="icons">
-          <li><a href="https://github.com/WeeZHnMin/nibchat" target="_blank" rel="noreferrer" aria-label="GitHub">GitHub</a></li>
-        </ul>
+    <header class="site-header" id="siteHeader">
+      <a href="#top" class="brand">NibChat</a>
+      <nav class="nav" id="nav">
+        <a href="#projects" class="scrolly">能力</a>
+        <a href="#download" class="scrolly">下载</a>
+        <a href="#shots" class="scrolly">截图</a>
+        <a href="#doubao" class="scrolly">豆包</a>
+        <a href="#faq" class="scrolly">FAQ</a>
+        <a class="gh" href="https://github.com/WeeZHnMin/nibchat" target="_blank" rel="noreferrer">GitHub</a>
       </nav>
+      <button class="nav-toggle" id="navToggle" type="button" aria-label="菜单" aria-expanded="false">☰</button>
+    </header>
 
-      <div id="main">
+    <section class="hero" id="top">
+      <span class="hero-star" aria-hidden="true"></span>
+      <span class="hero-orb" aria-hidden="true">Agent</span>
+      <span class="hero-cube" aria-hidden="true">N</span>
+      <span class="hero-pill" aria-hidden="true">FREE</span>
+      <span class="hero-kicker">No API Key · Local Agent</span>
+      <h1 class="hero-en">NibChat</h1>
+      <p class="hero-cn">把豆包放到桌面上</p>
+      <p class="hero-tag">读文件 · 搜代码 · 跑命令 · 兼容任意 OpenAI 接口</p>
+      <div class="hero-actions">
+        <a href="#download" class="btn solid-white scrolly">立即下载</a>
+        <a href="#projects" class="btn on-dark scrolly">了解更多 ↓</a>
+      </div>
+      <a class="hero-more scrolly" href="#projects"><span>了解更多</span><i aria-hidden="true"></i></a>
+    </section>
 
-        <article class="post featured">
-          <header class="major">
-            <span class="date" id="latest-version">v0.7.2</span>
-            <h2>把豆包<br />放到桌面上</h2>
-            <p>读文件、搜代码、跑命令</p>
-          </header>
-          <a href="screenshots/chat.png" class="image main lightbox-link">
-            <img src="screenshots/chat.png" alt="NibChat 聊天界面" />
-          </a>
-        </article>
+    <section class="section" id="projects">
+      <div class="wave top to-ink" aria-hidden="true"><svg viewBox="0 0 1440 60" preserveAspectRatio="none"><path d="M0,32 C240,64 480,0 720,24 C960,48 1200,10 1440,36 L1440,60 L0,60 Z"/></svg></div>
+      <div class="wrap">
+        <div class="reveal center">
+          <span class="eyebrow">What NibChat Does</span>
+          <h2 class="title" data-split>一个窗口，把豆包接进你的电脑</h2>
+          <p class="lede">扫码登录网页版豆包即可对话；也支持任意 OpenAI 兼容接口。模型可以在本机读文件、改代码、跑命令，每一步都由你确认。</p>
+        </div>
 
-        <section class="post" id="download">
-          <header class="major">
-            <span class="date">Download</span>
-            <h2>下载</h2>
-            <p>GitHub Actions 自动打包。首次打开如被系统拦截，Windows 选「仍要运行」，macOS 右键打开。</p>
-          </header>
-          <div class="table-wrapper">
-            <table>
-              <tbody>
-                <tr>
-                  <td><strong>Windows · 安装版</strong></td>
-                  <td data-download="setup"><span data-size>setup.exe</span></td>
-                  <td><a class="button small" href="https://github.com/WeeZHnMin/nibchat/releases/latest/download/NibChat_windows_x64_setup.exe" target="_blank" rel="noreferrer">Download</a></td>
-                </tr>
-                <tr>
-                  <td><strong>Windows · 便携版</strong></td>
-                  <td data-download="portable"><span data-size>portable zip</span></td>
-                  <td><a class="button small" href="https://github.com/WeeZHnMin/nibchat/releases/latest/download/NibChat_windows_x64_portable.zip" target="_blank" rel="noreferrer">Download</a></td>
-                </tr>
-                <tr>
-                  <td><strong>macOS · dmg</strong></td>
-                  <td data-download="dmg"><span data-size>universal</span></td>
-                  <td><a class="button small" href="https://github.com/WeeZHnMin/nibchat/releases/latest/download/NibChat_universal.dmg" target="_blank" rel="noreferrer">Download</a></td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-          <ul class="actions">
-            <li><a class="button" href="https://github.com/WeeZHnMin/nibchat/releases" target="_blank" rel="noreferrer">发布记录</a></li>
-            <li><a class="button" href="https://github.com/WeeZHnMin/nibchat" target="_blank" rel="noreferrer">源码</a></li>
-            <li><a class="button" href="https://github.com/WeeZHnMin/nibchat/issues/new" target="_blank" rel="noreferrer">Issue</a></li>
-          </ul>
-        </section>
-
-        <section class="post" id="shots">
-          <header class="major">
-            <span class="date">截图</span>
-            <h2>Gallery</h2>
-          </header>
-          <div class="gallery">
-            <figure class="lightbox-link" data-src="screenshots/chat.png">
-              <img src="screenshots/chat.png" alt="对话" loading="lazy" />
-              <figcaption>对话</figcaption>
-            </figure>
-            <figure class="lightbox-link" data-src="screenshots/%E7%BD%91%E9%A1%B5%E7%89%88%E8%B1%86%E5%8C%85%E9%9B%86%E6%88%90%E5%88%B0NibChat.png">
-              <img src="screenshots/%E7%BD%91%E9%A1%B5%E7%89%88%E8%B1%86%E5%8C%85%E9%9B%86%E6%88%90%E5%88%B0NibChat.png" alt="网页版豆包" loading="lazy" />
-              <figcaption>网页版豆包</figcaption>
-            </figure>
-            <figure class="lightbox-link" data-src="screenshots/Tools.png">
-              <img src="screenshots/Tools.png" alt="工具" loading="lazy" />
-              <figcaption>工具</figcaption>
-            </figure>
-            <figure class="lightbox-link" data-src="screenshots/settings.png">
-              <img src="screenshots/settings.png" alt="设置" loading="lazy" />
-              <figcaption>设置</figcaption>
-            </figure>
-            <figure class="lightbox-link" data-src="screenshots/settings-memory.png">
-              <img src="screenshots/settings-memory.png" alt="记忆" loading="lazy" />
-              <figcaption>记忆</figcaption>
-            </figure>
-            <figure class="lightbox-link" data-src="screenshots/Translator.png">
-              <img src="screenshots/Translator.png" alt="翻译" loading="lazy" />
-              <figcaption>翻译</figcaption>
-            </figure>
-            <figure class="lightbox-link" data-src="screenshots/dark.png">
-              <img src="screenshots/dark.png" alt="深色" loading="lazy" />
-              <figcaption>深色</figcaption>
-            </figure>
-            <figure class="lightbox-link" data-src="screenshots/%E8%B1%86%E5%8C%85%E7%99%BB%E5%BD%95%E5%8A%9F%E8%83%BD.png">
-              <img src="screenshots/%E8%B1%86%E5%8C%85%E7%99%BB%E5%BD%95%E5%8A%9F%E8%83%BD.png" alt="登录" loading="lazy" />
-              <figcaption>登录</figcaption>
-            </figure>
-          </div>
-        </section>
-
-        <section class="post" id="light">
-          <header class="major">
-            <span class="date">轻量</span>
-            <h2>Small, not bloated</h2>
-            <p>原生 JavaScript + Rust，不自带浏览器内核。</p>
-          </header>
-          <div class="table-wrapper">
-            <table>
-              <tbody>
-                <tr>
-                  <td><strong>10.5 MB</strong></td>
-                  <td>安装包</td>
-                </tr>
-                <tr>
-                  <td><strong>14.2 MB</strong></td>
-                  <td>便携版</td>
-                </tr>
-                <tr>
-                  <td><strong>0</strong></td>
-                  <td>前端框架</td>
-                </tr>
-                <tr>
-                  <td><strong>WebView2 / WebKit</strong></td>
-                  <td>系统自带</td>
-                </tr>
-                <tr>
-                  <td><strong>SQLite</strong></td>
-                  <td>本机存储</td>
-                </tr>
-                <tr>
-                  <td><strong>MIT</strong></td>
-                  <td>开源许可</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </section>
-
-        <section class="post" id="doubao">
-          <header class="major">
-            <span class="date">豆包</span>
-            <h2>网页版豆包</h2>
-            <p>扫码登录一次，之后由 Rust 自己签名和解析请求，不再需要浏览器。</p>
-          </header>
-          <div class="row">
-            <div class="col">
-              <ul class="tags">
-                <li><strong>登录</strong>扫码</li>
-                <li><strong>对话</strong>签名流式</li>
-                <li><strong>浏览器</strong>无</li>
-                <li><strong>工具</strong>本地执行</li>
-                <li><strong>记忆</strong>助手记忆 50 条 · 本机</li>
-                <li><strong>数据</strong>SQLite</li>
-              </ul>
+        <div class="cards reveal" id="cards">
+          <article class="card active" data-card>
+            <img src="screenshots/网页版豆包集成到NibChat.png" alt="网页版豆包" loading="lazy" />
+            <div class="card-body">
+              <span class="card-kicker">Doubao Web</span>
+              <h3>网页版豆包</h3>
+              <p>扫码登录一次，Rust 自己签名并解析流式响应，安装包里没有浏览器内核。快速 / 专家两档，思考过程独立渲染。</p>
+              <span class="card-arrow">→</span>
             </div>
+          </article>
+          <article class="card" data-card>
+            <img src="screenshots/Tools.png" alt="本地工具" loading="lazy" />
+            <div class="card-body">
+              <span class="card-kicker">Local Tools</span>
+              <h3>本地工具调用</h3>
+              <p>内置文件读写、搜索、PowerShell / cmd、PDF / Word / Excel 解析与联网搜索；每次工具调用前都会弹窗确认。</p>
+              <span class="card-arrow">→</span>
+            </div>
+          </article>
+          <article class="card" data-card>
+            <img src="screenshots/Translator.png" alt="翻译与技能" loading="lazy" />
+            <div class="card-body">
+              <span class="card-kicker">Translate & Skills</span>
+              <h3>翻译 · 图片 · 音乐</h3>
+              <p>独立翻译页支持文本与贴图、流式朗读；豆包技能可生成图片和音乐并下载到本地离线播放。</p>
+              <span class="card-arrow">→</span>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section mist" id="download">
+      <div class="wave top to-paper" aria-hidden="true"><svg viewBox="0 0 1440 60" preserveAspectRatio="none"><path d="M0,36 C240,10 480,56 720,30 C960,4 1200,46 1440,20 L1440,60 L0,60 Z"/></svg></div>
+      <div class="wrap">
+        <div class="reveal center">
+          <span class="eyebrow">Download</span>
+          <h2 class="title" data-split>下载</h2>
+          <p class="ver-line"><span class="ver" id="latest-version">v0.7.2</span></p>
+          <p class="lede">GitHub Actions 自动打包。首次打开如被系统拦截，Windows 选「仍要运行」，macOS 右键打开。</p>
+        </div>
+
+        <div class="flow reveal">
+          <div class="flow-item">
+            <span class="flow-icon">WIN</span>
+            <h3>Windows · 安装版</h3>
+            <small data-download="setup"><span data-size>setup.exe</span></small>
+            <a class="btn sm" href="https://github.com/WeeZHnMin/nibchat/releases/latest/download/NibChat_windows_x64_setup.exe" target="_blank" rel="noreferrer">下载</a>
           </div>
-
-          <h3>工具</h3>
-          <div class="tool-list">
-            <p><code>read_file</code> 读文件</p>
-            <p><code>list_dir</code> 列目录</p>
-            <p><code>search</code> 搜内容</p>
-            <p><code>workspace_info</code> 工作目录</p>
-            <p><code>read_binary_info</code> 文件类型</p>
-            <p><code>read_document</code> PDF / Word / Excel</p>
-            <p><code>extract_pdf_images</code> 导出图片</p>
-            <p><code>render_pdf_pages</code> 渲染页面</p>
-            <p><code>read_media_files</code> 读图片</p>
-            <p><code>list_tools</code> 工具列表</p>
-            <p><code>web_search</code> 联网搜索</p>
-            <p><code>web_fetch</code> 抓网页</p>
-            <p><code>memory_list</code> 读记忆</p>
-            <p><code>write_file</code> 写文件</p>
-            <p><code>edit_file</code> 改文件</p>
-            <p><code>delete_files</code> 删文件</p>
-            <p><code>run_command</code> PowerShell</p>
-            <p><code>run_shell</code> cmd 命令</p>
-            <p><code>memory_save / update / delete</code> 维护记忆</p>
+          <div class="flow-sep" aria-hidden="true">→</div>
+          <div class="flow-item">
+            <span class="flow-icon">ZIP</span>
+            <h3>Windows · 便携版</h3>
+            <small data-download="portable"><span data-size>portable zip</span></small>
+            <a class="btn sm" href="https://github.com/WeeZHnMin/nibchat/releases/latest/download/NibChat_windows_x64_portable.zip" target="_blank" rel="noreferrer">下载</a>
           </div>
-        </section>
+          <div class="flow-sep" aria-hidden="true">→</div>
+          <div class="flow-item">
+            <span class="flow-icon">MAC</span>
+            <h3>macOS · dmg</h3>
+            <small data-download="dmg"><span data-size>universal</span></small>
+            <a class="btn sm" href="https://github.com/WeeZHnMin/nibchat/releases/latest/download/NibChat_universal.dmg" target="_blank" rel="noreferrer">下载</a>
+          </div>
+        </div>
 
+        <div class="reveal center" style="margin-top:40px">
+          <a class="btn ghost sm" href="https://github.com/WeeZHnMin/nibchat/releases" target="_blank" rel="noreferrer">发布记录</a>
+          <a class="btn ghost sm" href="https://github.com/WeeZHnMin/nibchat" target="_blank" rel="noreferrer" style="margin-left:10px">源码</a>
+          <a class="btn ghost sm" href="https://github.com/WeeZHnMin/nibchat/issues/new" target="_blank" rel="noreferrer" style="margin-left:10px">Issue</a>
+        </div>
+      </div>
+      <div class="wave bottom to-paper" aria-hidden="true"><svg viewBox="0 0 1440 60" preserveAspectRatio="none"><path d="M0,20 C240,46 480,4 720,30 C960,56 1200,10 1440,36 L1440,60 L0,60 Z"/></svg></div>
+    </section>
 
-        <section class="post" id="start">
-          <header class="major">
-            <span class="date">源码</span>
-            <h2>构建</h2>
-            <p>需要 Node 18+、Rust 工具链和 Tauri 的系统依赖。</p>
-          </header>
+    <section class="section" id="shots">
+      <div class="wrap">
+        <div class="reveal center">
+          <span class="eyebrow">Gallery</span>
+          <h2 class="title" data-split>截图</h2>
+        </div>
+        <div class="gallery reveal">
+          <figure class="lightbox-link" data-src="screenshots/chat.png"><img src="screenshots/chat.png" alt="对话" loading="lazy" /><figcaption>对话</figcaption></figure>
+          <figure class="lightbox-link" data-src="screenshots/%E7%BD%91%E9%A1%B5%E7%89%88%E8%B1%86%E5%8C%85%E9%9B%86%E6%88%90%E5%88%B0NibChat.png"><img src="screenshots/%E7%BD%91%E9%A1%B5%E7%89%88%E8%B1%86%E5%8C%85%E9%9B%86%E6%88%90%E5%88%B0NibChat.png" alt="网页版豆包" loading="lazy" /><figcaption>网页版豆包</figcaption></figure>
+          <figure class="lightbox-link" data-src="screenshots/Tools.png"><img src="screenshots/Tools.png" alt="工具" loading="lazy" /><figcaption>工具</figcaption></figure>
+          <figure class="lightbox-link" data-src="screenshots/settings.png"><img src="screenshots/settings.png" alt="设置" loading="lazy" /><figcaption>设置</figcaption></figure>
+          <figure class="lightbox-link" data-src="screenshots/settings-memory.png"><img src="screenshots/settings-memory.png" alt="记忆" loading="lazy" /><figcaption>记忆</figcaption></figure>
+          <figure class="lightbox-link" data-src="screenshots/Translator.png"><img src="screenshots/Translator.png" alt="翻译" loading="lazy" /><figcaption>翻译</figcaption></figure>
+          <figure class="lightbox-link" data-src="screenshots/dark.png"><img src="screenshots/dark.png" alt="深色" loading="lazy" /><figcaption>深色</figcaption></figure>
+          <figure class="lightbox-link" data-src="screenshots/%E8%B1%86%E5%8C%85%E7%99%BB%E5%BD%95%E5%8A%9F%E8%83%BD.png"><img src="screenshots/%E8%B1%86%E5%8C%85%E7%99%BB%E5%BD%95%E5%8A%9F%E8%83%BD.png" alt="登录" loading="lazy" /><figcaption>登录</figcaption></figure>
+        </div>
+      </div>
+    </section>
+
+    <section class="section mist" id="light">
+      <div class="wave top to-paper" aria-hidden="true"><svg viewBox="0 0 1440 60" preserveAspectRatio="none"><path d="M0,28 C240,60 480,2 720,26 C960,50 1200,8 1440,34 L1440,60 L0,60 Z"/></svg></div>
+      <div class="wrap">
+        <div class="reveal center">
+          <span class="eyebrow">Small, Not Bloated</span>
+          <h2 class="title" data-split>原生 JavaScript + Rust，轻装上阵</h2>
+          <p class="lede">不自带浏览器内核，没有前端框架，安装包只有十几 MB。</p>
+        </div>
+        <div class="stats reveal">
+          <div class="stat"><strong>10.5 MB</strong><span>安装包</span></div>
+          <div class="stat"><strong>14.2 MB</strong><span>便携版</span></div>
+          <div class="stat"><strong>0</strong><span>前端框架</span></div>
+          <div class="stat"><strong>WebView2</strong><span>系统自带 · SQLite 本地存储</span></div>
+        </div>
+      </div>
+      <div class="wave bottom to-paper" aria-hidden="true"><svg viewBox="0 0 1440 60" preserveAspectRatio="none"><path d="M0,34 C240,10 480,58 720,32 C960,6 1200,48 1440,22 L1440,60 L0,60 Z"/></svg></div>
+    </section>
+
+    <section class="section" id="doubao">
+      <div class="wrap">
+        <div class="reveal center">
+          <span class="eyebrow">Doubao Web</span>
+          <h2 class="title" data-split>网页版豆包</h2>
+          <p class="lede">扫码登录一次，之后由 Rust 自己签名和解析请求，不再需要浏览器。</p>
+        </div>
+        <div class="split reveal">
+          <div class="shot lightbox-link" data-src="screenshots/豆包登录功能.png"><img src="screenshots/%E8%B1%86%E5%8C%85%E7%99%BB%E5%BD%95%E5%8A%9F%E8%83%BD.png" alt="豆包登录" loading="lazy" /></div>
+          <div>
+            <h3>Features</h3>
+            <ul class="tags">
+              <li><strong>登录</strong>扫码</li>
+              <li><strong>对话</strong>签名流式</li>
+              <li><strong>浏览器</strong>无</li>
+              <li><strong>工具</strong>本地执行</li>
+              <li><strong>记忆</strong>助手记忆 50 条 · 本机</li>
+              <li><strong>数据</strong>SQLite</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section mist" id="tools">
+      <div class="wave top to-paper" aria-hidden="true"><svg viewBox="0 0 1440 60" preserveAspectRatio="none"><path d="M0,32 C240,64 480,0 720,24 C960,48 1200,10 1440,36 L1440,60 L0,60 Z"/></svg></div>
+      <div class="wrap">
+        <div class="reveal center">
+          <span class="eyebrow">Built-in Tools</span>
+          <h2 class="title" data-split>工具</h2>
+        </div>
+        <div class="tools reveal">
+          <div class="tool"><code>read_file</code><span>读文件</span></div>
+          <div class="tool"><code>list_dir</code><span>列目录</span></div>
+          <div class="tool"><code>search</code><span>搜内容</span></div>
+          <div class="tool"><code>workspace_info</code><span>工作目录</span></div>
+          <div class="tool"><code>read_binary_info</code><span>文件类型</span></div>
+          <div class="tool"><code>read_document</code><span>PDF / Word / Excel</span></div>
+          <div class="tool"><code>extract_pdf_images</code><span>导出图片</span></div>
+          <div class="tool"><code>render_pdf_pages</code><span>渲染页面</span></div>
+          <div class="tool"><code>read_media_files</code><span>读图片</span></div>
+          <div class="tool"><code>list_tools</code><span>工具列表</span></div>
+          <div class="tool"><code>web_search</code><span>联网搜索</span></div>
+          <div class="tool"><code>web_fetch</code><span>抓网页</span></div>
+          <div class="tool"><code>memory_list</code><span>读记忆</span></div>
+          <div class="tool"><code>write_file</code><span>写文件</span></div>
+          <div class="tool"><code>edit_file</code><span>改文件</span></div>
+          <div class="tool"><code>delete_files</code><span>删文件</span></div>
+          <div class="tool"><code>run_command</code><span>PowerShell</span></div>
+          <div class="tool"><code>run_shell</code><span>cmd 命令</span></div>
+          <div class="tool"><code>memory_save / update / delete</code><span>维护记忆</span></div>
+        </div>
+      </div>
+      <div class="wave bottom to-paper" aria-hidden="true"><svg viewBox="0 0 1440 60" preserveAspectRatio="none"><path d="M0,20 C240,46 480,4 720,30 C960,56 1200,10 1440,36 L1440,60 L0,60 Z"/></svg></div>
+    </section>
+
+    <section class="section" id="faq">
+      <div class="wrap">
+        <div class="reveal center">
+          <span class="eyebrow">Frequently Asked Questions</span>
+          <h2 class="title" data-split>常见问题</h2>
+        </div>
+        <div class="faq reveal">
+          <details><summary>不用 API Key 也能在电脑上用豆包吗？</summary><p>可以。NibChat 自己实现了豆包网页端的签名与流式协议，扫码登录一次即可，不需要申请 API Key、不需要中转服务，也不需要额外付费额度。</p></details>
+          <details><summary>NibChat 和豆包网页版是什么关系？</summary><p>NibChat 是第三方客户端，不是字节跳动官方产品。它不复制豆包的网页界面，而是直接连接豆包网页版的服务：你在 NibChat 里扫码登录同一个账号，对话仍然走豆包的网页端，只是界面换成了一个十几 MB 的桌面窗口，并且多了读写本地文件、执行命令这些网页版做不到的能力。</p></details>
+          <details><summary>接入网页版豆包需要用 Playwright 或 Puppeteer 吗？</summary><p>不需要。登录那一步只借系统已有的 Chrome 或 Edge 打开一个窗口（走 CDP，脚本零 npm 依赖），之后每次请求都由 Rust 直接构造并签名、自己解析流式响应，安装包里没有任何浏览器内核。</p></details>
+          <details><summary>豆包能操作我电脑上的文件吗？</summary><p>可以，但受控。默认每一档权限下，每次工具调用都会先弹窗问你——读取类也不例外；切到「全部允许」才直接执行。拒绝之后它不会偷偷重试。</p></details>
+          <details><summary>NibChat 支持 Windows 和 macOS 吗？</summary><p>两个平台都有官方构建。Windows 提供安装版 setup.exe 和免安装便携版；macOS 提供通用 dmg，Apple Silicon 与 Intel 共用一个包。</p></details>
+          <details><summary>NibChat 收费吗？</summary><p>采用 MIT License 开源：个人使用、修改、分发、商用都可以，保留版权声明与许可声明即可。</p></details>
+          <details><summary>聊天记录存在哪里？会上传到服务器吗？</summary><p>聊天记录存在本机的 SQLite 数据库里（用户目录下的 NibChat 文件夹），API 密钥、豆包登录态也都只写在本机，不会上传。对话内容会发送给所选模型服务商（豆包或你配置的 OpenAI 兼容接口），这是使用云端模型的必要前提。</p></details>
+        </div>
+      </div>
+    </section>
+
+    <section class="section mist" id="start">
+      <div class="wave top to-paper" aria-hidden="true"><svg viewBox="0 0 1440 60" preserveAspectRatio="none"><path d="M0,28 C240,60 480,2 720,26 C960,50 1200,8 1440,34 L1440,60 L0,60 Z"/></svg></div>
+      <div class="wrap">
+        <div class="reveal center">
+          <span class="eyebrow">Build From Source</span>
+          <h2 class="title" data-split>构建</h2>
+          <p class="lede">需要 Node 18+、Rust 工具链和 Tauri 的系统依赖。</p>
+        </div>
+        <div class="code-card reveal">
+          <div class="code-head"><span>Terminal</span><button id="copy-btn" type="button">复制</button></div>
           <pre><code id="code-text"># 安装依赖
 pnpm install
 
@@ -1136,45 +421,32 @@ pnpm tauri dev
 
 # 打安装包：nsis / dmg
 pnpm tauri build</code></pre>
-          <ul class="actions">
-            <li><button id="copy-btn" type="button">复制</button></li>
-          </ul>
-        </section>
-
+        </div>
       </div>
+      <div class="wave bottom to-ink" aria-hidden="true"><svg viewBox="0 0 1440 60" preserveAspectRatio="none"><path d="M0,34 C240,10 480,58 720,32 C960,6 1200,48 1440,22 L1440,60 L0,60 Z"/></svg></div>
+    </section>
 
-      <footer id="footer">
-        <section>
-          <h3>NibChat</h3>
-          <p>扫码登录网页版豆包就能用，免 API Key。</p>
-          <p><a href="https://github.com/WeeZHnMin/nibchat/blob/master/LICENSE" target="_blank" rel="noreferrer">MIT License</a></p>
-        </section>
-        <section class="split">
-          <section>
-            <h3>链接</h3>
-            <p>
-              <a href="https://github.com/WeeZHnMin/nibchat" target="_blank" rel="noreferrer">源码</a><br />
-              <a href="https://github.com/WeeZHnMin/nibchat/releases" target="_blank" rel="noreferrer">发布记录</a><br />
-              <a href="https://github.com/WeeZHnMin/nibchat/issues" target="_blank" rel="noreferrer">Issues</a>
-            </p>
-          </section>
-          <section>
-            <h3>Social</h3>
-            <ul class="icons">
-              <li><a href="https://github.com/WeeZHnMin/nibchat" target="_blank" rel="noreferrer">GitHub</a></li>
-            </ul>
-          </section>
-        </section>
-      </footer>
-
-      <div id="copyright">
-        <ul>
-          <li>&copy; <span id="year">2026</span> NibChat</li>
-          <li>Design: <a href="https://html5up.net">HTML5 UP</a></li>
-          <li>License: MIT</li>
-        </ul>
+    <footer class="site-footer">
+      <div class="wrap">
+        <div class="footer-cta reveal">
+          <h2>加入 NibChat<br />让豆包住进你的桌面</h2>
+          <a class="btn solid-white" href="https://github.com/WeeZHnMin/nibchat" target="_blank" rel="noreferrer">查看 GitHub</a>
+        </div>
+        <div class="footer-links reveal">
+          <a href="https://github.com/WeeZHnMin/nibchat" target="_blank" rel="noreferrer"><span>源码<small>Source Code</small></span><span class="arr">→</span></a>
+          <a href="https://github.com/WeeZHnMin/nibchat/releases" target="_blank" rel="noreferrer"><span>发布记录<small>Releases</small></span><span class="arr">→</span></a>
+          <a href="https://github.com/WeeZHnMin/nibchat/issues" target="_blank" rel="noreferrer"><span>反馈问题<small>Issues</small></span><span class="arr">→</span></a>
+          <a href="https://github.com/WeeZHnMin/nibchat/blob/master/LICENSE" target="_blank" rel="noreferrer"><span>开源许可<small>MIT License</small></span><span class="arr">→</span></a>
+          <a href="#download" class="scrolly"><span>下载<small>Download</small></span><span class="arr">→</span></a>
+          <a href="https://github.com/WeeZHnMin/nibchat" target="_blank" rel="noreferrer"><span>GitHub<small>Social</small></span><span class="arr">→</span></a>
+        </div>
+        <div class="copyright">
+          <span>&copy; <span id="year">2026</span> NibChat</span>
+          <span>Design: inspired by editorial recruitment sites</span>
+          <span>License: MIT</span>
+        </div>
       </div>
-    </div>
+    </footer>
 
     <div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="放大的截图">
       <img src="" alt="" />
@@ -1185,28 +457,35 @@ pnpm tauri build</code></pre>
       if (year) year.textContent = String(new Date().getFullYear());
 
       window.addEventListener("load", () => {
-        window.setTimeout(() => document.body.classList.remove("is-preload"), 100);
+        window.setTimeout(() => document.body.classList.remove("is-preload"), 80);
       });
-      window.setTimeout(() => document.body.classList.remove("is-preload"), 1200);
+      window.setTimeout(() => document.body.classList.remove("is-preload"), 900);
 
-      const intro = document.getElementById("intro");
+      const header = document.getElementById("siteHeader");
+      const nav = document.getElementById("nav");
+      const navToggle = document.getElementById("navToggle");
+      const links = [...document.querySelectorAll('#nav a.scrolly')];
       const onScroll = () => {
-        if (!intro) return;
-        intro.classList.toggle("hidden", window.scrollY > window.innerHeight * 0.6);
-        const active = document.querySelector("#nav ul.links li.active");
-        const links = [...document.querySelectorAll("#nav ul.links li a")];
+        header.classList.toggle("solid", window.scrollY > window.innerHeight * 0.75);
         let current = links[0];
         for (const link of links) {
           const target = document.querySelector(link.getAttribute("href"));
-          if (target && target.getBoundingClientRect().top <= 160) current = link;
+          if (target && target.getBoundingClientRect().top <= 140) current = link;
         }
-        if (active && active.firstElementChild !== current) {
-          active.classList.remove("active");
-          current.closest("li")?.classList.add("active");
-        }
+        for (const link of links) link.classList.toggle("active", link === current);
       };
       window.addEventListener("scroll", onScroll, { passive: true });
       onScroll();
+
+      navToggle?.addEventListener("click", () => {
+        const open = nav.classList.toggle("open");
+        navToggle.setAttribute("aria-expanded", String(open));
+      });
+      nav?.addEventListener("click", (event) => {
+        if (!event.target.closest("a")) return;
+        nav.classList.remove("open");
+        navToggle?.setAttribute("aria-expanded", "false");
+      });
 
       document.querySelectorAll('a.scrolly[href^="#"]').forEach((link) => {
         link.addEventListener("click", (event) => {
@@ -1217,50 +496,45 @@ pnpm tauri build</code></pre>
         });
       });
 
-      const navPanelToggle = document.createElement("a");
-      navPanelToggle.href = "#navPanel";
-      navPanelToggle.id = "navPanelToggle";
-      navPanelToggle.textContent = "Menu";
-      document.getElementById("wrapper").appendChild(navPanelToggle);
+      const cards = [...document.querySelectorAll("[data-card]")];
+      const activateCard = (card) => {
+        if (window.matchMedia("(max-width: 860px)").matches) return;
+        for (const item of cards) item.classList.toggle("active", item === card);
+      };
+      for (const card of cards) {
+        card.addEventListener("mouseenter", () => activateCard(card));
+        card.addEventListener("click", () => activateCard(card));
+      }
 
-      const navPanel = document.createElement("div");
-      navPanel.id = "navPanel";
-      navPanel.innerHTML = '<nav></nav><a href="#navPanel" class="close">×</a>';
-      document.body.appendChild(navPanel);
-      const navPanelInner = navPanel.querySelector("nav");
-      const navList = document.querySelector("#nav ul.links");
-      const navIcons = document.querySelector("#nav ul.icons");
-      const mq = window.matchMedia("(max-width: 980px)");
-      const syncNav = () => {
-        navPanelToggle.classList.toggle("alt", mq.matches);
-        navPanelInner.innerHTML = "";
-        if (mq.matches) {
-          const links = navList.cloneNode(true);
-          links.className = "links";
-          const icons = navIcons.cloneNode(true);
-          icons.className = "icons";
-          navPanelInner.append(links, icons);
+      // 标题逐字入场
+      for (const title of document.querySelectorAll("[data-split]")) {
+        const html = title.innerHTML;
+        const text = title.textContent;
+        title.dataset.text = text;
+        title.textContent = "";
+        let i = 0;
+        for (const ch of [...text]) {
+          if (/\s/.test(ch)) { title.append(document.createTextNode(ch)); continue; }
+          const span = document.createElement("span");
+          span.className = "ch";
+          span.style.transitionDelay = `${Math.min(i * 0.03, 0.5)}s`;
+          span.textContent = ch;
+          title.append(span);
+          i += 1;
+        }
+      }
+
+      const checkReveal = () => {
+        const vh = window.innerHeight;
+        for (const el of document.querySelectorAll(".reveal:not(.in)")) {
+          const r = el.getBoundingClientRect();
+          if (r.top < vh - 30 && r.bottom > 0) el.classList.add("in");
         }
       };
-      mq.addEventListener?.("change", syncNav);
-      syncNav();
-      navPanelToggle.addEventListener("click", (event) => {
-        event.preventDefault();
-        document.body.classList.toggle("is-navPanel-visible");
-      });
-      navPanel.addEventListener("click", (event) => {
-        const link = event.target.closest("a");
-        if (!link) return;
-        document.body.classList.remove("is-navPanel-visible");
-        const href = link.getAttribute("href") || "";
-        if (href.startsWith("#") && href.length > 1) {
-          const target = document.querySelector(href);
-          if (target) {
-            event.preventDefault();
-            target.scrollIntoView({ behavior: "smooth", block: "start" });
-          }
-        }
-      });
+      window.addEventListener("scroll", checkReveal, { passive: true });
+      window.addEventListener("resize", checkReveal);
+      window.setInterval(checkReveal, 400);
+      checkReveal();
 
       const lightbox = document.getElementById("lightbox");
       const lightboxImage = lightbox.querySelector("img");
