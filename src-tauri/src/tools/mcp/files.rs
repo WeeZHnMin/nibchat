@@ -35,6 +35,23 @@ const TOOLS: &str = r#"[
     }
   },
   {
+    "name": "read_files",
+    "description": "一次读取多个文件，返回每个文件带行号的内容。文本文件按行读取（可用 offset/limit 控制范围）；PDF、Word(docx)、Excel(xlsx/xls/ods) 会自动提取文字。适合批量查看一组相关源码、配置或附件；单个文件失败不会中断其它文件。一次最多 20 个。",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "paths": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "相对于工作目录的文件路径数组，最多 20 个"
+        },
+        "offset": { "type": "integer", "description": "起始行号（从 1 开始），适用于文本文件，省略则从头读" },
+        "limit": { "type": "integer", "description": "每个文本文件最多读取的行数，默认 200" }
+      },
+      "required": ["paths"]
+    }
+  },
+  {
     "name": "write_file",
     "description": "将内容整体写入文件（存在则覆盖，不存在则创建）。适合新建文件或大范围重写。",
     "inputSchema": {
@@ -178,6 +195,7 @@ pub fn tools() -> Value {
 pub fn tool_names() -> Vec<&'static str> {
     vec![
         "read_file",
+        "read_files",
         "write_file",
         "edit_file",
         "delete_files",
@@ -341,6 +359,42 @@ fn format_size(bytes: u64) -> String {
     }
 }
 
+fn decode_text(bytes: &[u8]) -> Result<String, String> {
+    if let Ok(text) = std::str::from_utf8(bytes) {
+        return Ok(text.to_string());
+    }
+    #[cfg(windows)]
+    {
+        if let Some(text) = decode_windows_ansi(bytes) {
+            return Ok(text);
+        }
+    }
+    Err("不是有效的 UTF-8 文本".into())
+}
+
+#[cfg(windows)]
+fn decode_windows_ansi(bytes: &[u8]) -> Option<String> {
+    use windows_sys::Win32::Globalization::{MultiByteToWideChar, CP_ACP};
+    if bytes.is_empty() {
+        return Some(String::new());
+    }
+    let len = i32::try_from(bytes.len()).ok()?;
+    let wide = unsafe {
+        let needed = MultiByteToWideChar(CP_ACP, 0, bytes.as_ptr(), len, std::ptr::null_mut(), 0);
+        if needed <= 0 {
+            return None;
+        }
+        let mut buf = vec![0u16; needed as usize];
+        let written = MultiByteToWideChar(CP_ACP, 0, bytes.as_ptr(), len, buf.as_mut_ptr(), needed);
+        if written <= 0 {
+            return None;
+        }
+        buf.truncate(written as usize);
+        buf
+    };
+    String::from_utf16(&wide).ok()
+}
+
 fn read_file(root: &Path, args: &Value) -> Result<String, String> {
     let path = args
         .get("path")
@@ -359,7 +413,9 @@ fn read_file(root: &Path, args: &Value) -> Result<String, String> {
             format_size(MAX_READ_BYTES)
         ));
     }
-    let content = std::fs::read_to_string(&target)
+    let bytes = std::fs::read(&target)
+        .map_err(|error| format!("无法按文本读取 {}: {error}", path))?;
+    let content = decode_text(&bytes)
         .map_err(|error| format!("无法按文本读取 {}: {error}", path))?;
     let offset = args
         .get("offset")
@@ -386,6 +442,112 @@ fn read_file(root: &Path, args: &Value) -> Result<String, String> {
     Ok(format!(
         "{path}（共 {total} 行，显示 {offset}–{end}）\n{body}"
     ))
+}
+
+const MAX_BATCH_FILES: usize = 20;
+const MAX_BATCH_OUTPUT_CHARS: usize = 60_000;
+const DEFAULT_BATCH_LIMIT: usize = 200;
+
+fn is_document_extension(path: &str) -> bool {
+    let lower = path.to_ascii_lowercase();
+    [".pdf", ".docx", ".xlsx", ".xls", ".ods"]
+        .iter()
+        .any(|ext| lower.ends_with(ext))
+}
+
+fn read_files(root: &Path, args: &Value) -> Result<String, String> {
+    let paths: Vec<String> = args
+        .get("paths")
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(Value::as_str)
+                .map(|item| item.trim().to_string())
+                .filter(|item| !item.is_empty())
+                .collect()
+        })
+        .unwrap_or_default();
+    if paths.is_empty() {
+        return Err("缺少 paths 参数（文件路径数组，至少一个）".into());
+    }
+    if paths.len() > MAX_BATCH_FILES {
+        return Err(format!(
+            "一次最多读取 {MAX_BATCH_FILES} 个文件，当前传了 {} 个，请分批",
+            paths.len()
+        ));
+    }
+    let offset = args
+        .get("offset")
+        .and_then(Value::as_u64)
+        .unwrap_or(1)
+        .max(1);
+    let limit = args
+        .get("limit")
+        .and_then(Value::as_u64)
+        .map(|value| value as usize)
+        .unwrap_or(DEFAULT_BATCH_LIMIT)
+        .max(1);
+
+    let mut sections: Vec<String> = Vec::new();
+    let mut failed: Vec<String> = Vec::new();
+    let mut skipped: Vec<String> = Vec::new();
+    let mut used = 0usize;
+
+    for path in &paths {
+        if used >= MAX_BATCH_OUTPUT_CHARS {
+            skipped.push(path.clone());
+            continue;
+        }
+        let result = if is_document_extension(path) {
+            read_document(root, &json!({ "path": path }))
+        } else {
+            read_file(root, &json!({ "path": path, "offset": offset, "limit": limit }))
+        };
+        let text = match result {
+            Ok(text) => text,
+            Err(error) => {
+                failed.push(format!("- {path}：{error}"));
+                continue;
+            }
+        };
+        let remaining = MAX_BATCH_OUTPUT_CHARS - used;
+        let chars = text.chars().count();
+        if chars > remaining {
+            let kept: String = text.chars().take(remaining).collect();
+            used += remaining;
+            sections.push(kept);
+            continue;
+        }
+        used += chars;
+        sections.push(text);
+    }
+
+    let mut out = String::new();
+    if sections.is_empty() {
+        out.push_str("一个文件都没能读取。");
+    } else {
+        out.push_str(&format!("已读取 {} 个文件：", paths.len() - failed.len() - skipped.len()));
+        for (index, section) in sections.iter().enumerate() {
+            out.push_str(&format!("\n\n--- [{}/{}] ---\n{}", index + 1, paths.len(), section));
+        }
+    }
+    if !skipped.is_empty() {
+        out.push_str(&format!(
+            "\n\n输出预算已用尽（{} 字符），以下 {} 个未读取：\n{}",
+            MAX_BATCH_OUTPUT_CHARS,
+            skipped.len(),
+            skipped.iter().map(|path| format!("- {path}")).collect::<Vec<_>>().join("\n")
+        ));
+    }
+    if !failed.is_empty() {
+        out.push_str(&format!(
+            "\n\n失败 {} 个：\n{}",
+            failed.len(),
+            failed.join("\n")
+        ));
+    }
+    Ok(out)
 }
 
 fn write_file(root: &Path, args: &Value) -> Result<String, String> {
@@ -710,6 +872,7 @@ pub fn call_with(
 ) -> Result<String, String> {
     match tool {
         "read_file" => read_file(root, args),
+        "read_files" => read_files(root, args),
         "write_file" => write_file(root, args),
         "edit_file" => edit_file(root, args),
         "delete_files" => delete_files(root, args),
@@ -1266,4 +1429,52 @@ mod tests {
         assert!(!root.join("empty").exists());
         let _ = std::fs::remove_dir_all(&root);
     }
+
+    #[test]
+    fn read_files_loads_multiple_text_files() {
+        let root = temp_root("batch-read");
+        call(&root, "write_file", &json!({ "path": "a.txt", "content": "一\n二" })).unwrap();
+        call(&root, "write_file", &json!({ "path": "b.txt", "content": "三\n四" })).unwrap();
+        let out = call(&root, "read_files", &json!({ "paths": ["a.txt", "b.txt"] })).unwrap();
+        assert!(out.contains("已读取 2 个文件"), "{out}");
+        assert!(out.contains("a.txt（共 2 行"), "{out}");
+        assert!(out.contains("b.txt（共 2 行"), "{out}");
+        assert!(out.contains("二"), "{out}");
+        assert!(out.contains("三"), "{out}");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn read_files_reports_failures_without_aborting_others() {
+        let root = temp_root("batch-fail");
+        call(&root, "write_file", &json!({ "path": "ok.txt", "content": "ok" })).unwrap();
+        let out = call(&root, "read_files", &json!({ "paths": ["ok.txt", "missing.txt"] })).unwrap();
+        assert!(out.contains("已读取 1 个文件"), "{out}");
+        assert!(out.contains("失败 1 个"), "{out}");
+        assert!(out.contains("missing.txt"), "{out}");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn read_files_respects_limit_and_is_registered() {
+        let root = temp_root("batch-limit");
+        call(&root, "write_file", &json!({ "path": "a.txt", "content": "1\n2\n3\n4\n5" })).unwrap();
+        let out = call(&root, "read_files", &json!({ "paths": ["a.txt"], "offset": 2, "limit": 2 })).unwrap();
+        assert!(out.contains("2\t2"), "{out}");
+        assert!(out.contains("3\t3"), "{out}");
+        assert!(!out.contains("4\t4"), "{out}");
+        assert!(tool_names().contains(&"read_files"));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn read_files_rejects_empty_and_too_many() {
+        let root = temp_root("batch-limits");
+        assert!(call(&root, "read_files", &json!({ "paths": [] })).is_err());
+        let many: Vec<String> = (0..21).map(|i| format!("{i}.txt")).collect();
+        let error = call(&root, "read_files", &json!({ "paths": many })).unwrap_err();
+        assert!(error.contains("最多读取 20 个"), "{error}");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
 }

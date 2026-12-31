@@ -9,6 +9,7 @@ const LABELS = {
   delete_files: { title: "删除文件", risk: "删除后无法恢复；可以选「不再询问」让同类删除以后直接执行" },
   add_mcp_server: { title: "添加 MCP 服务", risk: "会启动一个新的本机进程并挂载它的工具" },
   remove_mcp_server: { title: "移除 MCP 服务", risk: "会停用该服务的全部工具" },
+  read_files: { title: "批量读取文件", risk: "会读取多个本地文件的内容" },
 };
 
 function describe(tool) {
@@ -49,6 +50,13 @@ function summarize(tool, args) {
   }
   if (tool === "remove_mcp_server") {
     return { label: "将要移除", value: args.name ?? "" };
+  }
+  if (tool === "read_files") {
+    const paths = Array.isArray(args.paths) ? args.paths : [];
+    return {
+      label: `将读取 ${paths.length} 个文件`,
+      value: paths.length ? paths.map((path) => `- ${path}`).join("\n") : "（未提供路径）",
+    };
   }
   return { label: "参数", value: JSON.stringify(args, null, 2) };
 }

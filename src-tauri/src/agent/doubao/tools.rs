@@ -4,8 +4,9 @@ pub const SERVER: &str = "shell";
 
 /// 提示词里列出的工具。仅用于生成清单文字与测试，权限判断以运行时工具表为准。
 #[cfg(test)]
-pub const EXPOSED: [&str; 37] = [
+pub const EXPOSED: [&str; 38] = [
     "read_file",
+    "read_files",
     "list_dir",
     "search",
     "workspace_info",
@@ -74,6 +75,7 @@ pub fn manifest() -> String {
 
 工具清单：
 - read_file(path, offset?, limit?)  读文本文件，返回带行号的内容
+- read_files(paths[], offset?, limit?)  一次读取多个文件（最多 20 个），文本按行、PDF/Word/Excel 自动提文字
 - list_dir(path?)                   列目录，带大小和类型
 - search(pattern, path?, regex?)  搜文件内容，返回 文件:行号:内容
 - workspace_info()                  当前工作目录的绝对路径

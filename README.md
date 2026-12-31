@@ -119,6 +119,7 @@ pnpm tauri build    # 打包
 | 工具 | 用途 |
 | --- | --- |
 | `read_file` | 读取文本文件，带行号 |
+| `read_files` | 一次读取多个文件（最多 20 个），文本按行、PDF/Word/Excel 自动提取文字 |
 | `write_file` | 整体写入或覆盖 |
 | `edit_file` | 精确替换一段原文，要求唯一匹配 |
 | `delete_files` | 删除文件，不可撤销 |
