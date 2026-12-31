@@ -36,14 +36,14 @@ const TOOLS: &str = r#"[
   },
   {
     "name": "read_files",
-    "description": "一次读取多个文件，返回每个文件带行号的内容。文本文件按行读取（可用 offset/limit 控制范围）；PDF、Word(docx)、Excel(xlsx/xls/ods) 会自动提取文字。适合批量查看一组相关源码、配置或附件；单个文件失败不会中断其它文件。一次最多 20 个。",
+    "description": "一次读取多个文件，返回每个文件带行号的内容。文本文件按行读取（可用 offset/limit 控制范围）；PDF、Word(docx)、Excel(xlsx/xls/ods) 会自动提取文字。paths 支持通配符（如 src/**/*.rs、src/*.ts）和目录路径，会自动展开成文件列表。适合批量查看一组相关源码、配置或附件；单个文件失败不会中断其它文件。一次最多 20 个。",
     "inputSchema": {
       "type": "object",
       "properties": {
         "paths": {
           "type": "array",
           "items": { "type": "string" },
-          "description": "相对于工作目录的文件路径数组，最多 20 个"
+          "description": "文件路径数组，最多 20 个；每一项也可以是通配符（如 src/**/*.rs）或目录路径，会自动展开"
         },
         "offset": { "type": "integer", "description": "起始行号（从 1 开始），适用于文本文件，省略则从头读" },
         "limit": { "type": "integer", "description": "每个文本文件最多读取的行数，默认 200" }
@@ -455,8 +455,129 @@ fn is_document_extension(path: &str) -> bool {
         .any(|ext| lower.ends_with(ext))
 }
 
+fn has_glob(pattern: &str) -> bool {
+    pattern.contains('*') || pattern.contains('?')
+}
+
+fn glob_segment_matches(pattern: &str, name: &str) -> bool {
+    let p: Vec<char> = pattern.chars().collect();
+    let n: Vec<char> = name.chars().collect();
+    let mut memo = vec![vec![None; n.len() + 1]; p.len() + 1];
+    fn go(p: &[char], n: &[char], i: usize, j: usize, memo: &mut Vec<Vec<Option<bool>>>) -> bool {
+        if let Some(value) = memo[i][j] {
+            return value;
+        }
+        let result = if i == p.len() {
+            j == n.len()
+        } else if p[i] == '*' {
+            go(p, n, i + 1, j, memo) || (j < n.len() && go(p, n, i, j + 1, memo))
+        } else if j < n.len() && (p[i] == '?' || p[i] == n[j]) {
+            go(p, n, i + 1, j + 1, memo)
+        } else {
+            false
+        };
+        memo[i][j] = Some(result);
+        result
+    }
+    go(&p, &n, 0, 0, &mut memo)
+}
+
+fn expand_glob(root: &Path, pattern: &str) -> Result<Vec<String>, String> {
+    let base = pattern.trim().trim_start_matches("./");
+    let normalized = base.replace('\\', "/");
+    let parts: Vec<&str> = normalized.split('/').filter(|part| !part.is_empty()).collect();
+    if parts.is_empty() {
+        return Err("glob 模式为空".into());
+    }
+    let mut start = root.to_path_buf();
+    let mut index = 0usize;
+    while index < parts.len() && !has_glob(parts[index]) {
+        start = resolve(&start, parts[index])?;
+        index += 1;
+    }
+    if index == parts.len() {
+        return Ok(vec![base.to_string()]);
+    }
+    let mut found: Vec<String> = Vec::new();
+    let mut pending: Vec<(PathBuf, usize)> = vec![(start, index)];
+    while let Some((dir, depth)) = pending.pop() {
+        if found.len() > 2000 {
+            break;
+        }
+        let segment = parts[depth];
+        if segment == "**" {
+            pending.push((dir.clone(), depth + 1));
+            if let Ok(entries) = std::fs::read_dir(&dir) {
+                for entry in entries.flatten() {
+                    let path = entry.path();
+                    if should_skip(&path) || !path.is_dir() {
+                        continue;
+                    }
+                    pending.push((path, depth));
+                }
+            }
+            continue;
+        }
+        let Ok(entries) = std::fs::read_dir(&dir) else { continue };
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if !glob_segment_matches(segment, &name) {
+                continue;
+            }
+            let path = entry.path();
+            if depth + 1 == parts.len() {
+                if path.is_file() {
+                    found.push(relative(root, &path));
+                }
+            } else if path.is_dir() {
+                pending.push((path, depth + 1));
+            }
+        }
+    }
+    found.sort();
+    Ok(found)
+}
+
+fn expand_paths(root: &Path, entries: &[String]) -> (Vec<String>, Vec<String>) {
+    let mut files: Vec<String> = Vec::new();
+    let mut errors: Vec<String> = Vec::new();
+    for entry in entries {
+        if has_glob(entry) {
+            match expand_glob(root, entry) {
+                Ok(mut matched) => {
+                    if matched.is_empty() {
+                        errors.push(format!("- {entry}：没有匹配到文件"));
+                    } else {
+                        files.append(&mut matched);
+                    }
+                }
+                Err(error) => errors.push(format!("- {entry}：{error}")),
+            }
+            continue;
+        }
+        match resolve(root, entry) {
+            Ok(target) if target.is_dir() => {
+                let mut collected = Vec::new();
+                collect_files(root, &target, &mut collected, 0);
+                let mut names: Vec<String> = collected.iter().map(|path| relative(root, path)).collect();
+                names.sort();
+                if names.is_empty() {
+                    errors.push(format!("- {entry}：目录里没有文件"));
+                } else {
+                    files.extend(names);
+                }
+            }
+            Ok(_) => files.push(entry.clone()),
+            Err(error) => errors.push(format!("- {entry}：{error}")),
+        }
+    }
+    let mut seen = std::collections::HashSet::new();
+    files.retain(|item| seen.insert(item.clone()));
+    (files, errors)
+}
+
 fn read_files(root: &Path, args: &Value) -> Result<String, String> {
-    let paths: Vec<String> = args
+    let entries: Vec<String> = args
         .get("paths")
         .and_then(Value::as_array)
         .map(|items| {
@@ -468,13 +589,19 @@ fn read_files(root: &Path, args: &Value) -> Result<String, String> {
                 .collect()
         })
         .unwrap_or_default();
-    if paths.is_empty() {
+    if entries.is_empty() {
         return Err("缺少 paths 参数（文件路径数组，至少一个）".into());
     }
+    let (paths, expand_errors) = expand_paths(root, &entries);
+    if paths.is_empty() && !expand_errors.is_empty() {
+        return Ok(format!("一个文件都没能读取。\n\n失败：\n{}", expand_errors.join("\n")));
+    }
     if paths.len() > MAX_BATCH_FILES {
+        let shown: Vec<String> = paths.iter().take(MAX_BATCH_FILES).cloned().collect();
         return Err(format!(
-            "一次最多读取 {MAX_BATCH_FILES} 个文件，当前传了 {} 个，请分批",
-            paths.len()
+            "一次最多读取 {MAX_BATCH_FILES} 个文件，展开后共 {} 个，请缩小范围或分批。前 {MAX_BATCH_FILES} 个：{}",
+            paths.len(),
+            shown.join(", ")
         ));
     }
     let offset = args
@@ -490,7 +617,7 @@ fn read_files(root: &Path, args: &Value) -> Result<String, String> {
         .max(1);
 
     let mut sections: Vec<String> = Vec::new();
-    let mut failed: Vec<String> = Vec::new();
+    let mut failed: Vec<String> = expand_errors;
     let mut skipped: Vec<String> = Vec::new();
     let mut used = 0usize;
 
@@ -527,9 +654,9 @@ fn read_files(root: &Path, args: &Value) -> Result<String, String> {
     if sections.is_empty() {
         out.push_str("一个文件都没能读取。");
     } else {
-        out.push_str(&format!("已读取 {} 个文件：", paths.len() - failed.len() - skipped.len()));
+        out.push_str(&format!("已读取 {} 个文件：", sections.len()));
         for (index, section) in sections.iter().enumerate() {
-            out.push_str(&format!("\n\n--- [{}/{}] ---\n{}", index + 1, paths.len(), section));
+            out.push_str(&format!("\n\n--- [{}/{}] ---\n{}", index + 1, sections.len(), section));
         }
     }
     if !skipped.is_empty() {
@@ -1464,6 +1591,35 @@ mod tests {
         assert!(out.contains("3\t3"), "{out}");
         assert!(!out.contains("4\t4"), "{out}");
         assert!(tool_names().contains(&"read_files"));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn glob_and_directory_expand_in_read_files() {
+        let root = temp_root("batch-glob");
+        std::fs::create_dir_all(root.join("src/sub")).unwrap();
+        std::fs::create_dir_all(root.join("node_modules")).unwrap();
+        std::fs::write(root.join("src/a.rs"), "fn a() {}\n").unwrap();
+        std::fs::write(root.join("src/b.rs"), "fn b() {}\n").unwrap();
+        std::fs::write(root.join("src/sub/c.rs"), "fn c() {}\n").unwrap();
+        std::fs::write(root.join("src/x.ts"), "export const x = 1;\n").unwrap();
+        std::fs::write(root.join("node_modules/skip.rs"), "skip\n").unwrap();
+
+        let out = call(&root, "read_files", &json!({ "paths": ["src/**/*.rs"] })).unwrap();
+        assert!(out.contains("已读取 3 个文件"), "{out}");
+        assert!(out.contains("src/a.rs"), "{out}");
+        assert!(out.contains("src/sub/c.rs"), "{out}");
+        assert!(!out.contains("node_modules"), "{out}");
+        assert!(!out.contains("x.ts"), "{out}");
+
+        let out = call(&root, "read_files", &json!({ "paths": ["src"] })).unwrap();
+        assert!(out.contains("已读取 4 个文件"), "{out}");
+
+        let out = call(&root, "read_files", &json!({ "paths": ["src/*.rs"] })).unwrap();
+        assert!(out.contains("已读取 2 个文件"), "{out}");
+
+        let out = call(&root, "read_files", &json!({ "paths": ["src/*.py"] })).unwrap();
+        assert!(out.contains("没有匹配到文件"), "{out}");
         let _ = std::fs::remove_dir_all(&root);
     }
 

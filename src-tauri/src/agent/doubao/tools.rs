@@ -75,7 +75,7 @@ pub fn manifest() -> String {
 
 工具清单：
 - read_file(path, offset?, limit?)  读文本文件，返回带行号的内容
-- read_files(paths[], offset?, limit?)  一次读取多个文件（最多 20 个），文本按行、PDF/Word/Excel 自动提文字
+- read_files(paths[], offset?, limit?)  一次读取多个文件（最多 20 个），paths 支持通配符（如 src/**/*.rs）和目录，文本按行、PDF/Word/Excel 自动提文字
 - list_dir(path?)                   列目录，带大小和类型
 - search(pattern, path?, regex?)  搜文件内容，返回 文件:行号:内容
 - workspace_info()                  当前工作目录的绝对路径
