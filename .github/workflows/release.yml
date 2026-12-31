@@ -32,6 +32,7 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   NIBCHAT_TTS_API_KEY: ${{ secrets.NIBCHAT_TTS_API_KEY }}
+  NIBCHAT_FIRECRAWL_API_KEY: ${{ secrets.NIBCHAT_FIRECRAWL_API_KEY }}
 
 jobs:
   windows:

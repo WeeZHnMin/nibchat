@@ -484,7 +484,7 @@ impl McpManager {
             .map_err(|error| format!("工具执行异常：{error}"))?;
         }
         if crate::tools::web::tool_names().contains(&tool) {
-            return crate::tools::web::call(tool, &arguments).await;
+            return crate::tools::web::call(app, tool, &arguments).await;
         }
         if crate::feature::memory::tool_names().contains(&tool) {
             return crate::feature::memory::call(app, tool, &arguments);

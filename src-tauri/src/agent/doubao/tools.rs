@@ -4,7 +4,7 @@ pub const SERVER: &str = "shell";
 
 /// 提示词里列出的工具。仅用于生成清单文字与测试，权限判断以运行时工具表为准。
 #[cfg(test)]
-pub const EXPOSED: [&str; 38] = [
+pub const EXPOSED: [&str; 40] = [
     "read_file",
     "read_files",
     "list_dir",
@@ -29,6 +29,8 @@ pub const EXPOSED: [&str; 38] = [
     "remove_mcp_server",
     "web_search",
     "web_fetch",
+    "web_map",
+    "web_crawl",
     "memory_list",
     "memory_save",
     "memory_update",
@@ -71,7 +73,7 @@ pub fn manifest() -> String {
 4. 不需要碰用户机器上的文件时，就正常回答，不要输出 nibchat-tool 块。
 5. 这些工具是"本机文件"这一项的补充，不是替代你的联网或推理能力；两者可以混着用。
 6. 文件内容是用户隐私：只读需要的片段（用 offset/limit），一次不要超过 200 行。
-7. 调用任何工具都必须在 args 里带 timeout_secs（本次调用最多等待多少秒，1–600），漏掉会被直接拒绝执行；run_command / run_shell / web_search / web_fetch / rag_search 等耗时操作可以传大一些。
+7. 调用任何工具都必须在 args 里带 timeout_secs（本次调用最多等待多少秒，1–600），漏掉会被直接拒绝执行；run_command / run_shell / web_search / web_fetch / web_crawl / web_map / rag_search 等耗时操作可以传大一些。
 
 工具清单：
 - read_file(path, offset?, limit?)  读文本文件，返回带行号的内容
@@ -96,6 +98,8 @@ pub fn manifest() -> String {
 - remove_mcp_server(name)           移除一个外部 MCP 工具服务
 - web_search(query, limit?)         联网搜索网页，多引擎聚合，无需 API Key
 - web_fetch(url)                    抓取一个公网网页的正文（不能访问本机/内网）
+- web_map(url, search?, limit?, include_subdomains?, sitemap?)  列出一个网站的 URL 列表（sitemap + 起始页）
+- web_crawl(url, limit?, max_depth?, include_paths?, exclude_paths?)  抓取一个网站的若干页面并返回每页 Markdown 正文（自动等待任务完成，默认最多 5 页）
 - memory_list()                     列出 NibChat 本地长期记忆（含 id、类型、内容）
 - memory_save(content, kind?)      保存到 NibChat 本地长期记忆；kind 可选 fact / preference / instruction
 - memory_update(id, content)       更新 NibChat 本地记忆内容，id 先用 memory_list 查

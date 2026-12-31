@@ -38,7 +38,7 @@ DeepSeek、Ollama、自建网关都行，密钥只存在本机。只读工具（
 
 - **任意 OpenAI 兼容接口**：DeepSeek、Ollama、本地网关都行，密钥只存在本机
 - **工具调用**：内置 `shell` 服务，可执行 PowerShell、读写文件、搜索内容
-- **联网搜索**：内置 `web_search` / `web_fetch`，多引擎聚合、无需 API Key，也能抓网页正文
+- **联网搜索与网页抓取**：内置 `web_search` / `web_fetch`（多引擎聚合，无需 API Key）与 `web_map` / `web_crawl`（经服务器转发的 Firecrawl 抓取网页与整站内容）
 - **MCP 协议**：可接入任意 stdio MCP 服务，也能让模型自己添加
 - **附件解析**：拖入 PDF / Excel / Word / 文本，模型按需读取
 - **翻译页**：中英双向自动判断（外文→中文、中文→英文），支持贴图、领域，独立模型配置，历史落库
@@ -144,6 +144,8 @@ pnpm tauri build    # 打包
 | --- | --- |
 | `web_search` | 多引擎聚合搜索（Bing / DuckDuckGo / Yandex / 维基百科），无需 API Key，返回标题、链接和摘要 |
 | `web_fetch` | 抓取一个公网 URL 的正文并转成纯文本，不能访问本机或内网地址 |
+| `web_map` | 列出一个站点可抓取的 URL 列表（sitemap + 起始页） |
+| `web_crawl` | 抓取一个网站的若干页面并返回每页 Markdown 正文（自动等待任务完成） |
 
 搜索由 [Ratatoskr](https://github.com/haszerobyte/Ratatoskr) 库完成，直接编译进程序：结果按多引擎投票合并去重，带缓存和限速，不会对单个搜索引擎狂发请求。抓取带 SSRF 防护，只放行公网地址。
 
@@ -245,7 +247,7 @@ src-tauri/src/             后端
 ├── feature/               独立功能：会话标题、翻译、翻译配置
 ├── app/                   Tauri 应用层：窗口、托盘、快捷键、存储、剪贴板
 ├── tools/mcp/             文件工具、命令工具、MCP 客户端、附件落盘
-└── tools/web.rs           联网搜索与网页抓取（ratatoskr）
+└── tools/web.rs           联网搜索与网页抓取（ratatoskr + Firecrawl）
 ```
 
 分层是单向的：`feature` → `agent` → `app`（基础设施）→ `tools`。`app/paths.rs` 是所有路径和系统查找的唯一入口，`ui/format.js` 是所有格式化函数的唯一入口。
